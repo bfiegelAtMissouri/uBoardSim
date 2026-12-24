@@ -8,9 +8,12 @@ namespace UBoardSim.Esp32.Peripherals;
 
 /// <summary>
 /// The lines of the PDM modes and the master clock. The PDM clock is on the word select's signal, high for 3 of its 8 master clocks.
-/// The transmitter's data changes as the clock falls, to the first slot's bit, which is there at the rise; in stereo on one line it
-/// changes at the rise too, to the second slot's. In the converter mode with two lines each slot has its own. The receiver takes
-/// the first slot's bit as its clock falls and the second's as it rises.
+/// The transmitter's data changes to the first slot's bit 3 master clocks after the clock falls, so it is there at the rise; in stereo on
+/// one line it changes 2 after the rise to the second slot's, which is there at the fall. In mono the ESP32-C3 and ESP32-C6 send silence as
+/// the second slot (<see cref="MonoSendsSilence"/>), and the ESP32-S3 keeps the first slot's bit. In the converter mode a line has one slot's
+/// bits alone. The receiver takes the first slot's bit as its clock falls and the second's as it rises. Without the converters (PCM2PDM_CONV_EN,
+/// PDM2PCM_EN) memory holds the bits themselves, most significant first, the clock is the bit clock over 2, high for half of it, and the
+/// transmitter sends the first slot's word alone, or low in mono, changing at the clock's rise.
 /// </summary>
 public sealed partial class I2s
 {
@@ -20,6 +23,9 @@ public sealed partial class I2s
     /// bits all high would give.</summary>
     const double PdmGain = 0.944, PdmHigh = 30935;
     const double PdmClockHigh = 3.0 / 8;
+    /// <summary>The bits of a slot's word in a raw PDM mode.</summary>
+    const int RawBits = 16;
+    const uint TxConverterEnable = 1u << 25, RxConverterEnable = 1u << 21;
 
     /// <summary>A slot's transmitter: its high-pass filter's two stages, its modulator, and its bit.</summary>
     struct PdmSlot
@@ -83,10 +89,16 @@ public sealed partial class I2s
         }
     }
 
+    /// <summary>Whether mono PDM on one line has a silent second slot.</summary>
+    public bool MonoSendsSilence { get; init; }
+
     readonly PdmSlot[] pdmSlots = new PdmSlot[2];
     PdmFilter[] pdmFilters = [new(), new()];
     readonly int[] pdmHeard = new int[2];
     double pdmPart;
+    // The bits left of the raw word being sent, and those taken of the raw words being received.
+    int rawSent, rawTaken;
+    bool rawBegun;
     bool secondData;
     bool masterClock;
     double masterEdgeAt;
@@ -97,45 +109,87 @@ public sealed partial class I2s
 
     bool IsPdm(bool receiver) => 0 != (registers.Read(receiver ? RxConf : TxConf) & PdmEnable);
 
+    /// <summary>Whether a half runs in a PDM mode without its converter. On the ESP32-C3 and ESP32-C6 the receiver has none.</summary>
+    bool IsRawPdm(bool receiver) => IsPdm(receiver)
+        && 0 == (receiver ? registers.Read(RxConf) & RxConverterEnable : registers.Read(TxPcm2PdmConf) & TxConverterEnable);
+
     void BeginPdm(bool receiver)
     {
         if (receiver)
         {
             pdmFilters = [new(), new()];
             Array.Clear(pdmHeard);
+            rawTaken = 0;
             return;
         }
         Array.Clear(pdmSlots);
         pdmPart = 1; // the first clock takes a frame
+        rawSent = 0;
+        rawBegun = false;
     }
 
-    void PdmEdge(bool receiver, Lines half, double age)
+    /// <summary>What part of the clock's period passes from one of the converted transmitter's four steps to the next: from the clock's
+    /// fall to the first slot's bit, on to its rise, to the second slot's bit, and to the next fall.</summary>
+    static double PdmStepLength(int step) => step switch { 0 => 3, 3 => 1, _ => 2 } / 8.0;
+
+    /// <summary>The clock's next edge, or with the transmitter's converter one of its steps. Returns the part of the clock's period to
+    /// the one after it.</summary>
+    double PdmEdge(bool receiver, Lines half, double age)
     {
-        if (receiver) waiting.Add((age / ApbHz, half.Clock ? 0 : 1));
+        if (!receiver && !IsRawPdm(false)) return PdmStep(half, age);
+        if (receiver || (rawBegun && SharesClocks && IsRawPdm(true))) waiting.Add((age / ApbHz, half.Clock ? 0 : 1));
+        TurnPdmClock(receiver, half, age);
+        double high = IsRawPdm(receiver) ? 0.5 : PdmClockHigh;
+        if (!half.Clock) return 1 - high;
+        if (receiver) return high;
+        if (0 == rawSent)
+        {
+            Transmit(1);
+            if (!TxRunning) return high;
+            (rawSent, rawBegun) = (RawBits, true);
+        }
+        --rawSent;
+        SetData(half, 0 == (registers.Read(TxConf) & MonoBit) && 0 != (sent[0] >> rawSent & 1), age);
+        return high;
+    }
+
+    void TurnPdmClock(bool receiver, Lines half, double age)
+    {
         half.Clock = half.Select = !half.Clock;
         LineChanged?.Invoke(receiver, 1, age / ApbHz);
-        if (receiver) return;
-        uint conf = registers.Read(TxPcm2PdmConf);
-        bool twoLines = 0 != (conf & ConverterMode) && 0 != (conf & TwoLines);
-        if (!half.Clock)
+    }
+
+    double PdmStep(Lines half, double age)
+    {
+        int step = half.Step;
+        half.Step = (step + 1) % 4;
+        double length = PdmStepLength(step);
+        if (0 == (step & 1))
         {
-            if (1 <= pdmPart)
-            {
-                pdmPart -= 1;
-                NextPdmFrame(conf);
-                if (!TxRunning) return;
-            }
-            SetData(half, pdmSlots[0].Modulator.Next(pdmPart), age);
-            if (twoLines && pdmSlots[1].Modulator.Next(pdmPart) is var second && second != secondData)
-            {
-                secondData = second;
-                LineChanged?.Invoke(false, 3, age / ApbHz);
-            }
-            uint conf1 = registers.Read(TxPcm2PdmConf1);
-            if (0 != (conf1 & 0x3FF)) pdmPart += (conf1 >> 10 & 0x3FF) / (64.0 * (conf1 & 0x3FF));
-            return;
+            TurnPdmClock(false, half, age);
+            return length;
         }
-        if (!twoLines && 0 == (registers.Read(TxConf) & MonoBit)) SetData(half, pdmSlots[1].Modulator.Next(pdmPart), age);
+        uint conf = registers.Read(TxPcm2PdmConf);
+        if (3 == step)
+        {
+            if (0 == (conf & ConverterMode) && (MonoSendsSilence || 0 == (registers.Read(TxConf) & MonoBit))) SetData(half, pdmSlots[1].Modulator.Next(pdmPart), age);
+            return length;
+        }
+        if (1 <= pdmPart)
+        {
+            pdmPart -= 1;
+            NextPdmFrame(conf);
+            if (!TxRunning) return length;
+        }
+        SetData(half, pdmSlots[0].Modulator.Next(pdmPart), age);
+        if (0 != (conf & ConverterMode) && 0 != (conf & TwoLines) && pdmSlots[1].Modulator.Next(pdmPart) is var second && second != secondData)
+        {
+            secondData = second;
+            LineChanged?.Invoke(false, 3, age / ApbHz);
+        }
+        uint conf1 = registers.Read(TxPcm2PdmConf1);
+        if (0 != (conf1 & 0x3FF)) pdmPart += (conf1 >> 10 & 0x3FF) / (64.0 * (conf1 & 0x3FF));
+        return length;
     }
 
     void SetData(Lines half, bool level, double age)
@@ -164,6 +218,15 @@ public sealed partial class I2s
 
     void TakePdmBit(int slot)
     {
+        if (IsRawPdm(true))
+        {
+            pdmHeard[slot] = pdmHeard[slot] << 1 | (dataInput ? 1 : 0);
+            if (0 == slot || RawBits > ++rawTaken) return;
+            rawTaken = 0;
+            if (null == DataLine?.Invoke()) Receive(1);
+            else Receive(1, of => pdmHeard[of]);
+            return;
+        }
         if (pdmFilters[slot].Take(dataInput, 0 != (registers.Read(RxConf) & RxPdmDownsample16) ? 16 : 8) is not int sample) return;
         pdmHeard[slot] = sample;
         if (0 == slot) return;
@@ -180,7 +243,7 @@ public sealed partial class I2s
             masterEdgeAt = now;
             return;
         }
-        double hz = 0 != (registers.Read(RxClkm) & 1u << 29) ? MasterClock(RxClkm, RxClkmDiv) : MasterClock(TxClkm, TxClkmDiv);
+        double hz = 0 != (ClockRegister(RxClkm) & 1u << 29) ? MasterClock(RxClkm, RxClkmDiv) : MasterClock(TxClkm, TxClkmDiv);
         if (0 >= hz) return;
         double length = ApbHz / hz / 2;
         for (masterEdgeAt = Math.Max(masterEdgeAt, from); masterEdgeAt <= now; masterEdgeAt += length)

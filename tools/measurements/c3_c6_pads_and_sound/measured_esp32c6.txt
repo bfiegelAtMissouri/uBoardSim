@@ -1,0 +1,42 @@
+PadsAndSound
+FUN_IE 0 out 0: GPIO_IN 0
+FUN_IE 0 out 1: GPIO_IN 0
+FUN_IE 1 out 0: GPIO_IN 0
+FUN_IE 1 out 1: GPIO_IN 1
+GPIO_OUT through the matrix, out 0 then 1, by OUT_INV, OEN_SEL, OEN_INV, pulled down then up: 01 10 01 10 00 00 00 00 01 10 01 10 11 11 11 11
+pulled up, both ways, down, both ways: 1 0 0 0
+hold: 1 out 0 1 input pulled down 1 released 0 pulled up 1 held, pulled down 1 released 0
+PCR_IOMUX_CLK_CONF 00700000
+crystal, -128 to 0: 512 of 1024 high; 003cf0f0 f0f0f0f0 f0f0f0f0 f0f30f0f 0f0f0f0f 0f0f0f0f 0f0f30f0 f0f0f0f0
+-128 to -127: 8 of 1024 high; 00000000 00000000 00000000 00000000 00000020 00000000 00000000 00000000
+-128 to -64: 256 of 1024 high; 01484484 44844844 48448448 30284484 44844844 48448444 84484448 44844484
+-128 to -1: 508 of 1024 high; 07c56565 558e554e 35535353 4d333333 2cb2caca b1caaaaa 9c6a6a69 a6999999
+-128 to 0: 512 of 1024 high; 0369a69a 69a699a6 9a69a69a 669a69a6 9a699a69 a69a69a6 69a69a69 a699a69a
+-128 to 1: 512 of 1024 high; 0369a69a 699a69a6 9a699a69 a69a669a 69a699a6 9a69a699 a69a69a6 69a69a69
+-128 to 90: 876 of 1024 high; 0fffddfe effbdfde ffb7feef f77fdf7d fdf7f7bf df7efdfb f7dfeeff bbfdf7ef
+-128 to 127: 1016 of 1024 high; 0fffffff ffffffff ffffffff ffffffff ffffffff bfffffff ffffffff ffffffff
+CLK_EN 0 FUNCTION_CLK_EN 0: still
+CLK_EN 1 FUNCTION_CLK_EN 0: still
+CLK_EN 0 FUNCTION_CLK_EN 1: runs
+CLK_EN 1 FUNCTION_CLK_EN 1: runs
+Philips: 31.2 us a clock
+  WS   0000000000000000111111111111111100000000
+  data 1100001000010000111110000000011011000010
+  heard 8421 f00d 8421 f00d 8421 f00d
+MSB: 31.2 us a clock
+  WS   0000000000000000111111111111111100000000
+  data 1000010000100001111100000000110110000100
+  heard 8421 f00d 8421 f00d 8421 f00d
+PCM: 31.2 us a clock
+  WS   1000000000000000000000000000000010000000
+  data 1100001000010000111110000000011011000010
+  heard 8421 f00d 8421 f00d 8421 f00d
+PDM of 0: clock high 33.3 %, data 50.0 %
+PDM of 8192: clock high 38.7 %, data 53.0 %
+PDM of 24576: clock high 38.7 %, data 58.8 %
+PDM of -24576: clock high 38.9 %, data 41.2 %
+raw PDM, mono, low: 0000 0000 0000 0000 0000 0000 0000 0000
+raw PDM, mono, high: ffff ffff ffff ffff ffff ffff ffff ffff
+raw PDM, mono, looped back: 0000 0000 0000 0000 0000 0000 0000 0000
+raw PDM, stereo, looped back: 8421 c210 8421 c210 8421 c210 8421 c210
+end

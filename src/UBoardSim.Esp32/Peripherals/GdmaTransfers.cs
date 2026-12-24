@@ -19,17 +19,20 @@ public sealed record GdmaClients(GpSpi Spi, Sha Sha, Aes Aes, Func<int, bool, bo
 /// blocks from its OUT channel. A channel with MEM_TRANS_EN copies its OUT list to its IN list. A descriptor is three
 /// words: the size (bits 0 to 11), the length (bits 12 to 23), the EOF flag (bit 30), and the owner (bit 31); the
 /// buffer address; and the next descriptor's address. The ADC controller's results (8) go to its IN
-/// channel as they come. SPI2's moves are instantaneous, and the other peripherals the GDMA serves on these chips (I2S, UHCI, and the C6's
-/// PARL_IO) are not connected.
+/// channel as they come, and the I2S controller (3) takes and gives its samples through its channels at its own pace. SPI2's moves are
+/// instantaneous, and the other peripherals the GDMA serves on these chips (UHCI, and the C6's PARL_IO) are not connected.
 /// </summary>
 public static class GdmaTransfers
 {
-    /// <summary>The PERI_IN_SEL and PERI_OUT_SEL values (ESP-IDF SOC_GDMA_TRIG_PERIPH_SPI2, _AES0, _SHA0, and _ADC0).</summary>
-    public const uint TriggerSpi2 = 0, TriggerAes = 6, TriggerSha = 7, TriggerAdc = 8;
+    /// <summary>The PERI_IN_SEL and PERI_OUT_SEL values (ESP-IDF SOC_GDMA_TRIG_PERIPH_SPI2, _I2S0, _AES0, _SHA0, and _ADC0).</summary>
+    public const uint TriggerSpi2 = 0, TriggerI2s = 3, TriggerAes = 6, TriggerSha = 7, TriggerAdc = 8;
 
     const uint DescriptorEof = 1u << 30;
     const uint DescriptorOwner = 1u << 31;
     const int DescriptorStepLimit = 1024;
+
+    // OUT_CHECK_OWNER and IN_CHECK_OWNER in OUT_CONF1 and IN_CONF1.
+    const uint CheckOwner = 1u << 12;
 
     // IN interrupt bits.
     const uint InDone = 1u << 0, InSuccessEof = 1u << 1, InDescriptorError = 1u << 3, InDescriptorEmpty = 1u << 4;
@@ -70,6 +73,33 @@ public static class GdmaTransfers
         if (gdma.InFor(TriggerAdc) is { } input) ScatterIn(input, BitConverter.GetBytes(result), endOfFrame, memory);
     };
 
+    /// <summary>Has an I2S controller's samples taken from the OUT channel bound to it and stored through its IN channel.</summary>
+    public static void Connect(I2s i2s, Gdma gdma, IRiscVBus memory)
+    {
+        int sinceEof = 0;
+        i2s.PullTx = wanted =>
+        {
+            var data = new List<byte>(wanted);
+            if (gdma.OutFor(TriggerI2s) is { } output)
+                while (wanted > data.Count && output.Running && 0 != output.Descriptor && GatherOut(output, wanted, data, memory, out _)) { }
+            return [.. data];
+        };
+        i2s.PushRx = (data, eofEvery) =>
+        {
+            if (gdma.InFor(TriggerI2s) is not { } input) return;
+            for (int done = 0; data.Length > done;)
+            {
+                int piece = 0 < eofEvery ? Math.Clamp(eofEvery - sinceEof, 1, data.Length - done) : data.Length - done;
+                sinceEof += piece;
+                bool endOfFrame = 0 < eofEvery && eofEvery <= sinceEof;
+                ScatterIn(input, data[done..(done + piece)], endOfFrame, memory);
+                if (endOfFrame) sinceEof = 0;
+                done += piece;
+            }
+        };
+        i2s.ReceiverReset = () => sinceEof = 0;
+    }
+
     /// <summary>Starts a channel's copy from memory to memory, of its OUT list up to a descriptor marked EOF, when both halves run.</summary>
     static void Copy(Gdma gdma, int n, Func<int, bool, bool, ulong> time, IRiscVBus memory)
     {
@@ -97,15 +127,15 @@ public static class GdmaTransfers
             try
             {
                 uint control = memory.Read32(at), buffer = memory.Read32(at + 4), next = memory.Read32(at + 8);
-                if (DescriptorStepLimit <= step || 0 == (control & DescriptorOwner))
+                if (DescriptorStepLimit <= step || (0 != (channel.Conf1 & CheckOwner) && 0 == (control & DescriptorOwner)))
                 {
                     channel.Running = false;
                     channel.InterruptRaw |= Gdma.DescriptorError;
                     return false;
                 }
                 uint length = (control >> 12) & 0xFFF;
-                for (uint i = channel.BufferPosition; length > i && data.Count < wanted; ++i)
-                    data.Add(memory.Read8(buffer + i));
+                while (length > channel.BufferPosition && data.Count < wanted) data.Add(memory.Read8(buffer + channel.BufferPosition++));
+                if (length > channel.BufferPosition) break; // the next request goes on here
                 if (writeBack) memory.Write32(at, control & ~DescriptorOwner);
                 channel.InterruptRaw |= Gdma.Done;
                 bool eof = 0 != (control & DescriptorEof);
@@ -146,7 +176,7 @@ public static class GdmaTransfers
             try
             {
                 uint control = memory.Read32(at), buffer = memory.Read32(at + 4), next = memory.Read32(at + 8);
-                if (DescriptorStepLimit <= step || 0 == (control & DescriptorOwner))
+                if (DescriptorStepLimit <= step || (0 != (channel.Conf1 & CheckOwner) && 0 == (control & DescriptorOwner)))
                 {
                     channel.InterruptRaw |= InDescriptorEmpty;
                     return;

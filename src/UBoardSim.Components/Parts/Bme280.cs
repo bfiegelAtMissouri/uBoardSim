@@ -57,6 +57,9 @@ public sealed class Bme280 : II2cDevice
         Reset();
     }
 
+    /// <summary>The supply came on: every register starts at its reset value.</summary>
+    public void PowerOn() => Reset();
+
     void Reset()
     {
         Array.Clear(registers);

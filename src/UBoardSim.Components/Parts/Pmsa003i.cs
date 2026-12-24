@@ -43,20 +43,28 @@ public sealed class Pmsa003i : II2cDevice
     // How often a real sensor's frame changes, in seconds (tools/measurements/feather_i2c_boards).
     const double UpdateSeconds = 1.018;
     double updates = double.NaN;
+    double poweredAt;
 
     // The version and error bytes a real sensor sends.
     const ushort VersionAndError = 0x9700;
 
-    /// <param name="now">The time in seconds since power-up; without it the sensor answers from the start.</param>
+    /// <param name="now">The time in seconds; without it the sensor answers from the start.</param>
     public Pmsa003i(byte address = 0x12, Func<double>? now = null)
     {
         Address = address;
         this.now = now;
     }
 
+    /// <summary>The supply came on: the sensor answers after <see cref="StartSeconds"/>.</summary>
+    public void PowerOn()
+    {
+        poweredAt = now?.Invoke() ?? 0;
+        updates = double.NaN;
+    }
+
     public bool Connect(bool read)
     {
-        if (StartSeconds > now?.Invoke()) return false;
+        if (StartSeconds > now?.Invoke() - poweredAt) return false;
         if (read)
         {
             index = 0;
@@ -66,7 +74,7 @@ public sealed class Pmsa003i : II2cDevice
                 if (UnansweredShare > random.NextDouble()) return false;
                 sentBits = random.Next(8 * frame.Length);
             }
-            double update = Math.Floor(((now?.Invoke() ?? 0) - StartSeconds) / UpdateSeconds);
+            double update = Math.Floor(((now?.Invoke() ?? 0) - poweredAt - StartSeconds) / UpdateSeconds);
             if (null == now || update != updates) Build();
             updates = update;
         }

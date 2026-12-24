@@ -479,7 +479,7 @@ public sealed partial class CircuitSimulation
     /// Puts an I2C device on a module's SDA and SCL pins, with the module's 10 kΩ pull-ups to its supply pin and a
     /// 1 kΩ load across its supply (5 mA at 5 V), so that a module whose supply pin is left open is not powered through
     /// its pull-ups. Returns whether the module is powered: 1.8 V or more from <paramref name="groundPin"/> to
-    /// <paramref name="supplyPin"/>.
+    /// <paramref name="supplyPin"/>. The device starts over when its supply comes back.
     /// </summary>
     private Func<bool> AddI2cModule(PartInstance part, II2cDevice device, string supplyPin, string groundPin)
     {
@@ -490,6 +490,15 @@ public sealed partial class CircuitSimulation
         Network.Add(new Conductance(supply, ground, 1_000));
         bool Powered() => 1.8 <= supply.Volts - ground.Volts;
         wireDevices.Add(new WireI2cSlave(Network, sda, scl, device, Powered));
+        bool wasPowered = false;
+        void FollowSupply(Node node)
+        {
+            if (wasPowered == Powered()) return;
+            wasPowered = !wasPowered;
+            if (wasPowered) device.PowerOn();
+        }
+        supply.Changed += FollowSupply;
+        ground.Changed += FollowSupply;
         return Powered;
     }
 

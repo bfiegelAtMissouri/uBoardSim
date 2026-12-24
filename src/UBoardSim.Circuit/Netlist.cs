@@ -111,9 +111,9 @@ public sealed class Netlist
             }
             var definition = library.Definition(part.Type);
             definitions[part.Id] = definition;
-            foreach (var pin in definition.Pins)
+            foreach (string name in definition.Pins.Select(pin => pin.Name).Concat(definition.Sockets.SelectMany(socket => socket.Conductors)).Distinct())
             {
-                var reference = new PinRef(part.Id, pin.Name);
+                var reference = new PinRef(part.Id, name);
                 indexOf[reference] = pins.Count;
                 pins.Add(reference);
             }

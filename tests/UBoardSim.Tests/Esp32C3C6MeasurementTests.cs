@@ -16,7 +16,8 @@ public partial class Esp32C3C6MeasurementTests
     const string Boards = "ESP32-C3 and ESP32-C6: ";
 
     /// <summary>What a sketch prints from its name to "end" on a simulated chip.</summary>
-    static string[] Run(string chip, string sketch, double seconds = 30)
+    /// <param name="followed">The pins whose every edge counts, a bit for each, as those wired on the breadboard do.</param>
+    static string[] Run(string chip, string sketch, double seconds = 30, ulong followed = 0)
     {
         string romVariable = $"UBOARDSIM_ESP32{chip.ToUpperInvariant()}_ROM_ELF";
         string? rom = Environment.GetEnvironmentVariable(romVariable), folder = Environment.GetEnvironmentVariable("UBOARDSIM_C3_C6_SKETCHES");
@@ -32,7 +33,11 @@ public partial class Esp32C3C6MeasurementTests
             c3.LoadRom(romImage);
             c3.LoadFlash(0, flash);
             c3.Reset();
-            while (limit > c3.Cycles && !c3.UsbConsole.ToString().Contains("\nend", StringComparison.Ordinal)) c3.RunRound();
+            while (limit > c3.Cycles && !c3.UsbConsole.ToString().Contains("\nend", StringComparison.Ordinal))
+            {
+                c3.Bus.Peripherals.Gpio.FollowedPins = followed;
+                c3.RunRound();
+            }
             printed = c3.UsbConsole.ToString();
         }
         else
@@ -41,7 +46,11 @@ public partial class Esp32C3C6MeasurementTests
             c6.LoadRom(romImage);
             c6.LoadFlash(0, flash);
             c6.Reset();
-            while (limit > c6.Cycles && !c6.UsbConsole.ToString().Contains("\nend", StringComparison.Ordinal)) c6.RunRound();
+            while (limit > c6.Cycles && !c6.UsbConsole.ToString().Contains("\nend", StringComparison.Ordinal))
+            {
+                c6.Bus.Peripherals.Gpio.FollowedPins = followed;
+                c6.RunRound();
+            }
             printed = c6.UsbConsole.ToString();
         }
         return [.. printed.Split('\n').Select(line => line.TrimEnd()).SkipWhile(line => sketch != line).TakeWhile(line => "end" != line)];
@@ -152,6 +161,29 @@ public partial class Esp32C3C6MeasurementTests
         // Lengths as the CPU's loop sees them.
         Compare([.. board.Where(Long)], [.. simulated.Where(Long)], cycles => 60 + cycles / 60, Apart);
     }
+
+    [Theory(DisplayName = Boards + "the pads' input enable, inversions, pulls, and hold, the sigma-delta modulator's density, and I2S's standard formats and PDM levels are the real ones'")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void PadsAndSound(string chip)
+    {
+        // The modulator's bits come in another order. At a fast clock the raw receiver's second slot is a clock late on the chips; and the
+        // clock's level is what a loop of the CPU's caught of a clock near its own pace.
+        static string[] Lines(string[] lines) => [.. lines.Select(line => Regex.Replace(Regex.Replace(line, "(of 1024 high;).*", "$1"), @"clock high [\d.]+ %", "clock"))];
+        string[] board = Lines(FeatherMeasurement.Printed("c3_c6_pads_and_sound", Printout(chip))), simulated = Lines(Run(chip, "PadsAndSound", followed: 0x38));
+        static bool Density(string line) => line.Contains("of 1024 high");
+        Compare([.. board.Where(line => !Density(line))], [.. simulated.Where(line => !Density(line))], number => 100 < number ? 4 : 0.25, line => line.StartsWith("raw PDM, stereo"));
+        // The modulator misses its average by up to 1 in 256 on the chips.
+        Compare([.. board.Where(Density)], [.. simulated.Where(Density)], _ => 1024 / 256);
+    }
+
+    [Theory(DisplayName = Boards + "PDM's clock and data, converted and raw, change when the real ones' do")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void PdmLines(string chip) =>
+        // The converter's bits come in another order, so its data changes more or less often.
+        Compare(FeatherMeasurement.Printed("c3_c6_pads_and_sound", Printout(chip, "pdm_")), Run(chip, "PdmLines", followed: 0x38), number => 100 < number ? 45 : 1,
+            line => Regex.IsMatch(line, "^  at the (rise|fall) .*1.*") && !line.Contains("0001000010000110"));
 
     static readonly uint[] AcceptanceFilter = [0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C];
 

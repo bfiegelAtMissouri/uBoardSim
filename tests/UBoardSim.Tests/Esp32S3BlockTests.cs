@@ -472,7 +472,7 @@ public class Esp32S3MoreBlockTests
     public void SigmaDelta()
     {
         var gpio = new Gpio();
-        var modulator = new SigmaDelta(93);
+        var modulator = new SigmaDelta(93, 8);
         modulator.Connect(gpio);
         modulator.Write(0xF24, 1u << 30);                  // clock on
         modulator.Write(0xF04, 64 | 79u << 8);             // channel 1: duty 64, prescale 79 (1 MHz)

@@ -18,8 +18,8 @@ namespace UBoardSim.Circuit.Simulation;
 /// other ADC pins read their nets' voltages, and the Serial Monitor is the board's USB serial port. Its program is a
 /// CircuitPython file (code.py, with a lib folder beside it copied to the CIRCUITPY drive), run by CircuitPython
 /// 10.3.2 for the board, or a program compiled for the board (Arduino's .ino.merged.bin, ESP-IDF's flasher_args.json).
-/// The board's TFT, NeoPixel, buttons, and pull-ups on SCL and SDA are the part's own; nothing is on its STEMMA QT
-/// connector.
+/// The board's TFT, NeoPixel, buttons, and pull-ups on SCL and SDA are the part's own; its STEMMA QT
+/// socket takes a cable, whose power comes from the regulator that TFT_I2C_POWER turns on.
 /// </summary>
 public sealed partial class CircuitSimulation
 {
@@ -49,20 +49,25 @@ public sealed partial class CircuitSimulation
         /// TFT_I2C_POWER switches on (Adafruit's schematics).</summary>
         public readonly List<Driver> I2cPullUps = [];
 
-        private bool? pullUpsOn;
+        /// <summary>The STEMMA QT socket's supply, from the same regulator, where a cable is in the socket.</summary>
+        public Driver? SocketSupply { get; set; }
+
+        private bool? regulatorOn;
 
         protected override void UpdateBoardParts()
         {
-            if (0 == I2cPullUps.Count)
+            if (0 == I2cPullUps.Count && null == SocketSupply)
             {
                 return;
             }
             bool on = true == Session.Board.OutputLevel(Session.Board.Layout.TftI2cPower);
-            if (on == pullUpsOn)
+            if (on == regulatorOn)
             {
                 return;
             }
-            pullUpsOn = on;
+            regulatorOn = on;
+            if (on) SocketSupply?.Drive(Xiao3V3Volts, FeatherSocketSupplyOhms);
+            else SocketSupply?.Release();
             foreach (var pullUp in I2cPullUps)
             {
                 if (on)
@@ -76,6 +81,9 @@ public sealed partial class CircuitSimulation
             }
         }
     }
+
+    /// <summary>The output resistance taken for the regulator of a Feather's STEMMA QT socket.</summary>
+    public const double FeatherSocketSupplyOhms = 0.1;
 
     /// <summary>The Feathers' pull-up resistors on SCL and SDA.</summary>
     public const double FeatherI2cPullUpOhms = 10_000;
@@ -196,6 +204,8 @@ public sealed partial class CircuitSimulation
                 esp.I2cPullUps.Add(Network.Add(new Driver(node)));
             }
         }
+        var socketSupply = new PinRef(part.Id, CableSocket.SwitchedSupply);
+        if (IsWired(socketSupply)) esp.SocketSupply = Network.Add(new Driver(NodeOf(socketSupply)));
         board.Chip.Rebooted += esp.Reconnect;
         // The Serial Monitor: the board's USB port, where CircuitPython's REPL and an Arduino sketch's Serial are.
         var serial = new ByteSerialConnection(text => session.Type(text));

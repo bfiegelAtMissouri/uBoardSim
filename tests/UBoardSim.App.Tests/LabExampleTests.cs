@@ -448,7 +448,7 @@ public class LabExampleTests
         var nets = view.Board.Nets!;
         foreach (string board in new[] { "weather", "motion", "distance", "air", "light", "motor" })
         {
-            foreach (var (own, feather) in new[] { ("GND", "GND"), ("VIN", "3V"), ("SDA", "SDA"), ("SCL", "SCL") })
+            foreach (var (own, feather) in new[] { ("GND", "GND"), ("VIN", CableSocket.SwitchedSupply), ("SDA", "SDA"), ("SCL", "SCL") })
             {
                 Assert.True(nets.Connected(new PinRef(board, own), new PinRef("feather", feather)), $"{board}.{own}");
             }

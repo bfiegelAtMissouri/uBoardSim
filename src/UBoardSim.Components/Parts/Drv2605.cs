@@ -160,6 +160,8 @@ public sealed class Drv2605 : II2cDevice
     /// <summary>The register's value, as a read returns it.</summary>
     public byte Register(int address) => Go == address ? GoValue() : registers[address];
 
+    public void PowerOn() => Reset();
+
     /// <summary>Restores the reset values (power-on or DEV_RESET) and stops any playback.</summary>
     public void Reset()
     {

@@ -72,6 +72,7 @@ public sealed class Esp32C6Bus : IRiscVBus
         this.mac = mac;
         Peripherals = new Esp32C6Peripherals(mac);
         GdmaTransfers.Connect(Peripherals.Adc.Stream, Peripherals.Gdma, this);
+        GdmaTransfers.Connect(Peripherals.I2s, Peripherals.Gdma, this);
         Peripherals.Spi0.SetFlashSize(flashSize);
         Peripherals.Spi1.SetFlashSize(flashSize);
     }
@@ -94,6 +95,7 @@ public sealed class Esp32C6Bus : IRiscVBus
         }
         Peripherals = new Esp32C6Peripherals(mac, kept, old.Efuse);
         GdmaTransfers.Connect(Peripherals.Adc.Stream, Peripherals.Gdma, this);
+        GdmaTransfers.Connect(Peripherals.I2s, Peripherals.Gdma, this);
         Peripherals.Gpio.ContinueFrom(old.Gpio, lowPowerReset);
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);

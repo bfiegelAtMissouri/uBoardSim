@@ -49,7 +49,7 @@ public sealed class Esp32C6Peripherals
 
     // Interrupt sources, numbered by the order of the INTMTX_CORE0 map registers.
     public const int SourcePmu = 13, SourceEfuse = 14, SourceLpWdt = 18, SourceFromCpu0 = 22, SourceGpio = 30, SourceUart0 = 43, SourceUart1 = 44,
-        SourceLedc = 45, SourceTwai0 = 46, SourceUsbSerialJtag = 48, SourceRmt = 49, SourceI2c0 = 50, SourceTg0T0 = 51, SourceTg0Wdt = 53,
+        SourceI2s = 41, SourceLedc = 45, SourceTwai0 = 46, SourceUsbSerialJtag = 48, SourceRmt = 49, SourceI2c0 = 50, SourceTg0T0 = 51, SourceTg0Wdt = 53,
         SourceTg1T0 = 54, SourceTg1Wdt = 56, SourceSystimerT0 = 57, SourceAdc = 60, SourcePwm = 61, SourcePcnt = 62, SourceDmaIn0 = 66, SourceDmaOut0 = 69,
         SourceSpi2 = 72, SourceAes = 73, SourceSha = 74, SourceRsa = 75, SourceEcc = 76;
 
@@ -64,6 +64,9 @@ public sealed class Esp32C6Peripherals
 
     /// <summary>TWAI0_RX_IDX and TWAI0_TX_IDX, then TWAI0_BUS_OFF_ON_IDX; TWAI1's are 4 further.</summary>
     public const uint TwaiSignal0 = 73;
+
+    /// <summary>The GPIO matrix's output signal of the sigma-delta modulator's channel 0.</summary>
+    public const uint SigmaDeltaSignal0 = 83;
 
     /// <summary>FSPICLK_OUT_IDX, FSPIQ_IN_IDX (MISO), and FSPID_OUT_IDX (MOSI) of SPI2.</summary>
     public const uint SpiClockSignal = 63, SpiMisoSignal = 64, SpiMosiSignal = 65, SpiHoldSignal = 66, SpiProtectSignal = 67;
@@ -112,7 +115,7 @@ public sealed class Esp32C6Peripherals
     /// <summary>GPIO, whose strapping register holds 0x6C, which the mask ROM prints as SPI_FAST_FLASH_BOOT: GPIO9
     /// (bit 3) and GPIO8 (bit 2) high select SPI boot (TRM section 9.2.2, which places them in GPIO_STRAPPING[3:2]);
     /// the other bits are not checked against the manual.</summary>
-    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C6) { Strap = 0x60, StrapPins = [(9, 3), (8, 2)] };
+    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C6) { Strap = 0x60, StrapPins = [(9, 3), (8, 2)], ReadsInputEnable = true, PullDownWins = true };
 
     public readonly Esp32C6LowPower LowPower;
     public readonly Efuse Efuse;
@@ -155,6 +158,8 @@ public sealed class Esp32C6Peripherals
     public readonly Gdma Gdma = new(GdmaLayout.Esp32C6);
     /// <summary>What the GDMA moves data for.</summary>
     public readonly GdmaClients GdmaClients;
+    public readonly I2s I2s = new() { DateValue = 0x0220_1070, MonoSendsSilence = true, DoneAfterReset = false };
+    public readonly SigmaDelta SigmaDelta = new(SigmaDeltaSignal0, 4, Esp32C6ResetValues.SigmaDelta);
     public readonly CompactRmt Rmt = new(RmtSignal0);
 
     /// <summary>The ADC controller: ADC1 channels 0 to 6 are GPIO0 to GPIO6; the C6 has no ADC2.</summary>
@@ -262,6 +267,7 @@ public sealed class Esp32C6Peripherals
             new(0x8C, "DS", DigitalSignature, []),
             new(0x8D, "HMAC", Hmac, []),
             new(0x90, "IO_MUX", IoMux, []),
+            new(0x91, "GPIO_EXT", new ReclockedDevice(SigmaDelta, ClockDomain.Pll80), [], 0xF00, 0xFFF),
             new(0x91, "GPIO", Gpio, [SourceGpio]),
             new(0x96, "PCR", Clocks, []),
             new(0xAF, "I2C_ANA_MST", new OffsetMappedDevice(AnalogMaster, offset => offset - 0x800), [], 0x800, 0xFFF),
@@ -282,6 +288,7 @@ public sealed class Esp32C6Peripherals
             new(0x06, "RMT", new ReclockedDevice(Rmt, ClockDomain.Pll80), [SourceRmt]),
             new(0x12, "PCNT", new ReclockedDevice(Pcnt, ClockDomain.Pll80), [SourcePcnt]),
             new(0x14, "MCPWM", pwmClock, [SourcePwm]),
+            new(0x0C, "I2S", new ReclockedDevice(I2s, ClockDomain.Pll80), [SourceI2s]),
             new(0x0E, "APB_SARADC", new ReclockedDevice(Adc, ClockDomain.Pll80), [SourceAdc]),
         ];
         foreach (var group in entries.GroupBy(e => e.Block)) byBlock[group.Key] = group.ToArray();
@@ -314,6 +321,15 @@ public sealed class Esp32C6Peripherals
             uint conf = Clocks.Ram.Read(PcrRmtClock);
             return (conf >> 12 & 0xFF) << 4 | (conf & 0xFFF) << 12 | (conf >> 20 & 3) << 24;
         };
+        // PCR_I2S_TX_CLKM_CONF, its divider's fraction, and the receiver's: DIV_NUM (bits 12 to 19), SEL (20 and 21), EN (22), and, in the
+        // receiver's, MCLK_SEL (23), rearranged.
+        I2s.ClockRegisters = offset =>
+        {
+            uint from = Clocks.Ram.Read(offset switch { 0x34 => 0x70, 0x3C => 0x74, 0x30 => 0x78, _ => 0x7Cu });
+            return offset is 0x38 or 0x3C ? from : (from >> 12 & 0xFF) | (from >> 22 & 1) << 26 | (from >> 20 & 3) << 27 | (from >> 23 & 1) << 29;
+        };
+        // PCR_IOMUX_CLK_CONF: SEL (bits 20 and 21: 1 80 MHz, 2 RC_FAST, taken as 16 MHz, 3 the crystal) and EN (22).
+        SigmaDelta.SourceTicks = () => Clocks.Ram.Read(PcrIoMuxClock) is var conf && 0 == (conf & 1u << 22) ? 0 : (conf >> 20 & 3) switch { 1 => 1, 2 => 5, 3 => 2, _ => 0u };
         for (int n = 0; Uart.Length > n; ++n)
         {
             uint uartClock = PcrUartClock0 + PcrUartStride * (uint)n;
@@ -359,7 +375,7 @@ public sealed class Esp32C6Peripherals
             On(PcrTimerGroup0, 0x08, TimerGroup[0], Esp32C6ResetValues.TimerGroup), On(PcrTimerGroup0 + PcrTimerGroupStride, 0x09, TimerGroup[1], Esp32C6ResetValues.TimerGroup),
             On(0x54, 0x0A, Systimer) with { Counts = () => Clocks.On(0x58, FunctionClockEnable), Stop = stopped => systimerClock.Stopped = stopped },
             CanGate(0, 0x5C, 0x0B), CanGate(1, 0x64, 0x0D),
-            On(0x6C, 0x0C, Generic(0x0C), Esp32C6ResetValues.I2s),
+            On(0x6C, 0x0C, I2s, Esp32C6ResetValues.I2s),
             On(0x80, 0x0E, Adc, Esp32C6ResetValues.Adc, 2) with { Held = GatedAccess.NoWrites },
             On(0x94, 0x12, Pcnt, Esp32C6ResetValues.Pcnt), On(0x98, 0x13, Generic(0x13)),
             On(0x9C, 0x14, Mcpwm) with
@@ -421,10 +437,13 @@ public sealed class Esp32C6Peripherals
         for (uint n = 0; 2 > n; ++n) Twai[n].Connect(Gpio, TwaiSignal0 + 4 * n, TwaiSignal0 + 4 * n, TwaiSignal0 + 4 * n + 1);
         Gpio.ListenOn(Enumerable.Range(PcntSignal0, 16));
         Mcpwm.Connect(Gpio);
+        I2s.Connect(Gpio, new(13, 14, 15, 16, 17, 15, 12, 18));
+        SigmaDelta.Connect(Gpio);
         Gpio.InputChanged = (pin, level) =>
         {
             Pcnt.Edge(Gpio, pin);
             Rmt.Model.Edge(Gpio, pin, level);
+            I2s.PinChanged(Gpio, pin);
             Mcpwm.Edge(Gpio, pin, level);
             I2c.FollowLines(Gpio.EdgeAge);
             foreach (var twai in Twai) twai.FollowLine(Gpio.EdgeAge);
@@ -439,7 +458,7 @@ public sealed class Esp32C6Peripherals
     // UART0's TXD, RTS, and DTR are signals 6 to 8, and UART1's follow; the first two numbers are RXD's and CTS's as inputs.
     const uint Uart0Signal = 6;
     const int Uart0TxPin = 16, Uart0RxPin = 17;
-    const uint PcrUartClock0 = 0x04, PcrUartStride = 0x0C;
+    const uint PcrIoMuxClock = 0xEC, PcrUartClock0 = 0x04, PcrUartStride = 0x0C;
 
     // The bit of a function clock's register that enables it.
     const int FunctionClockEnable = 22;
@@ -517,6 +536,8 @@ public sealed class Esp32C6Peripherals
         // IO_MUX_GPIO0 to IO_MUX_GPIO30: the pads' pulls.
         if (Esp32C6MemoryMap.IoMux + 0x04 <= address && Esp32C6MemoryMap.IoMux + 0x7C >= address)
             Gpio.SetPad((int)((address - Esp32C6MemoryMap.IoMux - 0x04) / 4), value);
+        // LP_AON_GPIO_HOLD0 (GPIO0 to 30).
+        else if (0xB1 == block && 0x2C == offset) Gpio.SetHold(value);
     }
 
     uint ReadCpuRegister(uint address)
@@ -592,6 +613,7 @@ public sealed class Esp32C6Peripherals
         Gpio.Deliver();
         Pcnt.PassFiltered(Gpio);
         Rmt.Model.EndIdleFrames();
+        I2s.Settle();
     }
 
     /// <summary>Reference ticks until the earliest device deadline, or null if no device has one.</summary>

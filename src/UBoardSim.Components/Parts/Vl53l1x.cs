@@ -78,6 +78,15 @@ public sealed class Vl53l1x : II2cDevice
     {
         Address = address;
         this.now = now;
+        PowerOn();
+    }
+
+    /// <summary>The supply came on: every register starts at its reset value.</summary>
+    public void PowerOn()
+    {
+        Array.Clear(registers);
+        ranging = interrupt = false;
+        next = double.PositiveInfinity;
         registers[OscillatorCalibration + 1] = 0x25;
         registers[ModelId] = 0xEA;
         registers[ModelId + 1] = 0xCC;

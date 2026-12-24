@@ -25,7 +25,7 @@ public sealed partial class Gpio
     // The pins whose matrix output, and whose output enable, GPIO_FUNCn_OUT_SEL_CFG inverts.
     ulong outputInverts, enableInverts;
 
-    /// <summary>Whether a pad with FUN_IE (bit 9 of its IO MUX register) clear reads 0, as an ESP32-S3's does.</summary>
+    /// <summary>Whether a pad with FUN_IE (bit 9 of its IO MUX register) clear reads 0, as an ESP32-S3's, ESP32-C3's, and ESP32-C6's does.</summary>
     public bool ReadsInputEnable { get; init; }
 
     /// <summary>The levels of the output signals nothing models, or null to leave a pin that carries one undriven.</summary>

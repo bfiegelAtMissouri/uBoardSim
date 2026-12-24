@@ -998,7 +998,10 @@ measurement; the others follow from the manual and the headers.
   model's own second-order modulator's (their density is the board's), TX_PDM_PRESCALE and the dither have no effect,
   the receiver's first samples after its start differ (its filter was found from the settled values and the tail of a
   step), the receiver's clock is taken to be high for 3 of 8 master clocks as the transmitter's was, and that share was
-  measured at a bit clock divider of 8 only. A slave moves no frames unless it shares its own transmitter's clocks
+  measured at a bit clock divider of 8 only. When the data changes between the PDM clock's edges, and the raw modes (words sent and
+  received without the converters), were measured on a XIAO ESP32C3 and an ESP32-C6 (`tools/measurements/c3_c6_pads_and_sound`) and
+  taken for the ESP32-S3 too; there, at 1 MHz, a raw receiver's second slot was a clock late when it took the transmitter's own
+  line, which it is not here. A master clock selection of 240 MHz is by the manual, not measured. A slave moves no frames unless it shares its own transmitter's clocks
   (SIG_LOOPBACK). TWAI sends and hears each bit on its TX and RX signals (`Twai` and `CanProtocol`, for the S3, the
   classic ESP32, the C3, and the C6), and does what a XIAO ESP32C3 and an ESP32-C6 did in 60 cases of good and
   disturbed frames (`tools/measurements/can_lines`); the S3 and the classic ESP32 are taken to act as the C3. Left
@@ -1566,8 +1569,9 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     own display's too, which is slower to simulate.
   - The UARTs and I2C drive and read the pins (S3-14, S3-17), as tests/Sketches/FeatherBus checks on both boards with
     wired loopbacks and a BME280. Only the unwired case was measured on a Feather (tools/measurements/feather_bus).
-  - The STEMMA QT socket is powered from 3V whatever TFT_I2C_POWER is; on the board that pin switches the socket's supply and the
-    pull-ups (which are simulated).
+  - TFT_I2C_POWER switches the STEMMA QT socket's supply and the pull-ups, and the Adafruit boards' sensors start over when their supply
+    comes back. The display's own supply, which the pin switches too, stays on, and so do the registers of the other I2C modules (the
+    BMP180, the displays, and the touch panel).
   - Of a CircuitPython program's folder, only settings.toml, boot.py, lib, the modules and packages the program imports, and the files and folders that
     its strings name go to the CIRCUITPY drive. A file whose name the program puts together from parts, with no string that names its folder,
     does not, and what the program writes to its drive does not come back.
@@ -1589,7 +1593,7 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   - Wi-Fi and Bluetooth LE work in a design as the Feathers' do, with the same gaps (S3-24, S3-26); the XIAO's own window has
     neither. The controller's answers and times are those measured on a Feather.
   - Of the output signals the GPIO matrix routes to a pin, GPIO_OUT, the LEDC channels, UART0's and UART1's TX, I2C0's SDA
-    and SCL, SPI2's, and the RMT's transmitters' drive it; I2S's and the sigma-delta modulator's leave it undriven.
+    and SCL, SPI2's, I2S's, the sigma-delta modulator's, and the RMT's transmitters' drive it.
   - The UARTs send and receive bit by bit at their baud rate, through the matrix or UART0's IO MUX pins; what S3-14
     measured holds here too, untried on a XIAO. On the ESP32-S2 a UART still sends its bytes at once
     and reaches no pin.
@@ -1597,8 +1601,6 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     lines, with S3-17's measured behavior taken for the C3 too. A loopback and a BME280 on
     the breadboard answer as on a XIAO (tests/Sketches/XiaoBus), but only the unwired case was measured
     (tools/measurements/xiao_bus); the wired line is not checked on a XIAO.
-  - FUN_IE (IO_MUX bit 9) is storage: a pin with it clear still reads its level in GPIO_IN. GPIO0, 1, 11, 18, and
-    19 start with it clear on the XIAO; what GPIO_IN reads on them is not measured.
   - The board is always powered from USB. How BOOT pulls GPIO9 low (here straight to ground) was not checked against a schematic.
 - **B2. Speed.** In a Release build a sketch that polls in a loop without sleeping runs about 3 times slower than
   real time on the Pico and about 10 times slower on the Pico 2 (the chips' own speed: the breadboard adds 10 to 15%).
@@ -1680,14 +1682,10 @@ them reach the classes.
   restarts, and an ESP-IDF v6.0 program drives GPIO, LEDC, I2C, SPI2 with and without DMA, the RMT, and the ADC on the
   XIAO's pins; `XiaoEsp32C3` is the board, which the app opens in a window with its USB Serial/JTAG console and a GDB
   server (`RiscVGdbStub`). Not built:
-  - Peripherals: I2S, UHCI, the Wi-Fi and Bluetooth radios (a program has both through `BoardRadio`, at the driver's
-    functions), Assist Debug, Permission Control, the sigma-delta modulator, and the dedicated GPIO signals of the GPIO
-    matrix (the GPIO CSRs hold their values but reach no pin). They are register memory. The GDMA serves SPI2, AES, SHA,
+  - Peripherals: UHCI, the Wi-Fi and Bluetooth radios (a program has both through `BoardRadio`, at the driver's
+    functions), Assist Debug, Permission Control, and the dedicated GPIO signals of the GPIO
+    matrix (the GPIO CSRs hold their values but reach no pin). They are register memory. The GDMA serves SPI2, I2S, AES, SHA,
     copies from memory to memory, and the ADC's continuous conversions.
-  - The peripherals' pins: a pin shows GPIO_OUT whatever signal the matrix routes to it, so an LEDC wave is reported
-    by `Ledc.Output` and RMT and SPI traffic reach the board's parts whichever pins carry them; IO_MUX's function
-    selection and OEN_SEL are not read. A read of GPIO_IN sees an LEDC channel's level on the pins the matrix routes
-    it to, as the XIAO read its own LEDC output back, but that level does not raise GPIO interrupts.
   - What a computer sends the ROM in download boot mode, which GPIO9 low at a reset selects (GPIO2 is not sampled); the triggers (tselect to
     tcontrol hold values but never fire), the debug mode CSRs, and PMP checks; and the performance counter's events other
     than CYCLE.
@@ -1702,7 +1700,9 @@ them reach the classes.
   - Measured on a XIAO ESP32C3 and an ESP32-C6 and in the simulator: AES, SHA, RSA, the C6's ECC, and memory copies
     (`tools/measurements/c3_c6_engine_times`); registers without a clock and in reset (`c3_c6_clock_gates`); ADC
     conversions and the analog I2C bus (`c3_c6_analog_times`); and the RMT and the C6's pulse counter
-    (`c3_c6_rmt_pcnt`); and the ADC's continuous conversions, filters, monitors, and calibration (`c3_c6_adc_stream`). The
+    (`c3_c6_rmt_pcnt`); the pads' input enable, inversions, pulls, and hold, the sigma-delta modulator, and I2S in the standard formats
+    and PDM (`c3_c6_pads_and_sound`; the order of the modulators' ones is this model's own, and the sigma-delta modulator's density is up to
+    1 in 256 off, as on the ESP32-S3); and the ADC's continuous conversions, filters, monitors, and calibration (`c3_c6_adc_stream`). The
     ADC's codes are those that the measured chip's own eFuses turn back into the pin's voltage, without noise or offset: 3.3 V
     read 3260 on the C6 and 3226 here, and a grounded pin 3 on the XIAO and 0 here. Its filters keep a fraction, where the
     chips round to whole codes by a rule that was not found, so a result differs by up to 2; the XIAO's with a factor of 1
@@ -1736,10 +1736,10 @@ them reach the classes.
   peripherals on the DevKitC-1, its RMT frame lighting the RGB LED on GPIO8. The LP core (`Esp32C6LpCore`) runs from LP
   SRAM when the HP core wakes it through the PMU, and ESP-IDF's LP core build_system example computes its sum on it.
   `XiaoEsp32C6` and `Esp32C6DevKitC1` are the boards, and `RiscVGdbStub` serves the HP core to GDB. Not built:
-  - Peripherals: I2S, PARL_IO, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART, LP I2C, and LP IO, the
-    Wi-Fi, Bluetooth, and 802.15.4 radios, Assist Debug, the TEE and APM permission blocks, the sigma-delta modulator, and
-    the super watchdog. They are register memory. The GDMA serves SPI2, AES, SHA, copies from memory to memory, and
-    the ADC's continuous conversions. LEDC, the RMT, SPI2, I2C0, PCNT, MCPWM, and the UARTs
+  - Peripherals: PARL_IO, GPIO_EXT's glitch filters, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART, LP I2C, and LP IO, the
+    Wi-Fi, Bluetooth, and 802.15.4 radios, Assist Debug, the TEE and APM permission blocks, and
+    the super watchdog. They are register memory. The GDMA serves SPI2, I2S, AES, SHA, copies from memory to memory, and
+    the ADC's continuous conversions. LEDC, the RMT, SPI2, I2S, the sigma-delta modulator, I2C0, PCNT, MCPWM, and the UARTs
     (`Esp32C6Uart` lists what it leaves out) reach the pins.
   - Unchecked against the C6: MCPWM (the S3's model, clocked by PCR_PWM_CLK_CONF, and its
     values after a reset); SPI2 and I2C0 on their lines; and the fast RC oscillator's frequency, about 16.2 MHz on the

@@ -21,11 +21,15 @@ public enum PinContact
 public sealed record PinDefinition(string Name, int X, int Y, PinContact Contact);
 
 /// <summary>A socket that takes one end of a cable, such as Adafruit's STEMMA QT for I2C: its name, its position, and the part's
-/// own pins that the cable's conductors reach, in the cable's order. A cable is a wire between two sockets.</summary>
+/// own pins that the cable's conductors reach, in the cable's order. A name that is no pin of the part is a contact of the socket alone.
+/// A cable is a wire between two sockets.</summary>
 public sealed record CableSocket(string Name, int X, int Y, IReadOnlyList<string> Conductors)
 {
     /// <summary>The names of the sockets on STEMMA QT boards, whose cable has ground, power, SDA, and SCL.</summary>
     public const string Stemma = "QT", SecondStemma = "QT2";
+
+    /// <summary>The power contact of a STEMMA QT socket whose supply the board switches.</summary>
+    public const string SwitchedSupply = "QT_3V";
 
     /// <summary>The socket's place, as a pin.</summary>
     public PinDefinition Place { get; } = new(Name, X, Y, PinContact.Cable);

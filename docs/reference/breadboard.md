@@ -137,8 +137,7 @@ buttons (BOOT on the TFT; D0, D1, and D2 on the Reverse TFT, D0 pulling GPIO0 lo
 to 3.3 V) are held while the mouse button is down, or, with Shift, until the next click. The Serial Monitor is the board's USB serial port.
 A click on a touch pin (GPIO1 to GPIO14; on the TFT board TX, RX, A4, A5, D5, D6, and D9 to D12), or on any hole or pin on its
 net, is a finger there until the mouse button is released, or with Shift until the next click, for `touchio` and `touchRead()`; the Nano ESP32's touch pins work
-too. Nothing is on
-the STEMMA QT connector.
+too.
 
 ### The Feather sensor example
 
@@ -151,8 +150,9 @@ Saving a Feather's CircuitPython program while the design runs copies it to the 
 CIRCUITPY drive does. (Changed libraries need Run.)
 
 These boards and the Feathers have STEMMA QT sockets. Drag from one board's socket to another's for a cable, which joins their GND,
-power, SDA, and SCL; each socket takes one cable. The header pins work too, on the breadboard. (The Feather's socket is always
-powered here; on the board, TFT_I2C_POWER switches it.)
+power, SDA, and SCL; each socket takes one cable. The header pins work too, on the breadboard. TFT_I2C_POWER
+switches the power of the Feather's socket, as on the board: CircuitPython and the Arduino core turn it on at the start, and a program that turns
+it off and on again starts the cabled sensors over. The header's 3V pin has power whatever that pin does.
 
 ### Wi-Fi
 

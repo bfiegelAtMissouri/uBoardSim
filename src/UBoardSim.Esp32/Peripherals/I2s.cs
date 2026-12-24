@@ -7,9 +7,10 @@ namespace UBoardSim.Esp32.Peripherals;
 /// An I2S controller in master mode. Each running half moves frames at its sample rate: the transmitter reads samples
 /// from its GDMA OUT channel and reports each frame through <see cref="FrameSent"/>; the receiver takes samples from
 /// <see cref="ReceiveSample"/> and writes them to its GDMA IN channel, ending a DMA frame every RX_EOF_NUM bytes. In
-/// the PDM modes the memory side holds PCM samples, as with the converters enabled, and the frames are reported or
+/// the PDM modes with the converters the memory side holds PCM samples, and the frames are reported or
 /// supplied as PCM. The bit clock, word select, and data are on the pins (I2s.Lines.cs), as are the PDM modes' lines and
-/// the master clock (I2s.Pdm.cs). Slave mode moves no frames.
+/// the master clock (I2s.Pdm.cs). Slave mode moves no frames. The ESP32-C3 and ESP32-C6 have the same controller, but for a converter from
+/// PDM to PCM.
 /// </summary>
 public sealed partial class I2s : EspDevice
 {
@@ -35,6 +36,13 @@ public sealed partial class I2s : EspDevice
     uint interruptRaw, interruptEnable;
     double txFramesOwed, rxFramesOwed;
     bool txStarved;
+
+    /// <summary>Whether the transmitter's interrupt for having nothing left to send is raised after the module's reset, as on the ESP32-S3
+    /// and ESP32-C3 but not on the ESP32-C6.</summary>
+    public bool DoneAfterReset { get; init; } = true;
+
+    /// <summary>I2S_DATE.</summary>
+    public uint DateValue { get; init; } = 0x0200_9070;
 
     /// <summary>Asks the bound GDMA OUT channel for up to the given number of bytes; returns those it had.</summary>
     public Func<int, byte[]>? PullTx { get; set; }
@@ -65,7 +73,7 @@ public sealed partial class I2s : EspDevice
     protected override void Clear()
     {
         registers.ModuleReset();
-        (interruptRaw, interruptEnable) = (TxDone, 0);
+        (interruptRaw, interruptEnable) = (DoneAfterReset ? TxDone : 0, 0);
         txFramesOwed = rxFramesOwed = 0;
         txStarved = false;
         (tx, rx) = (new(), new());
@@ -110,6 +118,7 @@ public sealed partial class I2s : EspDevice
         get
         {
             double bitClock = BitClock(TxClkm, TxClkmDiv, TxConf1);
+            if (IsRawPdm(false)) return bitClock / (2 * RawBits);
             if (0 != (registers.Read(TxConf) & PdmEnable))
             {
                 uint conf1 = registers.Read(TxPcm2PdmConf1);
@@ -125,6 +134,7 @@ public sealed partial class I2s : EspDevice
         get
         {
             double bitClock = BitClock(RxClkm, RxClkmDiv, RxConf1);
+            if (IsRawPdm(true)) return bitClock / (2 * RawBits);
             if (0 != (registers.Read(RxConf) & PdmEnable))
                 return bitClock / (64 * (0 != (registers.Read(RxConf) & RxPdmDownsample16) ? 2 : 1));
             return bitClock / (RxSlots * (((registers.Read(RxConf1) >> 24) & 0x1F) + 1));
@@ -132,17 +142,17 @@ public sealed partial class I2s : EspDevice
     }
 
     /// <summary>
-    /// CLKM_CONF: DIV_NUM (bits 0 to 7), CLK_ACTIVE (bit 26), CLK_SEL (bits 27 and 28: 0 the 40 MHz crystal, 2
-    /// PLL_F160M; 1 and 3 are taken as 160 MHz). CLKM_DIV_CONF holds the fraction as Z (bits 0 to 8), Y (9 to 17), X
+    /// CLKM_CONF: DIV_NUM (bits 0 to 7), CLK_ACTIVE (bit 26), CLK_SEL (bits 27 and 28: 0 the 40 MHz crystal, 1
+    /// 240 MHz, 2 160 MHz, and 3 the master clock's pin, taken as 160 MHz). CLKM_DIV_CONF holds the fraction as Z (bits 0 to 8), Y (9 to 17), X
     /// (18 to 26), and YN1 (27), the form ESP-IDF's i2s_ll_tx_set_mclk writes.
     /// </summary>
     double MasterClock(uint clkm, uint clkmDiv)
     {
-        uint conf = registers.Read(clkm);
+        uint conf = ClockRegister(clkm);
         if (0 == (conf & (1u << 26))) return 0;
-        double source = 0 == ((conf >> 27) & 3) ? 40_000_000 : 160_000_000;
+        double source = ((conf >> 27) & 3) switch { 0 => 40_000_000, 1 => 240_000_000, _ => 160_000_000 };
         uint integer = conf & 0xFF;
-        uint div = registers.Read(clkmDiv);
+        uint div = ClockRegister(clkmDiv);
         uint z = div & 0x1FF, y = (div >> 9) & 0x1FF, x = (div >> 18) & 0x1FF;
         bool yn1 = 0 != (div & (1u << 27));
         double fraction = 0;
@@ -155,6 +165,12 @@ public sealed partial class I2s : EspDevice
         return 0 == divider ? 0 : source / divider;
     }
 
+    /// <summary>The clocks' registers where another block has them, as the ESP32-C6's PCR does: by RX_CLKM_CONF's, TX_CLKM_CONF's,
+    /// RX_CLKM_DIV_CONF's, or TX_CLKM_DIV_CONF's offset here, in the layout they have here.</summary>
+    public Func<uint, uint>? ClockRegisters { get; set; }
+
+    uint ClockRegister(uint offset) => ClockRegisters?.Invoke(offset) ?? registers.Read(offset);
+
     double BitClock(uint clkm, uint clkmDiv, uint conf1) => MasterClock(clkm, clkmDiv) / (((registers.Read(conf1) >> 7) & 0x3F) + 1);
 
     public override uint Read(uint offset)
@@ -165,7 +181,7 @@ public sealed partial class I2s : EspDevice
             case IntSt: return interruptRaw & interruptEnable;
             case IntEna: return interruptEnable;
             case State: return TxRunning ? 0u : 1u;
-            case Date: return 0x0200_9070;
+            case Date: return DateValue;
             default: return registers.Read(offset);
         }
     }
@@ -179,7 +195,11 @@ public sealed partial class I2s : EspDevice
             case RxConf:
                 // UPDATE latches the configuration at once; RESET clears the half.
                 registers.Write(offset, value & ~(UpdateBit | ResetBit | 1u << 1));
-                if (0 != (value & ResetBit)) rxFramesOwed = 0;
+                if (0 != (value & ResetBit))
+                {
+                    rxFramesOwed = 0;
+                    BeginPdm(true);
+                }
                 if (0 != (value & (ResetBit | 1u << 1))) ReceiverReset?.Invoke();
                 break;
             case TxConf:

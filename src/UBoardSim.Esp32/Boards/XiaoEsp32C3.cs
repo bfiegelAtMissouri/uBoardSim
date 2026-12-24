@@ -127,7 +127,8 @@ public sealed class XiaoEsp32C3
 
     /// <summary>The PWM wave the LED PWM controller drives on a GPIO (frequency in hertz, duty cycle 0 to 65535), or
     /// null if the pin is not an enabled output of a running LEDC channel.</summary>
-    public (double Hz, int Duty)? PwmOutput(int gpio) => Chip.Bus.Peripherals.Ledc.Output(Chip.Bus.Peripherals.Gpio, gpio);
+    public (double Hz, int Duty)? PwmOutput(int gpio) => Chip.Bus.Peripherals.Ledc.Output(Chip.Bus.Peripherals.Gpio, gpio)
+        ?? Chip.Bus.Peripherals.SigmaDelta.Output(Chip.Bus.Peripherals.Gpio, gpio);
 
     /// <summary>Header pin D<paramref name="number"/> (0 to 10).</summary>
     public IDigitalPin GetPin(int number) => pins[number];

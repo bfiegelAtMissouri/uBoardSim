@@ -388,6 +388,13 @@ public sealed class Mpu6050 : II2cDevice, ISelfTimedPart
 
     // ----- Registers -----
 
+    /// <summary>The supply came on: every register starts at its reset value.</summary>
+    public void PowerOn()
+    {
+        Reset();
+        Changed?.Invoke();
+    }
+
     void Reset()
     {
         Array.Clear(registers);

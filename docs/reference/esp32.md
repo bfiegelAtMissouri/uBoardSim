@@ -319,8 +319,9 @@ ESP32-C3 Technical Reference Manual (version 1.4) and ESP-IDF's register headers
   random number generator (`Esp32C3Syscon`). AES, SHA, RSA, HMAC, and the digital
   signature work, the first three in the times measured on a XIAO ESP32C3 (`Esp32C3EngineTimes`,
   tools/measurements/c3_c6_engine_times). A peripheral whose clock is off or whose reset is held in SYSTEM's registers
-  acts as the XIAO's (`ModuleGates`, tools/measurements/c3_c6_clock_gates). The CAN controller is the S3's `Twai`. Blocks not listed, among them I2S,
-  UHCI, and Assist Debug, are register memory. The Wi-Fi MAC and the radio front end answer only what ESP-IDF waits for
+  acts as the XIAO's (`ModuleGates`, tools/measurements/c3_c6_clock_gates). The CAN controller is the S3's `Twai`, and the I2S controller and
+  the sigma-delta modulator are the S3's models too, on the pins as measured (tools/measurements/c3_c6_pads_and_sound). Blocks not listed, among
+  them UHCI and Assist Debug, are register memory. The Wi-Fi MAC and the radio front end answer only what ESP-IDF waits for
   during start-up, as the ESP32-S3's do; `WifiBridge` and `BluetoothBridge` stand in for the radio.
 - Student peripherals: the GPIO matrix with the C3's fields (`GpioMatrixLayout.Esp32C3`: a 5-bit pin field, constants
   0x1E and 0x1F, and an 8-bit output signal with SIG_GPIO_OUT_IDX 128; TRM chapter 5), so peripherals read pins
@@ -397,7 +398,8 @@ the ESP32-C6 Technical Reference Manual (version 1.2) and ESP-IDF's register hea
   low-power blocks (`Esp32C6LowPower`: the reset cause in LP_CLKRST, software resets through LP_AON, the RTC timer, the
   RTC watchdog, the random number generator, and the PMU's signals between the cores). AES, SHA, RSA, ECC,
   HMAC, and the digital signature work, the first four in the times measured on an ESP32-C6 (`Esp32C6EngineTimes`), and
-  the PCR's clocks and resets act on the peripherals as on the board (`ModuleGates`). The two CAN controllers are the S3's `Twai`. Blocks not listed, among them I2S,
+  the PCR's clocks and resets act on the peripherals as on the board (`ModuleGates`). The two CAN controllers are the S3's `Twai`, and the I2S
+  controller and the sigma-delta modulator are the S3's models too, on the pins as measured (tools/measurements/c3_c6_pads_and_sound). Blocks not listed, among them
   PARL_IO, the LP UART and LP I2C, the radios, and Assist Debug, are register memory.
 - Student peripherals: the GPIO matrix with the C6's fields (`GpioMatrixLayout.Esp32C6`: the S3's 6-bit pin field and
   constants, an 8-bit output signal with SIG_GPIO_OUT_IDX 128; TRM chapter 7); LEDC (chapter 35, `LedcLayout.Esp32C6`:

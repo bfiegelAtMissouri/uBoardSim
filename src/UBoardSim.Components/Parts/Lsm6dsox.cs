@@ -585,6 +585,27 @@ public sealed partial class Lsm6dsox : II2cDevice, ISelfTimedPart
         ResetEvents();
     }
 
+    /// <summary>The supply came on: every register starts at its reset value, and the chip boots.</summary>
+    public void PowerOn()
+    {
+        Array.Clear(user);
+        Array.Clear(embedded);
+        Array.Clear(pages);
+        Array.Clear(sensorHub);
+        Array.Clear(outputs);
+        Array.Clear(held);
+        ResetSoftware();
+        ResetEmbeddedFunctions();
+        SetRates();
+        resetUntil = double.NegativeInfinity;
+        bootUntil = Time + BootSeconds;
+        accelerometerReady = gyroscopeReady = temperatureReady = false;
+        accelerometerReadyAt = gyroscopeReadyAt = temperatureReadyAt = double.NegativeInfinity;
+        timestampSeconds = 0;
+        steps = 0;
+        Changed?.Invoke();
+    }
+
     public byte Read(bool ack)
     {
         Advance();

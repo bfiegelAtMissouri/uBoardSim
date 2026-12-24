@@ -7,7 +7,8 @@ using System.Numerics;
 namespace UBoardSim.Esp32.Peripherals;
 
 /// <summary>
-/// The sigma-delta modulator of the GPIO block (GPIO_SD, at 0xF00 of it): eight channels, each clocked at the APB clock over
+/// The sigma-delta modulator of the GPIO block (GPIO_SD, at 0xF00 of it): eight channels on the ESP32-S3 and four on the ESP32-C3 and
+/// ESP32-C6 (whose GPIO_EXT has it), each clocked at the APB clock (the IO MUX's function clock on the ESP32-C6) over
 /// GPIO_SDn_PRESCALE + 1 (bits 8 to 15 of its register) while GPIO_SIGMADELTA_MISC's FUNCTION_CLK_EN (bit 30) is set, and high
 /// for (duty + 128) / 256 of its clocks with the signed byte of bits 0 to 7 its duty. The modulator is a second-order one with
 /// that average; the chip's own gives another order of bits, and misses the average by up to 1 in 256.
@@ -15,31 +16,37 @@ namespace UBoardSim.Esp32.Peripherals;
 public sealed class SigmaDelta : EspDevice
 {
     const uint Base = 0xF00, Misc = 0xF24, FunctionClockEnable = 1u << 30;
-    const int Channels = 8;
+    const int MostChannels = 8;
 
     // The clocks of a channel nobody follows that are run at most, at the end of a stretch of time.
     const ulong UnwatchedClocks = 64;
 
     readonly uint firstSignal;
+    readonly int channels;
     readonly RegRam ram = new();
-    readonly uint[] phase = new uint[Channels];
-    readonly int[] error = new int[Channels], errors = new int[Channels];
-    readonly bool[] level = [.. Enumerable.Repeat(true, Channels)];
+    readonly uint[] phase = new uint[MostChannels];
+    readonly int[] error = new int[MostChannels], errors = new int[MostChannels];
+    readonly bool[] level = [.. Enumerable.Repeat(true, MostChannels)];
     Func<(uint Routed, uint Watched)> pins = () => (0, 0);
     Action<int, double> changed = (_, _) => { };
 
     /// <param name="firstSignal">The GPIO matrix's output signal of channel 0.</param>
+    /// <param name="channels">How many channels the chip has.</param>
     /// <param name="resetValues">The registers that are not 0 after a reset.</param>
-    public SigmaDelta(uint firstSignal, params (uint Offset, uint Value)[] resetValues)
+    public SigmaDelta(uint firstSignal, int channels, params (uint Offset, uint Value)[] resetValues)
     {
         this.firstSignal = firstSignal;
+        this.channels = channels;
         foreach (var (offset, value) in resetValues) ram.Set(offset, value);
     }
 
     /// <summary>The APB clock now, in Hz.</summary>
     public Func<ulong> ApbHz { get; set; } = () => 80_000_000;
 
-    bool Runs => 0 != (ram.Read(Misc) & FunctionClockEnable);
+    /// <summary>A period of the clock before the prescalers, in APB ticks; 0 when it stands.</summary>
+    public Func<uint> SourceTicks { get; set; } = () => 1;
+
+    bool Runs => 0 != (ram.Read(Misc) & FunctionClockEnable) && 0 != SourceTicks();
 
     uint Prescaler(int channel) => (ram.Read(Base + 4 * (uint)channel) >> 8 & 0xFF) + 1;
 
@@ -48,7 +55,7 @@ public sealed class SigmaDelta : EspDevice
     /// <summary>Puts the channels on the GPIO matrix.</summary>
     public void Connect(Gpio gpio)
     {
-        for (int channel = 0; Channels > channel; ++channel)
+        for (int channel = 0; channels > channel; ++channel)
         {
             int own = channel;
             gpio.ConnectSignal(firstSignal + (uint)channel, () => level[own]);
@@ -58,10 +65,10 @@ public sealed class SigmaDelta : EspDevice
         pins = () =>
         {
             if (version == gpio.WatchVersion) return known;
-            uint routed = 0;
+            uint routed = 0, count = (uint)channels;
             for (int pin = 0; gpio.Matrix.PinCount > pin; ++pin)
-                if (gpio.CarriedSignal(pin) - firstSignal is < Channels and uint channel) routed |= 1u << (int)channel;
-            known = (routed, gpio.WatchedFrom(firstSignal, Channels));
+                if (gpio.CarriedSignal(pin) - firstSignal is uint channel && count > channel) routed |= 1u << (int)channel;
+            known = (routed, gpio.WatchedFrom(firstSignal, channels));
             version = gpio.WatchVersion;
             return known;
         };
@@ -73,8 +80,9 @@ public sealed class SigmaDelta : EspDevice
     public (double Hz, int Duty)? Output(Gpio gpio, int pin)
     {
         if (0 > pin || Gpio.Pins <= pin || 0 == (gpio.Enable & (1ul << pin)) || !Runs) return null;
-        if (gpio.CarriedSignal(pin) - firstSignal is not (< Channels and uint channel)) return null;
-        return (ApbHz() / (double)Prescaler((int)channel), (int)Math.Round((Duty((int)channel) + 128) * 65535.0 / 256));
+        uint channel = gpio.CarriedSignal(pin) - firstSignal;
+        if ((uint)channels <= channel) return null;
+        return (ApbHz() / ((double)Prescaler((int)channel) * SourceTicks()), (int)Math.Round((Duty((int)channel) + 128) * 65535.0 / 256));
     }
 
     public override ClockDomain? Clock => ClockDomain.Apb;
@@ -94,7 +102,7 @@ public sealed class SigmaDelta : EspDevice
         for (uint mask = routed; 0 != mask; mask &= mask - 1)
         {
             int channel = BitOperations.TrailingZeroCount(mask);
-            uint period = Prescaler(channel);
+            uint period = Prescaler(channel) * SourceTicks();
             ulong passed = phase[channel] + ticks, clocks = passed / period;
             phase[channel] = (uint)(passed % period);
             bool follow = 0 != (watched & 1u << channel);

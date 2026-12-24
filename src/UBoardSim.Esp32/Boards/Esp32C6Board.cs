@@ -130,7 +130,8 @@ public abstract class Esp32C6Board
 
     /// <summary>The PWM wave the LED PWM controller drives on a GPIO (frequency in hertz, duty cycle 0 to 65535), or
     /// null if the pin is not an enabled output of a running LEDC channel.</summary>
-    public (double Hz, int Duty)? PwmOutput(int gpio) => Chip.Bus.Peripherals.Ledc.Output(Chip.Bus.Peripherals.Gpio, gpio);
+    public (double Hz, int Duty)? PwmOutput(int gpio) => Chip.Bus.Peripherals.Ledc.Output(Chip.Bus.Peripherals.Gpio, gpio)
+        ?? Chip.Bus.Peripherals.SigmaDelta.Output(Chip.Bus.Peripherals.Gpio, gpio);
 
     /// <summary>The header pins, in the order the board's documentation lists them.</summary>
     public IReadOnlyList<IDigitalPin> Pins => pins;

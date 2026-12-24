@@ -22,7 +22,7 @@ public sealed partial class I2s
     {
         public bool Active, Clock, Select, Data;
         public double EdgeAt;
-        public int Bit;
+        public int Bit, Step;
         public bool[] Bits = [];
         public bool Carried; // the last bit of the frame before
         public bool Synchronized;
@@ -78,13 +78,13 @@ public sealed partial class I2s
     bool SharesClocks => 0 != (registers.Read(TxConf) & 1u << 27) && (StartBit | SlaveBit) == (registers.Read(RxConf) & (StartBit | SlaveBit));
 
     bool LinesFollowed(bool receiver) => (receiver ? RxRunning : TxRunning)
-        && (true == LinesWatched?.Invoke(receiver) || ((receiver || (SharesClocks && !IsPdm(false))) && null != DataLine?.Invoke()));
+        && (true == LinesWatched?.Invoke(receiver) || ((receiver || (SharesClocks && (!IsPdm(false) || IsRawPdm(true)))) && null != DataLine?.Invoke()));
 
     /// <summary>A period of the bit clock in APB ticks, or null without a clock.</summary>
     double? Period(bool receiver)
     {
         double hz = receiver ? BitClock(RxClkm, RxClkmDiv, RxConf1) : BitClock(TxClkm, TxClkmDiv, TxConf1);
-        return 0 < hz ? ApbHz / hz : null;
+        return 0 < hz ? ApbHz / hz * (IsRawPdm(receiver) ? 2 : 1) : null;
     }
 
     void MoveLines(ulong ticks, bool txLines, bool rxLines)
@@ -96,16 +96,13 @@ public sealed partial class I2s
         Begin(true, rx, rxLines, from);
         if (!txLines && !rxLines) return;
         double? txPeriod = txLines ? Period(false) : null, rxPeriod = rxLines ? Period(true) : null;
-        double txHigh = IsPdm(false) ? PdmClockHigh : 0.5, rxHigh = IsPdm(true) ? PdmClockHigh : 0.5;
         while (true)
         {
             // The older edge first; at the same time the receiver samples before the transmitter moves on.
             bool receiver = null != rxPeriod && (null == txPeriod || rx.EdgeAt <= tx.EdgeAt);
             var half = receiver ? rx : tx;
             if ((receiver ? rxPeriod : txPeriod) is not double period || half.EdgeAt > now) return;
-            Edge(receiver, half, now - half.EdgeAt);
-            double high = receiver ? rxHigh : txHigh;
-            half.EdgeAt += period * (half.Clock ? high : 1 - high);
+            half.EdgeAt += period * Edge(receiver, half, now - half.EdgeAt);
             if (!receiver && !TxRunning) txPeriod = null;
         }
     }
@@ -116,6 +113,7 @@ public sealed partial class I2s
         {
             half.EdgeAt = from;
             half.Bit = -1;
+            half.Step = 0;
             half.Clock = true; // the first edge falls, and begins the first bit
             half.Carried = half.Synchronized = false;
             BeginPdm(receiver);
@@ -124,13 +122,16 @@ public sealed partial class I2s
         half.Active = on;
     }
 
-    void Edge(bool receiver, Lines half, double age)
+    /// <summary>The next edge of a half's clock and what changes with it. Returns the part of the clock's period to the one after it.</summary>
+    double Edge(bool receiver, Lines half, double age)
     {
-        if (IsPdm(receiver))
-        {
-            PdmEdge(receiver, half, age);
-            return;
-        }
+        if (IsPdm(receiver)) return PdmEdge(receiver, half, age);
+        StandardEdge(receiver, half, age);
+        return 0.5;
+    }
+
+    void StandardEdge(bool receiver, Lines half, double age)
+    {
         uint conf1 = registers.Read(receiver ? RxConf1 : TxConf1), conf = registers.Read(receiver ? RxConf : TxConf);
         int slotBits = (int)((conf1 >> 24) & 0x1F) + 1, frameBits = slotBits * (receiver ? RxSlots : TxSlots);
         int shift = (int)((conf1 >> 29) & 1);

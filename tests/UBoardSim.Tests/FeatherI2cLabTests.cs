@@ -171,6 +171,57 @@ public class FeatherI2cLabTests
         }
     }
 
+    [Fact(DisplayName = "STEMMA QT: TFT_I2C_POWER switches the socket's supply, and the cabled sensor starts over when it comes back")]
+    public void SocketPower()
+    {
+        string? rom = CircuitPythonFirmware.RomPath, image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), "The ESP32-S3 mask ROM is not available.");
+        Assert.SkipUnless(null != image && File.Exists(image), "CircuitPython for the board is not available.");
+        string folder = Directory.CreateTempSubdirectory("uboardsim-socket").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "code.py"), """
+                import time, board, digitalio
+                i2c = board.I2C()
+                while not i2c.try_lock():
+                    pass
+                def oversampling():
+                    value = bytearray(1)
+                    i2c.writeto_then_readfrom(0x77, bytes([0xF4]), value)
+                    return value[0]
+                i2c.writeto(0x77, bytes([0xF4, 0x24]))
+                before = oversampling()
+                power = digitalio.DigitalInOut(board.TFT_I2C_POWER)
+                power.switch_to_output(False)
+                time.sleep(0.1)
+                try:
+                    oversampling()
+                except OSError:
+                    print("no answer")
+                power.value = True
+                time.sleep(0.1)
+                print("before %02x after %02x" % (before, oversampling()))
+                """);
+            var project = new Project();
+            project.Parts.Add(new PartInstance { Id = "feather", Type = EspParts.FeatherS3Tft, X = 0, Y = 0, Program = Path.Combine(folder, "code.py") });
+            project.Parts.Add(new PartInstance { Id = "bme", Type = "bme280", X = 40, Y = 0 });
+            project.Wires.Add(new Wire { From = "feather.QT", To = "bme.QT" });
+            var simulation = new CircuitSimulation(project, PartLibrary.Builtin(),
+                espFirmware: file => File.ReadAllBytes(FirmwareStore.Esp32S3Rom == file ? rom! : image!));
+            var said = new StringBuilder();
+            simulation.Feathers["feather"].SerialReceived += text => said.Append(text);
+            simulation.PowerOn();
+            for (int i = 0; 200 > i && !said.ToString().Contains("after") && !said.ToString().Contains("Traceback"); ++i) simulation.RunMilliseconds(50);
+            simulation.RunMilliseconds(50);
+            string text = said.ToString();
+            Assert.True(text.Contains("no answer") && text.Contains("before 24 after 00"), text);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
     [Fact(DisplayName = "STEMMA QT: a cable joins two boards' ground, power, SDA, and SCL; one from a socket to a header pin is refused")]
     public void Cable()
     {
@@ -179,11 +230,12 @@ public class FeatherI2cLabTests
         project.Parts.Add(new PartInstance { Id = "b", Type = EspParts.FeatherS3ReverseTft, X = 20, Y = 0 });
         project.Wires.Add(new Wire { From = "b.QT", To = "a.QT2" });
         var nets = Netlist.Build(project, PartLibrary.Builtin());
-        foreach (var (one, other) in new[] { ("a.GND", "b.GND"), ("a.VIN", "b.3V"), ("a.SDA", "b.SDA"), ("a.SCL", "b.SCL") })
+        foreach (var (one, other) in new[] { ("a.GND", "b.GND"), ("a.VIN", $"b.{CableSocket.SwitchedSupply}"), ("a.SDA", "b.SDA"), ("a.SCL", "b.SCL") })
         {
             Assert.True(nets.Connected(PinRef.Parse(one), PinRef.Parse(other)));
         }
         Assert.False(nets.Connected(PinRef.Parse("a.SDA"), PinRef.Parse("a.SCL")));
+        Assert.False(nets.Connected(PinRef.Parse("a.VIN"), PinRef.Parse("b.3V")));
         project.Wires.Add(new Wire { From = "a.QT", To = "b.SDA" });
         Assert.Throws<FormatException>(() => Netlist.Build(project, PartLibrary.Builtin()));
     }

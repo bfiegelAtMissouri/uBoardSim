@@ -47,7 +47,7 @@ public sealed class Esp32C3Peripherals
 
     // Interrupt sources, numbered by the order of the INTERRUPT_CORE0 map registers (Table 8.3-1).
     public const int SourceGpio = 16, SourceSpi2 = 19, SourceUart0 = 21, SourceUart1 = 22, SourceLedc = 23,
-        SourceEfuse = 24, SourceTwai = 25, SourceUsbSerialJtag = 26, SourceRtcCore = 27, SourceRmt = 28, SourceI2c0 = 29, SourceTg0T0 = 32, SourceTg0Wdt = 33,
+        SourceI2s = 20, SourceEfuse = 24, SourceTwai = 25, SourceUsbSerialJtag = 26, SourceRtcCore = 27, SourceRmt = 28, SourceI2c0 = 29, SourceTg0T0 = 32, SourceTg0Wdt = 33,
         SourceTg1T0 = 34, SourceTg1Wdt = 35, SourceSystimerT0 = 37, SourceAdc = 43, SourceDma0 = 44, SourceRsa = 47, SourceAes = 48, SourceSha = 49,
         SourceFromCpu0 = 50;
 
@@ -69,6 +69,9 @@ public sealed class Esp32C3Peripherals
 
     /// <summary>TWAI_RX_IDX and TWAI_TX_IDX; TWAI_BUS_OFF_ON_IDX follows.</summary>
     public const uint TwaiSignal = 74;
+
+    /// <summary>The GPIO matrix's output signal of the sigma-delta modulator's channel 0.</summary>
+    public const uint SigmaDeltaSignal0 = 55;
 
     /// <summary>FSPICLK_OUT_IDX, FSPIQ_IN_IDX (MISO), and FSPID_OUT_IDX (MOSI) of SPI2.</summary>
     public const uint SpiClockSignal = 63, SpiMisoSignal = 64, SpiMosiSignal = 65, SpiHoldSignal = 66, SpiProtectSignal = 67;
@@ -92,14 +95,14 @@ public sealed class Esp32C3Peripherals
     /// <summary>The GPIO matrix, with GPIO_STRAP as a XIAO ESP32C3 read it after a normal boot from flash (0x08;
     /// tools/measurements/c3_audit). A floating pin reads low, as the XIAO's free pins did with no pull
     /// (tools/measurements/c3_pads).</summary>
-    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C3) { StrapPins = [(9, 3), (8, 2)], FloatingHigh = false };
+    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C3) { StrapPins = [(9, 3), (8, 2)], FloatingHigh = false, ReadsInputEnable = true, PullDownWins = true };
     public readonly RtcControl Rtc;
     public readonly Efuse Efuse;
     public readonly Esp32C3SystemRegisters System = new();
     public readonly Esp32C3Extmem Extmem = new();
     public readonly Esp32C3Syscon Syscon = new();
     /// <summary>IO_MUX_GPIOn (at 0x04 + 4n): FUN_WPD (bit 7) and FUN_WPU (bit 8) reach the pins' pulls, FUN_DRV (bits
-    /// 10 and 11) gives the drive strength (<see cref="DriveMilliamps"/>); the rest is storage.</summary>
+    /// 10 and 11) gives the drive strength (<see cref="DriveMilliamps"/>), and a pin with FUN_IE (bit 9) clear reads 0; the rest is storage.</summary>
     public readonly RegRam IoMux = new();
 
     /// <summary>IO_MUX_GPIO0 to IO_MUX_GPIO21 as a XIAO ESP32C3 read them at the start of an Arduino sketch's setup()
@@ -139,6 +142,8 @@ public sealed class Esp32C3Peripherals
     public readonly Gdma Gdma = new(GdmaLayout.Esp32C3);
     /// <summary>What the GDMA moves data for.</summary>
     public readonly GdmaClients GdmaClients;
+    public readonly I2s I2s = new() { DateValue = 0x0200_7220, MonoSendsSilence = true };
+    public readonly SigmaDelta SigmaDelta = new(SigmaDeltaSignal0, 4, Esp32C3ResetValues.SigmaDelta);
     public readonly CompactRmt Rmt = new(RmtSignal0);
 
     /// <summary>The ADC controller: ADC1 channels 0 to 4 are GPIO0 to GPIO4, and ADC2 channel 0 is GPIO5.</summary>
@@ -285,6 +290,9 @@ public sealed class Esp32C3Peripherals
             if (Gpio.Watched(I2cSdaSignal)) Gpio.Report(I2cSdaSignal, age);
         };
         Twai.Connect(Gpio, TwaiSignal, TwaiSignal, TwaiSignal + 1);
+        I2s.Connect(Gpio, new(13, 14, 15, 16, 17, 15, 12, 59));
+        SigmaDelta.Connect(Gpio);
+        SigmaDelta.ApbHz = () => ApbHz;
         Entry[] entries =
         [
             new(0x00, "UART0", Uart[0], [SourceUart0]),
@@ -294,6 +302,7 @@ public sealed class Esp32C3Peripherals
             new(0x1F, "TIMG0", TimerGroup[0], [SourceTg0T0, SourceTg0Wdt]),
             new(0x20, "TIMG1", TimerGroup[1], [SourceTg1T0, SourceTg1Wdt]),
             new(0xC2, "INTERRUPT", Interrupts, []),
+            new(0x04, "GPIO_SD", SigmaDelta, [], 0xF00, 0xFFF),
             new(0x04, "GPIO", Gpio, [SourceGpio]),
             new(LowPowerBlock, "RTC_CNTL", new OffsetMappedDevice(Rtc, RtcOffset), [SourceRtcCore], 0, 0x7FF),
             new(LowPowerBlock, "EFUSE", new OffsetMappedDevice(Efuse, offset => offset - 0x800), [SourceEfuse], 0x800, 0xFFF),
@@ -318,6 +327,7 @@ public sealed class Esp32C3Peripherals
             new(0x2B, "TWAI", Twai, [SourceTwai]),
             new(0x3F, "GDMA", Gdma, [SourceDma0, SourceDma0 + 1, SourceDma0 + 2]),
             new(0x16, "RMT", Rmt, [SourceRmt]),
+            new(0x2D, "I2S", I2s, [SourceI2s]),
             new(0x40, "APB_SARADC", Adc, [SourceAdc]),
         ];
         foreach (var group in entries.GroupBy(e => e.Block)) byBlock[group.Key] = group.ToArray();
@@ -332,6 +342,7 @@ public sealed class Esp32C3Peripherals
         Gpio.InputChanged = (pin, level) =>
         {
             Rmt.Model.Edge(Gpio, pin, level);
+            I2s.PinChanged(Gpio, pin);
             Rtc.PinChanged();
             I2c.FollowLines(Gpio.EdgeAge);
             Twai.FollowLine(Gpio.EdgeAge);
@@ -362,7 +373,7 @@ public sealed class Esp32C3Peripherals
             On(0, 2, 0x00, Uart[0], Esp32C3ResetValues.Uart), On(0, 5, 0x10, Uart[1], Esp32C3ResetValues.Uart),
             On(0, 6, 0x24, Spi2, Esp32C3ResetValues.Spi), On(0, 7, 0x13, I2c, Esp32C3ResetValues.I2c), On(0, 8, 0x14, Generic(0x14), Esp32C3ResetValues.Uhci),
             On(0, 9, 0x16, Rmt, Esp32C3ResetValues.Rmt), On(0, 11, 0x19, Ledc, Esp32C3ResetValues.Ledc), Group(0, 13, 0x1F), Group(1, 15, 0x20),
-            On(0, 19, 0x2B, Twai), On(0, 21, 0x2D, Generic(0x2D), Esp32C3ResetValues.I2s), On(0, 29, 0x23, Systimer),
+            On(0, 19, 0x2B, Twai), On(0, 21, 0x2D, I2s, Esp32C3ResetValues.I2s), On(0, 29, 0x23, Systimer),
             On(1, 1, 0x3A, Aes) with { InReset = () => System.InReset(1, 1) || System.InReset(1, Ds) },
             On(1, 2, 0x3B, Sha) with { InReset = () => System.InReset(1, 2) || System.InReset(1, Ds) || System.InReset(1, HmacBit), Unclocked = GatedAccess.Closed },
             On(1, 3, RsaBlock, Rsa) with { InReset = () => System.InReset(1, 3) || System.InReset(1, Ds), Released = Rsa.Released, Unclocked = GatedAccess.Closed },
@@ -434,6 +445,8 @@ public sealed class Esp32C3Peripherals
         else Generic(block).Set(offset, value);
         // IO_MUX_GPIO0 to IO_MUX_GPIO21: the pads' pulls.
         if (0x6000_9004 <= address && 0x6000_9058 >= address) Gpio.SetPad((int)((address - 0x6000_9004) / 4), value);
+        // RTC_CNTL_PAD_HOLD (GPIO0 to 5) and RTC_CNTL_DIG_PAD_HOLD (GPIO6 to 21).
+        else if (0x6000_80D0 == address || 0x6000_80D4 == address) Gpio.SetHold(Read32(0x6000_80D0) & 0x3F | Read32(0x6000_80D4) & 0x3F_FFC0);
     }
 
     /// <summary>The interrupt sources asserted now, one bit per source number.</summary>
@@ -471,6 +484,7 @@ public sealed class Esp32C3Peripherals
         }
         Gpio.Deliver();
         Rmt.Model.EndIdleFrames();
+        I2s.Settle();
     }
 
     /// <summary>Reference ticks until the earliest device deadline, or null if no device has one.</summary>

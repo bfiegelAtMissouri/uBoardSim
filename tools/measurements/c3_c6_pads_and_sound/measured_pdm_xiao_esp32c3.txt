@@ -1,0 +1,24 @@
+PdmLines
+converted, mono: TX_CONF 310b224, RX_CONF 9600, TDM ffff ffff, PCM2PDM 2aa8005, CONF1 4f3de380
+  7.80 us a clock, high 38 %; data changes after its rise 688 (2.0 to 2.0 eighths), after its fall 650 (2.9 to 3.0 eighths)
+  ones 62 % at the rise, 50 % at the fall
+  at the rise 0110110011011101010101110110101011010111010110101
+  at the fall 1100110011001100101101001100110011001100110011001
+converted, stereo: TX_CONF 10b204, RX_CONF 9600, TDM ffff ffff, PCM2PDM 2aa8005, CONF1 5f3fe380
+  7.80 us a clock, high 37 %; data changes after its rise 688 (2.0 to 2.0 eighths), after its fall 692 (3.0 to 3.0 eighths)
+  ones 62 % at the rise, 44 % at the fall
+  at the rise 0110110110110011011011010110110011101101010110110
+  at the fall 1001100100101100100101100100101010101001001101001
+raw, mono: TX_CONF b10b224, RX_CONF 10940c, TDM ffff 2, PCM2PDM caa004, CONF1 4f3de380
+  15.60 us a clock, high 50 %; data changes after its rise 0, after its fall 0
+  ones 0 % at the rise, 0 % at the fall
+  at the rise 0000000000000000000000000000000000000000000000000
+  at the fall 0000000000000000000000000000000000000000000000000
+  heard 0000 0000 0000 0000 0000 0000 0000 0000
+raw, stereo: TX_CONF 810b204, RX_CONF 10940c, TDM ffff 3, PCM2PDM caa004, CONF1 5f3fe380
+  15.60 us a clock, high 50 %; data changes after its rise 750 (0.0 to 0.0 eighths), after its fall 0
+  ones 25 % at the rise, 25 % at the fall
+  at the rise 0001000010000110000100001000011000010000100001100
+  at the fall 0001000010000110000100001000011000010000100001100
+  heard 8421 8421 8421 8421 8421 8421 8421 8421
+end

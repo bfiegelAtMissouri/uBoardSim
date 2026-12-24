@@ -128,6 +128,11 @@ public interface II2cDevice
     /// </summary>
     double ClockStretchSeconds => 0;
 
+    /// <summary>The device's supply came on. A device without this method keeps its state while it is off.</summary>
+    void PowerOn()
+    {
+    }
+
     /// <summary>
     /// How long, in seconds, the device holds SCL low before each bit of a data byte it is written or read: clock
     /// stretching between bits, as some SMBus devices do. The bus reads this at the start of each data byte (not the

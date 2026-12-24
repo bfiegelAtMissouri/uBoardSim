@@ -69,6 +69,14 @@ public sealed class Ltr390 : II2cDevice, ISelfTimedPart
         Reset();
     }
 
+    /// <summary>The supply came on: every register starts at its reset value, and MAIN_STATUS shows the power-on.</summary>
+    public void PowerOn()
+    {
+        Reset();
+        powerOn = true;
+        Changed?.Invoke();
+    }
+
     void Reset()
     {
         Array.Clear(registers);
