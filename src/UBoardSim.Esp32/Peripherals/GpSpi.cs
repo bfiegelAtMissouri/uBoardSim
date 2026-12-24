@@ -70,6 +70,10 @@ public sealed partial class GpSpi : EspDevice
         DmaRx = null;
     }
 
+    // The registers that Write only keeps matter when a transaction starts.
+    public override bool IsQuiet(uint offset, bool write) =>
+        !write || (null == pending && null == running && !slaveArmed && offset is not (0x00 or SlaveConf or (>= 0x34 and <= 0x44)));
+
     public override uint Read(uint offset) => offset switch
     {
         // UPDATE completes at once; USR stays set until the transaction completes.

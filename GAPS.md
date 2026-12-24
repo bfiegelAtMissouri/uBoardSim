@@ -1604,7 +1604,7 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   blinking sketch at 9% of real time in the app's Debug build; its idle rounds last at most 3.2 µs, so a sketch in
   delay() is not skipped ahead as the Pico's is.
   On an Apple M1 with nothing else running, a Feather in a design runs CircuitPython that computes without waiting at 43% of
-  real time, and the example program with six I2C boards at real time on average: 30 s of it take 30 s, its seconds between
+  real time, and the example program with six I2C boards at a little over real time on average: its first 20 s take 19 s, its seconds between
   50% (reading the sensors and redrawing the display) and 280%. In the app's window, drawn without a graphics processor, the same program runs at 75 to 80%: drawing
   takes the rest. The window runs a design that is behind again as soon as it has handled its input (`RunLoop`) and makes up
   to a second of lag up. On a Windows laptop (Intel Core

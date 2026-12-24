@@ -648,6 +648,8 @@ public sealed partial class UsbOtg : EspDevice, IUsbFunction
         if (link.TickTo(now) || Host.Due(now)) Pending = true;
     }
 
+    public override bool KeepsDeadline => true;
+
     public override ulong? NextDeadline
     {
         get

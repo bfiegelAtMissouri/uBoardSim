@@ -50,6 +50,14 @@ public abstract class EspDevice
     /// <summary>Ticks of the device's clock until it could next raise an interrupt, or null if it cannot say.</summary>
     public virtual ulong? NextDeadline => null;
 
+    /// <summary>Whether nothing the device does by itself before <see cref="NextDeadline"/> raises an interrupt or brings a deadline
+    /// nearer. False for one whose deadline is only how often it wants to be looked at.</summary>
+    public virtual bool KeepsDeadline => false;
+
+    /// <summary>Whether an access to the register at <paramref name="offset"/> leaves the device's interrupts and its next deadline as
+    /// they are, so that the chip need not look at them again.</summary>
+    public virtual bool IsQuiet(uint offset, bool write) => false;
+
     /// <summary>The registers that are not 0 after a reset, as offsets and values.</summary>
     public IReadOnlyList<(uint Offset, uint Value)> ResetValues { get; set; } = [];
 

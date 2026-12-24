@@ -114,6 +114,8 @@ public sealed class SpiMemory : EspDevice
     /// <summary>The bits of this controller's registers that read 0 whatever is written, by offset.</summary>
     public IReadOnlyDictionary<uint, uint> Missing { get; init; } = new Dictionary<uint, uint>();
 
+    public override bool IsQuiet(uint offset, bool write) => !write;
+
     public override uint Read(uint offset) => ReadWhole(offset) & ~Missing.GetValueOrDefault(offset);
 
     uint ReadWhole(uint offset)
@@ -356,6 +358,8 @@ public sealed class Sha : EspDevice
     public override ClockDomain? Clock => ClockDomain.Apb;
 
     public override void Tick(ulong ticks) => timer.Tick(ticks);
+
+    public override bool KeepsDeadline => true;
 
     public override ulong? NextDeadline => timer.Deadline;
 

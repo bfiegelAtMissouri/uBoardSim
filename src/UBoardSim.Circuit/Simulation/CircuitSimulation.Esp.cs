@@ -85,6 +85,11 @@ public sealed partial class CircuitSimulation
         /// <summary>Runs one round of the chip.</summary>
         protected abstract void RunRound();
 
+        /// <summary>A number that changes whenever what the pads drive can have changed; null for a chip that does not tell.</summary>
+        protected virtual long? PadChanges => null;
+
+        private long? padsUpdatedAt;
+
         /// <summary>The board's Wi-Fi and Bluetooth; null for a board whose radios are not modeled.</summary>
         public abstract BoardRadio? Radio { get; }
 
@@ -136,7 +141,11 @@ public sealed partial class CircuitSimulation
                     nextRadioPoll = TimeSeconds + RadioPollSeconds;
                     Radio?.Poll();
                 }
-                UpdatePins();
+                if (PadChanges is not long changes || changes != padsUpdatedAt)
+                {
+                    padsUpdatedAt = PadChanges;
+                    UpdatePins();
+                }
                 if (Halted)
                 {
                     return;
@@ -380,6 +389,8 @@ public sealed partial class CircuitSimulation
         protected override int DriveMilliamps(int gpio) => Chip.Bus.Peripherals.DriveMilliamps(gpio);
 
         protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
+
+        protected override long? PadChanges => Chip.Bus.PadChanges;
 
         public override byte[] Flash => Chip.Bus.Flash;
 

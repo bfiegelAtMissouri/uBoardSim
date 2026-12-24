@@ -365,6 +365,7 @@ public sealed class Esp32S3Peripherals
         {
             if (Gpio.InputEnabled(pin))
             {
+                InputsMoved = true;
                 Pcnt.Edge(Gpio, pin);
                 Rmt.Edge(Gpio, pin, level);
                 foreach (var unit in Mcpwm) unit.Edge(Gpio, pin, level);
@@ -468,20 +469,29 @@ public sealed class Esp32S3Peripherals
         return ram;
     }
 
+    /// <summary>Whether the last access to a register left every interrupt and deadline as it was.</summary>
+    public bool AccessWasQuiet { get; private set; }
+
     public uint Read32(uint address)
     {
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
+        AccessWasQuiet = false;
         if (Unreadable(block, offset)) return 0;
         if (0xC2 == block) InterruptMatrix.Status = (uint[])SourceStatus().Clone();
-        return Version(address) ?? (Find(block, offset) is { } e ? e.Device.Read(offset) : Generic(block).Read(offset));
+        if (Version(address) is uint version) return version;
+        if (Find(block, offset) is not { } e) return Generic(block).Read(offset);
+        AccessWasQuiet = e.Device.IsQuiet(offset, false);
+        return e.Device.Read(offset);
     }
 
     public void Write32(uint address, uint value)
     {
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
+        AccessWasQuiet = false;
         if (Unclocked(block) || RsaBlock == block && System.RsaPoweredDown) return;
         if (Find(block, offset) is { } e)
         {
+            AccessWasQuiet = e.Device.IsQuiet(offset, true);
             if (0 != (e.Device.Write(offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;
         }
         else Generic(block).Set(offset, value);
@@ -560,10 +570,29 @@ public sealed class Esp32S3Peripherals
         Rmt.EndIdleFrames();
     }
 
+    /// <summary>Whether every device that had a deadline at the last <see cref="CyclesUntilDeadline"/> keeps it.</summary>
+    public bool KeepsDeadlines { get; private set; }
+
+    /// <summary>Whether a pin's level has changed since this was cleared; a device that follows the pin may have raised an interrupt or
+    /// got a deadline from it.</summary>
+    public bool InputsMoved { get; set; }
+
+    /// <summary>Whether a serial port is at work, which the computer or a pin can set to work at any time.</summary>
+    public bool WorksFromOutside
+    {
+        get
+        {
+            foreach (var uart in Uart)
+                if (null != uart.NextDeadline) return true;
+            return 0 != UsbSerialJtag.InterruptSources || null != UsbSerialJtag.NextDeadline;
+        }
+    }
+
     /// <summary>CPU cycles until the earliest device deadline, or null if no device has one.</summary>
     public ulong? CyclesUntilDeadline()
     {
         ulong? best = null;
+        KeepsDeadlines = true;
         for (int d = 0; Clocks.Length > d; ++d)
         {
             if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d]) continue;
@@ -571,6 +600,7 @@ public sealed class Esp32S3Peripherals
             foreach (var device in clocked[d])
             {
                 if (device.NextDeadline is not ulong ticks) continue;
+                if (!device.KeepsDeadline) KeepsDeadlines = false;
                 ulong cycles = ulong.MaxValue / divider <= ticks ? ulong.MaxValue : (0 < ticks ? ticks - 1 : 0) * divider;
                 best = null == best ? cycles : Math.Min(best.Value, cycles);
             }

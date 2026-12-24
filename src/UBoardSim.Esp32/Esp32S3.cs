@@ -26,20 +26,16 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     /// <summary>The most cycles an idle chip skips at once; a design lowers it to end its turns on time.</summary>
     public ulong IdleChunk { get; set; } = 4096;
 
-    // The cycles after the peripherals' last tick at which one of them has something due, known until an access or a tick
-    // may have changed it (Bus.InterruptsDirty).
-    ulong peripheralsDue;
-    bool dueKnown;
-
+    /// <summary>The cycles after the peripherals' last tick at which one of them has something due, at most
+    /// <paramref name="most"/>.</summary>
     ulong PeripheralsDue(ulong most)
     {
-        if (!dueKnown || Bus.InterruptsDirty)
-        {
-            peripheralsDue = Bus.Peripherals.CyclesUntilDeadline() ?? ulong.MaxValue;
-            dueKnown = !Bus.InterruptsDirty;
-        }
-        return Math.Min(peripheralsDue, most);
+        if (Bus.QuietCycles is ulong quiet) return Math.Min(quiet, most);
+        ulong due = Bus.Peripherals.CyclesUntilDeadline() ?? ulong.MaxValue;
+        if (!Bus.InterruptsDirty && Bus.Peripherals.KeepsDeadlines) Bus.QuietCycles = due;
+        return Math.Min(due, most);
     }
+
     public const uint BootloaderOffset = 0x0;
     public const uint PartitionTableOffset = 0x8000;
     public const uint ApplicationOffset = 0x10000;
@@ -126,6 +122,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
             };
             core.GpioOutChanged = changed =>
             {
+                ++Bus.PadChanges;
                 for (int bit = 0; signals.Length > bit; ++bit)
                     if (0 != (changed & 1u << bit) && gpio.Watched(signals[bit])) gpio.Report(signals[bit], 0);
             };
@@ -232,7 +229,6 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     void UpdateInterruptLines()
     {
         Bus.InterruptsDirty = false;
-        dueKnown = false;
         var (core0, core1) = Bus.Peripherals.CpuLines();
         Cores[0].SetInterruptLines(core0);
         Cores[1].SetInterruptLines(core1);
@@ -271,7 +267,12 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         bool debugging = Execution.Attached;
         if (debugging || Cores[0].Bus is XtensaWatchingBus) XtensaDebugSupport.UpdateWatching(Cores, Execution);
         bool halted = Execution.Halted;
-        Bus.Peripherals.Systimer.HaltedCores = halted ? 3u : (Bus.Peripherals.Rtc.Stalled(0) ? 1u : 0) | (Bus.Peripherals.Rtc.Stalled(1) ? 2u : 0);
+        uint haltedCores = halted ? 3u : (Bus.Peripherals.Rtc.Stalled(0) ? 1u : 0) | (Bus.Peripherals.Rtc.Stalled(1) ? 2u : 0);
+        if (haltedCores != Bus.Peripherals.Systimer.HaltedCores)
+        {
+            Bus.Peripherals.Systimer.HaltedCores = haltedCores;
+            Bus.InterruptsDirty = true; // the system timer's deadlines moved
+        }
         var core1State = StateOf(1);
         if (CoreState.Reset == core1State) Cores[1].Reset();
         if (Bus.InterruptsDirty) UpdateInterruptLines();

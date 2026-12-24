@@ -332,5 +332,7 @@ public sealed partial class GpSpi
         Finish(transfer, fromLines ? sampled : null);
     }
 
+    public override bool KeepsDeadline => !onLines;
+
     public override ulong? NextDeadline => null == running ? null : (ulong)Math.Max(1, Math.Ceiling(endsAt - ticks));
 }

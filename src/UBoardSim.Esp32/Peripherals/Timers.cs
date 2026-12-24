@@ -95,6 +95,8 @@ public sealed class Systimer : EspDevice
         }
     }
 
+    public override bool KeepsDeadline => true;
+
     public override ulong? NextDeadline
     {
         get
@@ -109,6 +111,9 @@ public sealed class Systimer : EspDevice
             return best;
         }
     }
+
+    // Taking a unit's count changes nothing but what the program reads next.
+    public override bool IsQuiet(uint offset, bool write) => !write || offset is 0x4 or 0x8;
 
     static uint High(ulong v) => (uint)(v >> 32);
 
@@ -492,6 +497,8 @@ public sealed class TimerGroup : EspDevice
         }
         return false;
     }
+
+    public override bool KeepsDeadline => true;
 
     public override ulong? NextDeadline
     {

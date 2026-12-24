@@ -276,6 +276,8 @@ public sealed partial class Gpio : EspDevice
 
     public override ClockDomain? Clock => 0 < FloatingHold ? ClockDomain.RtcSlow : null;
 
+    public override bool KeepsDeadline => true;
+
     public override ulong? NextDeadline
     {
         get
@@ -375,6 +377,8 @@ public sealed partial class Gpio : EspDevice
         }
         return any;
     }
+
+    public override bool IsQuiet(uint offset, bool write) => !write;
 
     public override uint Read(uint offset)
     {

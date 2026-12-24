@@ -61,8 +61,22 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     public bool InterruptsDirty
     {
         get => Attention.Wanted;
-        set => Attention.Wanted = value;
+        set
+        {
+            Attention.Wanted = value;
+            if (!value) return;
+            QuietCycles = null;
+            ++PadChanges;
+        }
     }
+
+    /// <summary>The cycles, after those the peripherals have received, in which none of them has anything due and no interrupt can
+    /// change; null when that is not known.</summary>
+    public ulong? QuietCycles { get; set; }
+
+    /// <summary>Counts what can change what the pads drive: accesses that are not quiet, all writes, time the peripherals received,
+    /// and the cores' own GPIO ports.</summary>
+    public long PadChanges { get; internal set; }
 
     /// <summary>Stops a core between instructions when <see cref="InterruptsDirty"/> is set.</summary>
     public XtensaAttention Attention { get; } = new();
@@ -201,7 +215,10 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         ulong cycles = pendingCycles;
         pendingCycles = 0;
         Peripherals.Tick(cycles);
-        InterruptsDirty = true;
+        ++PadChanges;
+        if (cycles < QuietCycles && !Peripherals.InputsMoved && !Peripherals.WorksFromOutside) QuietCycles -= cycles;
+        else InterruptsDirty = true;
+        Peripherals.InputsMoved = false;
         // A transaction that ended has data for the DMA controller to store before its interrupt is taken.
         foreach (var spi in Peripherals.GpSpi)
         {
@@ -342,8 +359,8 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         RunningCore = null;
         FlushTicks();
         RunningCore = core;
-        InterruptsDirty = true;
         uint value = Peripherals.Read32(address);
+        if (!Peripherals.AccessWasQuiet) InterruptsDirty = true;
         PeripheralAccess?.Invoke(address, value, false);
         return value;
     }
@@ -361,7 +378,8 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         FlushTicks();
         PeripheralAccess?.Invoke(address, value, true);
         Peripherals.Write32(address & ~3u, value);
-        InterruptsDirty = true;
+        ++PadChanges;
+        if (!Peripherals.AccessWasQuiet) InterruptsDirty = true;
         if (Peripherals.SpiExecutePending)
         {
             Peripherals.SpiExecutePending = false;

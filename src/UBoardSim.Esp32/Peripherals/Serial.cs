@@ -1126,9 +1126,15 @@ public sealed class UsbSerialJtag : EspDevice
             if (!Connected) return null;
             ulong? best = PortOpen && sending ? sendCycles : null;
             if (0 < receivePackets.Count && AllTaken) best = Math.Min(best ?? ulong.MaxValue, receiveCycles);
+            // The frames and polls matter by themselves only to a program that waits for their interrupts.
+            uint awaited = interruptEnable & ~interruptRaw;
+            if (0 != (awaited & FrameInterrupt)) best = Math.Min(best ?? ulong.MaxValue, FramePeriod - frameCycles);
+            if (0 != (awaited & PollInterrupt) && PortOpen && !sending) best = Math.Min(best ?? ulong.MaxValue, PollPeriod - Math.Min(PollPeriod, pollCycles));
             return best;
         }
     }
+
+    public override bool KeepsDeadline => true;
 
     bool AllTaken => taken >= received.Length;
 

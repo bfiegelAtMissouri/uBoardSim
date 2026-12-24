@@ -220,6 +220,9 @@ public sealed partial class I2c : EspDevice
 
     uint LastCommand => 0x58 + 4 * (uint)(Commands - 1);
 
+    // On its lines it looks at them all the time.
+    public override bool KeepsDeadline => !OnLines;
+
     public override ulong? NextDeadline =>
         !OnLines ? remaining : null == sequence ? SlaveDeadline : pauseOver > now ? pauseOver - now : ClockTicks(LineLatency);
 
