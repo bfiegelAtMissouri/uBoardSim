@@ -80,6 +80,29 @@ public class SimulationRunnerTests
         }
     });
 
+    [Fact(DisplayName = "Runner: running the jobs that wait comes to an end while a simulation cannot keep up")]
+    public void JobsEnd() => Gui.Run(window =>
+    {
+        const int Most = 100;
+        int turns = 0;
+        var loop = new RunLoop(() =>
+        {
+            for (var turn = System.Diagnostics.Stopwatch.StartNew(); RunLoop.BehindDrawMilliseconds > turn.Elapsed.TotalMilliseconds;) { }
+            return Most > ++turns;
+        }, () =>
+        {
+            window.View.Board.InvalidateVisual();
+            // Drawing that takes longer than posting the next turn from another thread.
+            Dispatcher.UIThread.Post(() => Thread.Sleep(5), DispatcherPriority.Render);
+        });
+        loop.Start();
+        Thread.Sleep(20);
+        Dispatcher.UIThread.Post(() => { }); // the timers are looked at when a job runs
+        Gui.Settle();
+        loop.Stop();
+        Assert.InRange(turns, 1, 10);
+    });
+
     [Fact(DisplayName = "Runner: a simulation that is behind real time runs nearly all the time, draws less often, and leaves the window its input")]
     public void BehindRealTime() => Gui.Run(_ =>
     {
@@ -99,11 +122,19 @@ public class SimulationRunnerTests
             frame.Continue = Milliseconds > from;
             return true;
         }, () => ++draws);
-        loop.Start();
-        Dispatcher.UIThread.PushFrame(frame);
-        loop.Stop();
+        RunLoop.PostsTurns = true;
+        try
+        {
+            loop.Start();
+            Dispatcher.UIThread.PushFrame(frame);
+        }
+        finally
+        {
+            loop.Stop();
+            RunLoop.PostsTurns = false;
+        }
         double total = wall.Elapsed.TotalMilliseconds;
-        Assert.InRange(ran / total, 0.75, 1);
+        Assert.InRange(ran / total, 0.6, 1); // 0.31 with a turn at each tick of the timer
         Assert.InRange(draws, 1, total / RunLoop.BehindDrawMilliseconds + 1);
         Assert.InRange(longestWait, 0, 100);
     });

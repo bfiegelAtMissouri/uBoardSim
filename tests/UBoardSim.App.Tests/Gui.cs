@@ -14,7 +14,11 @@ namespace UBoardSim.App.Tests;
 public static class Gui
 {
     private static readonly Lazy<HeadlessUnitTestSession> Session =
-        new(() => HeadlessUnitTestSession.StartNew(typeof(Gui)));
+        new(() =>
+        {
+            RunLoop.PostsTurns = false; // Settle would not come to an end while a design cannot keep up
+            return HeadlessUnitTestSession.StartNew(typeof(Gui));
+        });
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<UBoardSim.App.App>()
         .UseSkia()

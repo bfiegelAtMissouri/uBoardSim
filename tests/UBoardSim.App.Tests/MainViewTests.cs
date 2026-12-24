@@ -693,10 +693,8 @@ public class MainViewTests
         // After a run it says where the time went.
         window.View.OpenExample("lab1-555-clock");
         window.View.Run();
-        for (var clock = System.Diagnostics.Stopwatch.StartNew(); 30_000 > clock.ElapsedMilliseconds && !window.View.Runner!.Performance.Contains("to compute.");)
-        {
-            Gui.Settle();
-        }
+        window.View.Runner!.Advance(100);
+        Thread.Sleep(1100); // it measures a run of a second or more
         window.View.Stop();
         Assert.Contains(Open()!.GetVisualDescendants().OfType<TextBlock>(), text => true == text.Text?.Contains("to compute."));
         Gui.Screenshot(window, "about-speed");
