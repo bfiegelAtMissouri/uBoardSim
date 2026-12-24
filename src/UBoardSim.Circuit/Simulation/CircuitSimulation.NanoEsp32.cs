@@ -33,11 +33,10 @@ public sealed partial class CircuitSimulation
         /// <summary>The level of the RST pin's net, when something is wired to it.</summary>
         public DigitalSignal? ResetLine { get; init; }
 
-        // A low RST resets the chip once, which frees its pins; the chip starts when RST is high again.
-        private bool resetAsked;
-        private double heldSeconds;
+        /// <summary>The RST button, which pulls that net low.</summary>
+        public Driver? ResetButton { get; init; }
 
-        public override double TimeSeconds => base.TimeSeconds + heldSeconds;
+        protected override bool ResetLow => base.ResetLow || false == ResetLine?.Level;
 
         public override BoardRadio Radio => Board.Radio;
 
@@ -45,27 +44,16 @@ public sealed partial class CircuitSimulation
 
         protected override double SeriesOhms(int gpio) => ArduinoNanoEsp32.SerialTx == gpio ? NanoTxOhms : 0;
 
-        public void ResetLineChanged(bool high) => resetAsked |= !high;
-
-        protected override void RunRound()
+        public void ResetLineChanged(bool high)
         {
-            if (resetAsked)
-            {
-                resetAsked = false;
-                PressReset();
-            }
-            if (false == ResetLine?.Level)
-            {
-                heldSeconds += Math.Max(Limit - TimeSeconds, 1e-9);
-                return;
-            }
-            base.RunRound();
+            if (!high && !base.ResetLow) AskReset();
         }
 
-        public override void PowerOn()
+        public override void HoldResetButton(bool down)
         {
-            heldSeconds = 0;
-            base.PowerOn();
+            base.HoldResetButton(down);
+            if (down) ResetButton?.Drive(0, ClosedOhms);
+            else ResetButton?.Release();
         }
     }
 
@@ -108,13 +96,15 @@ public sealed partial class CircuitSimulation
         }
         var resetPin = new PinRef(part.Id, "RST");
         DigitalSignal? resetLine = null;
+        Driver? resetButton = null;
         if (IsWired(resetPin))
         {
             var node = NodeOf(resetPin);
             Network.Add(new Driver(node)).Drive(Xiao3V3Volts, NanoResetOhms);
+            resetButton = Network.Add(new Driver(node));
             resetLine = Esp32C3Gpio.Input(node);
         }
-        var esp = new NanoInCircuit(part.Id, board) { ResetLine = resetLine };
+        var esp = new NanoInCircuit(part.Id, board) { ResetLine = resetLine, ResetButton = resetButton };
         if (null != resetLine)
         {
             resetLine.Changed += signal => esp.ResetLineChanged(signal.Level);

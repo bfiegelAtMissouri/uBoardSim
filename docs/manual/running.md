@@ -1,13 +1,13 @@
 # Running a design
 
 **Run** (F5) powers the design on, and **Stop** (Shift+F5) turns it off. While it runs you can press, slide, and turn things, but
-not rewire them. **Reset** presses the board's reset button.
+not rewire them. **Reset** presses the board's reset button. You can also press the button on the board itself: the board starts when you let it go.
 
 ## Things you can touch
 
 | Part | What to do |
 |:--|:--|
-| Pushbutton, keypad key, a board's own buttons (BOOTSEL, BOOT) | Hold the mouse button down on it |
+| Pushbutton, keypad key, a board's own buttons (reset, BOOTSEL, BOOT) | Hold the mouse button down on it |
 | Two buttons at once | **Shift+click** the first. It stays down until you click it again |
 | Slide switch, DIP switch | Click it |
 | Rotary encoder | Click its left or right half to turn it, and its center to press it |

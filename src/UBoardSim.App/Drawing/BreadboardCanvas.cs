@@ -52,6 +52,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private readonly HashSet<PinRef> touchedPins = [];
     private (UBoardSim.Esp32.Boards.FeatherEsp32S3Tft Board, UBoardSim.Esp32.Boards.FeatherButton Button)? heldFeatherButton;
     private PicoBoard? heldBootsel;
+    private (UBoardSim.Circuit.Simulation.CircuitSimulation Simulation, string Id)? heldReset;
     private PinRef? hoverPin;
     private Netlist? netlist;
     private bool moved;
@@ -841,7 +842,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     /// </summary>
     private void KeepPressed()
     {
-        if (null == pressedKey && null == pressedButton && null == heldControl && null == heldFeatherButton && null == heldBootsel && null == heldPin)
+        if (null == pressedKey && null == pressedButton && null == heldControl && null == heldFeatherButton && null == heldBootsel && null == heldReset && null == heldPin)
         {
             return;
         }
@@ -850,6 +851,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         heldControl = null;
         heldFeatherButton = null;
         heldBootsel = null;
+        heldReset = null;
         heldPin = null;
         Status?.Invoke("Held down. Click it without Shift to let it go.");
     }
@@ -893,6 +895,12 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             heldBootsel.Bootsel = false;
             heldBootsel = null;
+            InvalidateVisual();
+        }
+        if (null != heldReset)
+        {
+            heldReset.Value.Simulation.HoldReset(heldReset.Value.Id, false);
+            heldReset = null;
             InvalidateVisual();
         }
         gesture = Gesture.None;
@@ -1140,9 +1148,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             if (PartArt.FeatherReset(part.Type).Contains(local))
             {
-                feather.Board.PressReset();
-                Status?.Invoke("Reset.");
-                return true;
+                return HoldReset(part);
             }
             var buttons = feather.Board.Layout.Buttons;
             for (int index = 0; buttons.Count > index; ++index)
@@ -1164,11 +1170,9 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             InvalidateVisual();
             return true;
         }
-        if (Run?.Part<UBoardSim.Esp32.Boards.ArduinoNanoEsp32>(part.Id) is { } nano && PartArt.NanoEsp32Reset.Contains(local))
+        if (Run?.Part<UBoardSim.Esp32.Boards.ArduinoNanoEsp32>(part.Id) is not null && PartArt.NanoEsp32Reset.Contains(local))
         {
-            nano.PressReset();
-            Status?.Invoke("Reset.");
-            return true;
+            return HoldReset(part);
         }
         if ("pushbutton" == part.Type && Run?.Pushbutton(part.Id) is { } button)
         {
@@ -1186,18 +1190,21 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         }
         if (PartArt.Boards.TryGetValue(part.Type, out var look) && look.ResetButton.Contains(local))
         {
-            if (null != Run && Run.Simulation.Boards.TryGetValue(part.Id, out var clicked))
-            {
-                clicked.PressReset();
-            }
-            else if (Run?.Part<UBoardSim.Core.Boards.ArduinoNanoEvery>(part.Id) is { } every)
-            {
-                every.PressReset();
-            }
-            Status?.Invoke("Reset.");
-            return true;
+            return HoldReset(part);
         }
         return false;
+    }
+
+    /// <summary>Holds a running board's reset button down until the mouse button is released, or with Shift until the next click.
+    /// </summary>
+    private bool HoldReset(PartInstance part)
+    {
+        if (true != Run?.Simulation.HoldReset(part.Id, true)) return true;
+        heldReset = (Run.Simulation, part.Id);
+        gesture = Gesture.PressKey;
+        Status?.Invoke("Reset: the board starts when the button is let go.");
+        InvalidateVisual();
+        return true;
     }
 
     /// <summary>A click on a running module: a switch flips, a button or a sensor's trigger is held while the mouse

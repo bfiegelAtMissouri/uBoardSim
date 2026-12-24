@@ -75,6 +75,13 @@ public sealed class ArduinoNanoEvery
         UpdateResetPin();
     }
 
+    /// <summary>Holds the RESET button down (true), or lets it go.</summary>
+    public void HoldResetButton(bool down)
+    {
+        ResetLine.Drive(!down);
+        UpdateResetPin();
+    }
+
     /// <summary>Holds the RESET header pin low (true) from outside, or lets it go.</summary>
     public void HoldReset(bool low)
     {

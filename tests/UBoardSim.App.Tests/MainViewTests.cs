@@ -499,6 +499,7 @@ public class MainViewTests
         var at = WindowPoint(window, new Point(10 + button.X, 3 + button.Y));
         window.MouseDown(at, MouseButton.Left);
         window.MouseUp(at, MouseButton.Left);
+        view.Runner.Advance(1);
         Assert.Equal(1, chip.Resets);
         view.Stop();
     });
@@ -541,6 +542,17 @@ public class MainViewTests
         Gui.Screenshot(window, "pressed-pushbutton");
         Click("pb1");
         Assert.False(One().IsPressed);
+
+        // The Uno's reset button holds the chip in reset while it is down.
+        var uno = view.Runner!.Simulation.Boards["uno"];
+        var reset = WindowPoint(window, PartArt.Boards["arduino-uno-r3"].ResetButton.Center + new Vector(0, 20));
+        window.MouseDown(reset, MouseButton.Left);
+        view.Runner.Advance(100);
+        Assert.True(uno.HeldInReset && view.Runner.Simulation.ResetHeld("uno"));
+        Gui.Screenshot(window, "pressed-reset");
+        window.MouseUp(reset, MouseButton.Left);
+        view.Runner.Advance(100);
+        Assert.False(uno.HeldInReset || view.Runner.Simulation.ResetHeld("uno"));
         view.Stop();
     });
 
@@ -585,6 +597,24 @@ public class MainViewTests
                 Assert.InRange(free - Gui.GreenAt(window, WindowPoint(window, at)), 60, 255); // orange, where it was white
                 Click(RawInputModifiers.None);
                 Assert.False(board.IsPressed(boot));
+
+                // RST: the chip stands still while the button is down, and starts again when it is let go.
+                view.Runner.Advance(20);
+                at = PartArt.FeatherReset("adafruit-feather-esp32s3-tft").Center + new Vector(5, 5);
+                free = Gui.GreenAt(window, WindowPoint(window, at));
+                int resets = board.Chip.Resets;
+                Click(RawInputModifiers.Shift);
+                view.Runner.Advance(5);
+                Assert.Equal(resets + 1, board.Chip.Resets);
+                Assert.InRange(free - Gui.GreenAt(window, WindowPoint(window, at)), 60, 255);
+                var (cycles, time) = (board.Chip.Cycles, view.Runner.Simulation.Time);
+                view.Runner.Advance(20);
+                Assert.Equal(cycles, board.Chip.Cycles);
+                Assert.InRange(view.Runner.Simulation.Time - time, 0.019, 0.021);
+                Click(RawInputModifiers.None);
+                view.Runner.Advance(20);
+                Assert.Equal(resets + 1, board.Chip.Resets);
+                Assert.True(cycles < board.Chip.Cycles);
                 view.Stop();
             });
         }

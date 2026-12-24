@@ -41,7 +41,7 @@ public static partial class PartArt
         var (red, green, blue) = board?.RgbLed ?? default;
         static byte Shade(double brightness) => (byte)(0x40 + 0xBF * brightness);
         Led(context, new Point(2.7, 1.6), Color.FromRgb(Shade(red), Shade(green), Shade(blue)), 0.5 <= Math.Max(red, Math.Max(green, blue)));
-        context.DrawRectangle(Brushes.WhiteSmoke, Outline, NanoEsp32Reset, 0.15, 0.15);
+        DrawButton(context, NanoEsp32Reset, true == run?.Simulation.ResetHeld(part.Id));
         Label(context, "RST", NanoEsp32Reset.TopRight + new Vector(0.1, 0.5), 0.35, Brushes.White);
         foreach (var pin in definition.Pins)
         {

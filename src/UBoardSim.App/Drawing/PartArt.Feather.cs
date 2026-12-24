@@ -76,19 +76,12 @@ public static partial class PartArt
         var ledAt = EspParts.FeatherS3ReverseTft == definition.Type ? new Point(-1.9, 6.4) : new Point(-1.9, 6.35);
         Led(context, ledAt, Color.FromRgb((byte)(0x60 + 0x9F * red), 0x18, 0x18), 0.5 <= red);
         // The buttons.
-        context.DrawRectangle(Brushes.WhiteSmoke, Outline, FeatherReset(definition.Type), 0.15, 0.15);
+        DrawButton(context, FeatherReset(definition.Type), true == run?.Simulation.ResetHeld(part.Id));
         Label(context, "RST", FeatherReset(definition.Type).BottomLeft + new Vector(0, 0.05), 0.35, Brushes.White);
         for (int index = 0; layout.Buttons.Count > index; ++index)
         {
             var place = FeatherButton(definition.Type, index);
-            if (true == session?.Board.IsPressed(layout.Buttons[index]))
-            {
-                DrawPressed(context, place, 0.15);
-            }
-            else
-            {
-                context.DrawRectangle(Brushes.WhiteSmoke, Outline, place, 0.15, 0.15);
-            }
+            DrawButton(context, place, true == session?.Board.IsPressed(layout.Buttons[index]));
             Label(context, layout.Buttons[index].Label, place.TopRight + new Vector(0.1, 0.15), 0.35, Brushes.White);
         }
         Label(context, EspParts.FeatherS3ReverseTft == definition.Type ? "Feather S3 Reverse TFT" : "Feather S3 TFT",

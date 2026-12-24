@@ -99,6 +99,13 @@ public sealed partial class CircuitSimulation
         /// <summary>Starts the board again, as its RESET button does.</summary>
         public abstract void PressReset();
 
+        /// <summary>Holds the board's RESET button down (true) or lets it go. A board that is not drawn with the button starts again
+        /// when it goes down.</summary>
+        public virtual void HoldResetButton(bool down)
+        {
+            if (down) PressReset();
+        }
+
         // The access point's and its clients' timers (DHCP, TCP) and Bluetooth's connections, in the board's time.
         private const double RadioPollSeconds = 0.001;
 
@@ -378,7 +385,23 @@ public sealed partial class CircuitSimulation
 
         private ulong origin;
 
-        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32S3Peripherals.CpuHz - EdgeAge;
+        // A low reset line resets the chip once, which frees its pins; the chip starts when the line is high again.
+        private bool resetAsked, buttonDown;
+        private double heldSeconds;
+
+        /// <summary>Whether the chip's reset line is low.</summary>
+        protected virtual bool ResetLow => buttonDown;
+
+        /// <summary>The chip's reset line went low.</summary>
+        protected void AskReset() => resetAsked = true;
+
+        public override void HoldResetButton(bool down)
+        {
+            if (down && !ResetLow) AskReset();
+            buttonDown = down;
+        }
+
+        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32S3Peripherals.CpuHz - EdgeAge + heldSeconds;
 
         public override bool Halted => Chip.Execution.Halted;
 
@@ -396,6 +419,16 @@ public sealed partial class CircuitSimulation
 
         protected override void RunRound()
         {
+            if (resetAsked)
+            {
+                resetAsked = false;
+                PressReset();
+            }
+            if (ResetLow)
+            {
+                heldSeconds += Math.Max(Limit - TimeSeconds, 1e-9);
+                return;
+            }
             // An idle chip skips no further than its turn.
             double left = (Limit - TimeSeconds) * Esp32S3Peripherals.CpuHz;
             Chip.IdleChunk = (ulong)Math.Clamp(left, 64, 4096);
@@ -405,6 +438,7 @@ public sealed partial class CircuitSimulation
         public override void PowerOn()
         {
             origin = Chip.Cycles;
+            heldSeconds = 0;
             Reconnect();
         }
     }

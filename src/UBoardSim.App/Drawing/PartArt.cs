@@ -42,6 +42,12 @@ public static partial class PartArt
         context.DrawRectangle(PressedBrush, Outline, button, radius, radius);
     }
 
+    private static void DrawButton(DrawingContext context, Rect button, bool pressed)
+    {
+        if (pressed) DrawPressed(context, button, 0.15);
+        else context.DrawRectangle(Brushes.WhiteSmoke, Outline, button, 0.15, 0.15);
+    }
+
     private static void DrawPressed(DrawingContext context, Point center, double radius) =>
         DrawPressed(context, new Rect(center.X - radius, center.Y - radius, 2 * radius, 2 * radius), radius);
 
@@ -285,7 +291,8 @@ public static partial class PartArt
                 Vertical(context, name, new Point(pin.X - 0.2, lower ? pin.Y - 0.5 : pin.Y + 0.5), 0.4, !lower);
             }
         }
-        context.DrawRectangle(Brushes.Silver, Outline, look.ResetButton, 0.2, 0.2);
+        if (true == run?.Simulation.ResetHeld(part.Id)) DrawPressed(context, look.ResetButton, 0.2);
+        else context.DrawRectangle(Brushes.Silver, Outline, look.ResetButton, 0.2, 0.2);
         context.DrawEllipse(Brushes.DarkRed, null, look.ResetButton.Center, look.ResetButton.Width * 0.3,
             look.ResetButton.Width * 0.3);
         bool lit = null != run && run.Volts(new PinRef(part.Id, "D13")) > 2.5;
