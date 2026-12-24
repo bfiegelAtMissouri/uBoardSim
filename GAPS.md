@@ -1799,19 +1799,19 @@ accuracy or appearance.
 What the simulator's own code still needs, first to last:
 
 1. The ESP32-S3: the other S3 entries.
-2. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
-3. The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-5. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
-   SD/MMC host), then the other ESP32 entries.
-6. Small leftovers on the boards at hand: the component limits, D4 and D6 on the Feather, G24, M4, what is left of B1 for the Feathers
+2. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
+   The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
+3. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+4. Small leftovers on the boards at hand: the component limits, D4 and D6 on the Feather, G24, M4, what is left of B1 for the Feathers
    and the XIAO, and the circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
+5. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
+6. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
+   SD/MMC host), then the other ESP32 entries.
 7. Small leftovers for boards on their way: the Arduino Nano ESP32 (S3-25), and D6 and B1 for the classic ESP32 (an ESP32-DevKitC-32E).
-8. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
-9. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
-10. The SAMD21 (P6), checked on the QT Py boards.
-11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
-12. A camera module and microphones (P7).
+8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+9. The SAMD21 (P6), checked on the QT Py boards.
+10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+11. A camera module and microphones (P7).
 
 What needs a person, another computer, or a decision:
 
