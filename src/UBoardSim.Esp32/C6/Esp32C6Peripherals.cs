@@ -92,7 +92,7 @@ public sealed class Esp32C6Peripherals
 
     sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
 
-    public readonly Uart[] Uart = [new(), new()];
+    public readonly Esp32C6Uart[] Uart = [new(), new()];
     public readonly UsbSerialJtag UsbSerialJtag = new(160_000_000);
     public readonly Systimer Systimer = new();
     public readonly TimerGroup[] TimerGroup =
@@ -234,8 +234,8 @@ public sealed class Esp32C6Peripherals
         systimerClock = new ReclockedDevice(Systimer, ClockDomain.Systimer);
         Entry[] entries =
         [
-            new(0x00, "UART0", new Esp32C6Uart(Uart[0]), [SourceUart0]),
-            new(0x01, "UART1", new Esp32C6Uart(Uart[1]), [SourceUart1]),
+            new(0x00, "UART0", new ReclockedDevice(Uart[0], ClockDomain.Pll80), [SourceUart0]),
+            new(0x01, "UART1", new ReclockedDevice(Uart[1], ClockDomain.Pll80), [SourceUart1]),
             new(0x02, "SPI0", new Esp32C6SpiMemory(Spi0), []),
             new(0x03, "SPI1", new Esp32C6SpiMemory(Spi1), []),
             new(0x08, "TIMG0", new ReclockedDevice(TimerGroup[0], ClockDomain.Pll80), [SourceTg0T0, SourceTg0Wdt]),
@@ -302,6 +302,11 @@ public sealed class Esp32C6Peripherals
             uint conf = Clocks.Ram.Read(PcrRmtClock);
             return (conf >> 12 & 0xFF) << 4 | (conf & 0xFFF) << 12 | (conf >> 20 & 3) << 24;
         };
+        for (int n = 0; Uart.Length > n; ++n)
+        {
+            uint uartClock = PcrUartClock0 + PcrUartStride * (uint)n;
+            Uart[n].FunctionClock = () => Clocks.Ram.Read(uartClock);
+        }
         ConnectLines();
         // The low-power blocks appear in three entries; each device is clocked once.
         clocked = Domains.Select(c => entries.Select(e => e.Device is OffsetMappedDevice mapped ? mapped.Device : e.Device)
@@ -360,10 +365,29 @@ public sealed class Esp32C6Peripherals
     void ConnectLines()
     {
         Ledc.Connect(Gpio);
+        for (uint n = 0; Uart.Length > n; ++n)
+        {
+            var uart = Uart[n];
+            uint signal = Uart0Signal + 3 * n;
+            void Report(uint output, double age)
+            {
+                if (Gpio.Watched(output)) Gpio.Report(output, age);
+            }
+            Gpio.ConnectSignal(signal, () => uart.TxLevel);
+            Gpio.ConnectSignal(signal + 1, () => uart.RtsLevel);
+            Gpio.ConnectSignal(signal + 2, () => uart.DtrLevel);
+            uart.RxLine = () => Gpio.InputSignal(signal);
+            uart.CtsLine = () => Gpio.InputSignal(signal + 1);
+            uart.TxWatched = () => Gpio.Watched(signal);
+            uart.TxChanged = age => Report(signal, age);
+            uart.RtsChanged = () => Report(signal + 1, 0);
+            uart.DtrChanged = age => Report(signal + 2, age);
+        }
         // The IO MUX's function 2 is SPI2's.
-        Gpio.DirectOutput = pin => 2 != MuxFunction(pin) ? null : pin switch
+        // Its function 0 is UART0's.
+        Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? Uart0Signal : 2 != MuxFunction(pin) ? null : pin switch
             { 2 => SpiMisoSignal, 4 => SpiHoldSignal, 5 => SpiProtectSignal, 6 => SpiClockSignal, 7 => SpiMosiSignal, 16 => SpiSelectSignal, _ => null };
-        Gpio.DirectInput = signal => signal switch { SpiMisoSignal => (int?)2, SpiMosiSignal => 7, SpiHoldSignal => 4, SpiProtectSignal => 5, _ => null }
+        Gpio.DirectInput = signal => Uart0Signal == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin : signal switch { SpiMisoSignal => (int?)2, SpiMosiSignal => 7, SpiHoldSignal => 4, SpiProtectSignal => 5, _ => null }
             is int pin && 2 == MuxFunction(pin) ? pin : null;
         uint[] selects = [SpiSelectSignal, .. Enumerable.Range((int)SpiSelect1Signal, 5).Select(signal => (uint)signal)];
         Spi2.Connect(Gpio, new(SpiClockSignal, SpiMisoSignal, SpiMosiSignal, selects, SpiHoldSignal, SpiProtectSignal), 80_000_000);
@@ -394,6 +418,11 @@ public sealed class Esp32C6Peripherals
     public uint MuxFunction(int pin) => IoMux.Read(0x04 + 4 * (uint)pin) >> 12 & 7;
 
     bool PwmClocked() => Clocks.On(PcrPwmClock, FunctionClockEnable) && 0 != (Clocks.Ram.Read(PcrPwmClock) >> 20 & 3);
+
+    // UART0's TXD, RTS, and DTR are signals 6 to 8, and UART1's follow; the first two numbers are RXD's and CTS's as inputs.
+    const uint Uart0Signal = 6;
+    const int Uart0TxPin = 16, Uart0RxPin = 17;
+    const uint PcrUartClock0 = 0x04, PcrUartStride = 0x0C;
 
     // The bit of a function clock's register that enables it.
     const int FunctionClockEnable = 22;

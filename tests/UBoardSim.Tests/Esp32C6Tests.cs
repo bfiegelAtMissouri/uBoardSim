@@ -90,7 +90,8 @@ public class Esp32C6Tests
         {
             if ('\n' == b && chip.Console.ToString().TrimEnd().EndsWith("seconds...")) lineEnds.Add(chip.Cycles);
         };
-        chip.RunSeconds(11.5);
+        // UART0 sends each boot's log at 115200 baud.
+        chip.RunSeconds(12);
         string console = chip.Console.ToString();
         Assert.StartsWith("ESP-ROM:esp32c6-20220919", console);
         Assert.Contains("rst:0x1 (POWERON),boot:0x6c (SPI_FAST_FLASH_BOOT)", console);
@@ -104,13 +105,14 @@ public class Esp32C6Tests
         Assert.Equal(2, console.Split("Hello world!").Length - 1);
         Assert.DoesNotContain("Guru Meditation", console);
         // ESP-IDF's secondary console: the ROM and the program print the same text on USB Serial/JTAG, which sends it
-        // in packets, so it may lag behind UART0.
+        // in packets while UART0 sends a character at a time, so either may be ahead of the other.
         string usb = chip.UsbConsole.ToString();
         Assert.Contains("Hello world!", usb);
-        Assert.StartsWith(usb, console);
-        // The countdown waits one second between lines (vTaskDelay, timed by the system timer's tick interrupt).
+        Assert.True(console.StartsWith(usb, StringComparison.Ordinal) || usb.StartsWith(console, StringComparison.Ordinal));
+        // The countdown waits one second between lines (vTaskDelay, timed by the system timer's tick interrupt). The first
+        // waits behind the chip information still in the transmit FIFO, so the intervals are compared from the second on.
         Assert.True(10 <= lineEnds.Count, $"{lineEnds.Count} countdown lines");
-        for (int i = 1; 10 > i; ++i)
+        for (int i = 2; 10 > i; ++i)
         {
             double seconds = (double)(lineEnds[i] - lineEnds[i - 1]) / Esp32C6Peripherals.ReferenceHz;
             Assert.InRange(seconds, 0.99, 1.01);

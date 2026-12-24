@@ -256,6 +256,12 @@ public sealed class Esp32C3Peripherals
             {
                 if (Gpio.Watched(signal + 1)) Gpio.Report(signal + 1, 0);
             };
+            // DTR has the next: an RS-485 driver's enable.
+            Gpio.ConnectSignal(signal + 2, () => uart.DtrLevel);
+            uart.DtrChanged = age =>
+            {
+                if (Gpio.Watched(signal + 2)) Gpio.Report(signal + 2, age);
+            };
         }
         Uart[0].RxLine = () => Gpio.InputSignal(Uart0Signal);
         Uart[1].RxLine = () => Gpio.InputSignal(Uart1Signal);

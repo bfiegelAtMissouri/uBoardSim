@@ -128,6 +128,16 @@ public partial class Esp32C3C6MeasurementTests
                 Assert.All(Step(real, up).Zip(Step(own, up)), pair => Assert.InRange(pair.First - pair.Second, -4 - 0.012 * pair.First, 4 + 0.012 * pair.First));
     }
 
+    [Theory(DisplayName = Boards + "the UART's RS-485 driver enable, delays, clash, and deafness, and IrDA's pulses are the real ones'")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void Rs485(string chip)
+    {
+        // With both delay bits, the XIAO's DTR falls for 0.2 us between two frames.
+        Compare(FeatherMeasurement.Printed("c3_c6_rs485", Printout(chip)), Run(chip, "Rs485"), _ => 2,
+            line => "c3" == chip && line.StartsWith("  EN HEAR DL0 DL1"));
+    }
+
     [Theory(DisplayName = Boards + "the RMT's clocks, receive filter, short levels, and carrier, and the C6's pulse counter's filter are the real ones'")]
     [InlineData("c3")]
     [InlineData("c6")]

@@ -1,0 +1,169 @@
+Rs485
+two bytes at 100000 baud, RXD hearing TXD
+  RS485 off: T1 D1 R1 [2] T-0.0 T+9.8 T-49.8 T+89.8 T-100.0 T+110.1 T-119.9 T+130.0 T-139.8 T+160.0 T-169.8 T+179.9
+    received 2: 0f a5 TX_DONE
+  EN: T1 D0 R1 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+89.8 T-100.0 T+110.1 T-119.9 T+130.0 T-139.8 T+160.0 T-169.8 T+179.9 D-199.8
+    received 0: TX_DONE
+  EN DL0: T1 D0 R1 [10] D+-9.8 T-0.0 T+10.1 T-50.1 T+90.2 T-110.0 T+120.2 T-130.3 T+140.1 T-150.2 T+170.1 T-180.2 T+190.0 D-210.2
+    received 0: TX_DONE
+  EN DL1: T1 D0 R1 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+89.8 T-110.0 T+119.8 T-130.0 T+140.1 T-149.9 T+170.1 T-179.9 T+190.0 D-220.0
+    received 0: TX_DONE
+  EN DL0 DL1: T1 D0 R1 [10] D+-9.8 T-0.0 T+10.1 T-50.1 T+90.2 T-120.1 T+130.2 T-140.1 T+150.2 T-160.3 T+180.2 T-190.3 T+200.1 D-230.1
+    received 0: TX_DONE
+  EN TX_DLY 1: T1 D0 R1 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+89.8 T-100.0 T+110.1 T-119.9 T+130.0 T-139.8 T+160.0 T-169.8 T+179.9 D-199.8
+    received 0: TX_DONE
+  EN TX_DLY 5: T1 D0 R1 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+89.8 T-100.0 T+110.1 T-119.9 T+130.0 T-139.8 T+160.0 T-169.8 T+179.9 D-199.8
+    received 0: TX_DONE
+  EN DL0 DL1 TX_DLY 5: T1 D0 R1 [10] D+-9.8 T-0.0 T+10.1 T-50.1 T+90.2 T-120.1 T+130.2 T-140.1 T+150.2 T-160.3 T+180.2 T-190.3 T+200.1 D-230.1
+    received 0: TX_DONE
+  EN RX_DLY: T1 D0 R1 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+89.8 T-100.0 T+110.1 T-119.9 T+130.0 T-139.8 T+160.0 T-169.8 T+179.9 D-199.8
+    received 0: TX_DONE
+  EN HEAR: T1 D0 R1 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+89.8 D-100.0 T-105.2 D+105.2 T+115.0 T-125.2 T+135.3 T-145.1 T+165.3 T-175.1 T+185.2 D-205.1
+    received 2: 0f a5 TX_DONE
+  EN HEAR RX_DLY: T1 D0 R1 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+89.8 D-100.0 T-125.0 D+125.0 T+135.2 T-145.3 T+155.1 T-165.2 T+185.1 T-195.2 T+205.0 D-225.2
+    received 2: 0f a5 TX_DONE
+  EN HEAR DL0 DL1: T1 D0 R1 [10] D+-9.8 T-0.0 T+10.1 T-50.1 T+90.2 T-120.1 T+130.2 T-140.1 T+150.2 T-160.3 T+180.2 T-190.3 T+200.1 D-230.1
+    received 2: 0f a5 TX_DONE
+  EN BUSY: T1 D0 R1 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+89.8 T-100.0 T+110.1 T-119.9 T+130.0 T-139.8 T+160.0 T-169.8 T+179.9 D-199.8
+    received 0: TX_DONE
+  HEAR without EN: T1 D1 R1 [1] T-0.0 T+9.8 T-49.8 T+89.8 T-100.0 T+110.1 T-119.9 T+130.0 T-139.8 T+160.0 T-169.8 T+179.9
+    received 2: 0f a5 TX_DONE
+  DL0 DL1 without EN: T1 D1 R1 [11] T-0.0 T+9.8 T-49.8 T+89.8 T-119.8 T+129.9 T-139.7 T+149.8 T-160.0 T+179.8 T-190.0 T+199.8
+    received 2: 0f a5 TX_DONE
+  SW_DTR without EN: T1 D0 R1 [1] T-0.0 T+9.8 T-49.8 T+89.8 T-100.0 T+110.1 T-119.9 T+130.0 T-139.8 T+160.0 T-169.8 T+179.9
+    received 2: 0f a5 TX_DONE
+  SW_DTR DTR_INV without EN: T1 D1 R1 [1] T-0.0 T+9.8 T-49.8 T+89.8 T-100.0 T+110.1 T-119.9 T+130.0 T-139.8 T+160.0 T-169.8 T+179.9
+    received 2: 0f a5 TX_DONE
+  EN SW_DTR: T1 D0 R1 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+89.8 T-100.0 T+110.1 T-119.9 T+130.0 T-139.8 T+160.0 T-169.8 T+179.9 D-199.8
+    received 0: TX_DONE
+  EN SW_DTR DTR_INV: T1 D0 R1 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+89.8 T-100.0 T+110.1 T-119.9 T+130.0 T-139.8 T+160.0 T-169.8 T+179.9 D-199.8
+    received 0: TX_DONE
+  EN SW_RTS: T1 D0 R0 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+89.8 T-100.0 T+110.1 T-119.9 T+130.0 T-139.8 T+160.0 T-169.8 T+179.9 D-199.8
+    received 0: TX_DONE
+  EN HEAR, parity and 2 stop bits: T1 D0 R1 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+99.9 D-119.8 T-125.0 D+125.0 T+135.2 T-145.3 T+155.1 T-165.2 T+185.1 T-195.2 T+205.0 T-215.2 T+225.3 D-245.2
+    received 2: 0f a5 TX_DONE
+  EN DL1, 2 stop bits: T1 D0 R1 [1] T-0.0 D+0.0 T+9.8 T-49.8 T+89.8 T-119.8 T+129.9 T-140.1 T+149.8 T-160.0 T+179.8 T-190.0 T+200.1 D-239.8
+    received 0: TX_DONE
+a byte written while another comes in
+  RS485_CONF 00: T1 D1 R1 [21] T-0.0 T+10.1 T-20.1 T+30.1 T-40.0 T+60.1 T-70.2 T+80.2
+    received 1: e0 TX_DONE
+  RS485_CONF 01: T1 D0 R1 [106] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+59.9 T-69.9 T+80.0 D-100.0
+    received 1: e0 TX_DONE
+  RS485_CONF 11: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.0 T+60.1 T-70.2 T+80.2 D-100.2
+    received 1: fe TX_DONE RS485_CLASH
+  RS485_CONF 09: T1 D0 R1 [106] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+59.9 T-69.9 T+80.0 D-100.0
+    received 1: e0 TX_DONE
+  RS485_CONF 19: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.0 T+60.1 T-70.2 T+80.2 D-100.2
+    received 1: e0 TX_DONE RS485_CLASH
+the byte 0xA5 sent while RXD stays high, and while it is low for 10 us
+  high, 00: T1 D1 R1 [21] T-0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.3 T+80.3
+    received 0: TX_DONE
+  pulse, 00: T1 D1 R1 [20] T-0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.3 T+80.2
+    received 1: ff TX_DONE
+  high, 01: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.3 T+80.3 D-100.0
+    received 0: TX_DONE
+  pulse, 01: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.3 T+80.2 D-100.1
+    received 0: TX_DONE
+  high, 09: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.3 T+80.3 D-100.0
+    received 0: TX_DONE
+  pulse, 09: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.3 T+80.2 D-100.1
+    received 1: ff TX_DONE
+  high, 11: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.3 T+80.3 D-100.0
+    received 0: TX_DONE
+  pulse, 11: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.3 T+80.2 D-100.1
+    received 0: TX_DONE
+  high, 19: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.3 T+80.3 D-100.0
+    received 0: TX_DONE
+  pulse, 19: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.3 T+80.2 D-100.1
+    received 1: ff TX_DONE
+RXD disturbed while the byte 0xA5 goes out
+  low on a one, no parity, 01: T1 D0 R1 [20] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.0 T+80.1 D-100.1
+    received 0: TX_DONE
+  low on a zero, no parity, 01: T1 D0 R1 [20] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.4 T-70.0 T+80.1 D-100.1
+    received 0: TX_DONE
+  a frame, no parity, 01: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.1 T-70.0 T+80.3 D-100.0
+    received 1: f0 TX_DONE
+  a frame without its stop bit, no parity, 01: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.1 T-70.2 T+80.2 D-100.3
+    received 1: c0 TX_DONE
+  low on a one, no parity, 09: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.0 T+80.1 D-100.1
+    received 1: ff TX_DONE
+  low on a zero, no parity, 09: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.4 T-70.0 T+80.1 D-100.1
+    received 1: ff TX_DONE
+  a frame, no parity, 09: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.1 T-70.0 T+80.3 D-100.0
+    received 1: 01 TX_DONE
+  a frame without its stop bit, no parity, 09: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.1 T-70.2 T+80.2 D-100.3
+    received 1: 00 BRK_DET TX_DONE
+  low on a one, no parity, 19: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.0 T+80.1 D-100.1
+    received 1: ff TX_DONE
+  low on a zero, no parity, 19: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.4 T-70.0 T+80.1 D-100.1
+    received 1: ff TX_DONE
+  a frame, no parity, 19: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.1 T-70.0 T+80.3 D-100.0
+    received 1: 01 TX_DONE
+  a frame without its stop bit, no parity, 19: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.1 T-70.2 T+80.2 D-100.3
+    received 1: 00 BRK_DET TX_DONE
+  low on a one, even parity, 01: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.0 T+80.1 T-90.1 T+100.2 D-110.2
+    received 0: TX_DONE
+  low on a zero, even parity, 01: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.4 T-70.0 T+80.1 T-90.1 T+100.2 D-110.2
+    received 0: TX_DONE
+  a frame, even parity, 01: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.1 T-70.0 T+80.3 T-90.0 T+100.0 D-110.1
+    received 1: f8 TX_DONE
+  a frame without its stop bit, even parity, 01: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.1 T-70.2 T+80.2 T-90.3 T+100.3 D-110.0
+    received 1: e0 TX_DONE
+  low on a one, even parity, 09: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.0 T+80.1 T-90.1 T+100.2 D-110.2
+    received 1: ff PARITY_ERR TX_DONE
+  low on a zero, even parity, 09: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.4 T-70.0 T+80.1 T-90.1 T+100.2 D-110.2
+    received 1: ff PARITY_ERR TX_DONE
+  a frame, even parity, 09: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.1 T-70.0 T+80.3 T-90.0 T+100.0 D-110.1
+    received 1: 01 TX_DONE
+  a frame without its stop bit, even parity, 09: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.1 T-70.2 T+80.2 T-90.3 T+100.3 D-110.0
+    received 1: 00 BRK_DET TX_DONE
+  low on a one, even parity, 19: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.2 T-70.0 T+80.1 T-90.1 T+100.2 D-110.2
+    received 1: ff PARITY_ERR TX_DONE
+  low on a zero, even parity, 19: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.4 T-70.0 T+80.1 T-90.1 T+100.2 D-110.2
+    received 1: ff PARITY_ERR TX_DONE
+  a frame, even parity, 19: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.1 T-70.0 T+80.3 T-90.0 T+100.0 D-110.1
+    received 1: 01 TX_DONE
+  a frame without its stop bit, even parity, 19: T1 D0 R1 [21] T-0.0 D+0.0 T+10.1 T-20.1 T+30.1 T-40.2 T+60.1 T-70.2 T+80.2 T-90.3 T+100.3 D-110.0
+    received 1: 00 BRK_DET TX_DONE
+a frame with an error comes in, with even parity
+  parity, 00: T1 D1 R1 [0]
+    received 1: 07 PARITY_ERR
+  stop bit, 00: T1 D1 R1 [0]
+    received 1: 07 FRM_ERR
+  parity, 01: T1 D0 R1 [0]
+    received 1: 07 PARITY_ERR
+  stop bit, 01: T1 D0 R1 [0]
+    received 1: 07 FRM_ERR
+  parity, 09: T1 D0 R1 [0]
+    received 1: 07 PARITY_ERR
+  stop bit, 09: T1 D0 R1 [0]
+    received 1: 07 FRM_ERR
+IrDA: 0xA5 at 9600 baud, RXD hearing TXD
+  IRDA_EN: T0 D1 R1 [0]
+    received 0: TX_DONE
+  IRDA_EN TX_EN: T0 D1 R1 [79] T+-19.6 T-0.0 T+188.9 T-208.4 T+397.3 T-416.9 T+501.4 T-521.0 T+709.8 T-729.4
+    received 0: TX_DONE
+  IRDA_EN TX_EN WCTL: T0 D1 R1 [85] T+-26.1 T-0.0 T+182.4 T-208.4 T+390.8 T-416.9 T+494.9 T-521.0 T+703.3 T-729.4
+    received 0: TX_DONE
+  IRDA_EN TX_EN TX_INV: T1 D1 R1 [59] T-0.0 T+19.6 T-208.4 T+228.0 T-416.9 T+436.4 T-521.0 T+540.5 T-729.4 T+748.9
+    received 0: TX_DONE
+  IRDA_EN TX_EN DPLX: T0 D1 R1 [79] T+-19.6 T-0.0 T+188.9 T-208.4 T+397.3 T-416.9 T+501.4 T-521.0 T+709.8 T-729.4
+    received 1: a5 TX_DONE
+  IRDA_EN TX_EN DPLX RX_INV: T0 D1 R1 [79] T+-19.6 T-0.0 T+188.9 T-208.4 T+397.3 T-416.9 T+501.4 T-521.0 T+709.8 T-729.4
+    received 1: a5 TX_DONE
+  TX_EN without EN: T1 D1 R1 [1] T-0.0 T+104.4 T-208.4 T+312.5 T-416.9 T+624.9 T-729.3 T+833.3
+    received 1: a5 TX_DONE
+IrDA: pulses for 0x55 on RXD
+  high pulses, not inverted: T0 D1 R1 [0]
+    received 1: 55
+  low pulses, not inverted: T0 D1 R1 [0]
+    received 1: 55
+  high pulses, RX_INV: T0 D1 R1 [0]
+    received 1: 55
+  low pulses, RX_INV: T0 D1 R1 [0]
+    received 1: 55
+  high pulses, TX_EN: T0 D1 R1 [0]
+    received 0:
+  low pulses, TX_EN: T0 D1 R1 [0]
+    received 0:
+end

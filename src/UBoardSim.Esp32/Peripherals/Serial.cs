@@ -29,8 +29,9 @@ namespace UBoardSim.Esp32.Peripherals;
 /// which the ROM's uart_tx_wait_idle polls before a restart. The transmitter sends TXD_BRK's break after its last byte, and
 /// waits for CTS with TX_FLOW_EN and for XON with SW_FLOW_CON_EN; RTS and the XON and XOFF it sends follow the receive FIFO;
 /// AT_CMD_CHAR_DET finds a run of characters with silence around it; and AUTOBAUD_EN measures the line's shortest pulses. All
-/// are as a Feather ESP32-S3 TFT showed (tools/measurements/s3_uart). Not modeled: RS485, IrDA, and wakeup from sleep. The
-/// classic ESP32's UART (<see cref="Classic.ClassicUart"/>) is this one with its own registers.
+/// are as a Feather ESP32-S3 TFT showed (tools/measurements/s3_uart). RS485_CONF and IRDA_EN work as an ESP32-C3 and an ESP32-C6
+/// showed (tools/measurements/c3_c6_rs485): with RS485_EN, DTR is high while the transmitter sends, for the driver's enable. Not
+/// modeled: wakeup from sleep. The classic ESP32's UART (<see cref="Classic.ClassicUart"/>) is this one with its own registers.
 /// </para>
 /// </summary>
 public class Uart : EspDevice
@@ -67,6 +68,7 @@ public class Uart : EspDevice
     const uint XonReceived = 1u << 9;
     const uint XoffReceived = 1u << 10;
     const uint BreakSent = 1u << 12;
+    const uint Clash = 1u << 17;
     const uint CommandDetected = 1u << 18;
     const uint TxDone = 1u << 14;
     const uint TimedAlwaysRaised = 0;
@@ -91,6 +93,9 @@ public class Uart : EspDevice
 
     /// <summary>Called when the RTS line has changed its level, for <see cref="Timed"/>.</summary>
     public Action? RtsChanged { get; set; }
+
+    /// <summary>Called when the DTR line has changed its level, with how long ago, in seconds, for <see cref="Timed"/>.</summary>
+    public Action<double>? DtrChanged { get; set; }
 
     /// <summary>Whether something follows the edges of the TX line now, for <see cref="Timed"/>.</summary>
     public Func<bool>? TxWatched { get; set; }
@@ -179,7 +184,9 @@ public class Uart : EspDevice
         lastCharacterEnd = null;
         rxWasHigh = true;
         rxIdleSince = bridgeIdleAt = null;
+        receiverFreeAt = spaceUntil = 0;
         TxChanged?.Invoke(0);
+        RefreshDtr(now);
         RefreshRts();
     }
 
@@ -252,6 +259,59 @@ public class Uart : EspDevice
         RtsChanged?.Invoke();
     }
 
+    /// <summary>RS485_CONF.</summary>
+    protected virtual uint Rs485 => ram.Read(0x4C);
+
+    /// <summary>RS485_EN.</summary>
+    protected bool Rs485On => 0 != (Rs485 & 1);
+
+    // DL0_EN and DL1_EN: a bit at rest before each frame's start bit, and another stop bit. They work without RS485_EN too.
+    int BitsBeforeFrame => (int)(Rs485 >> 1) & 1;
+    int BitsAfterFrame => (int)(Rs485 >> 2) & 1;
+
+    /// <summary>DTRN: SW_DTR's opposite, inverted by DTR_INV; with RS485_EN, high while the transmitter sends, whatever those two are.
+    /// </summary>
+    public bool DtrLevel => Rs485On ? shifting : (0 == (Conf0 & (1u << 7))) != (0 != (Conf0 & (1u << 24)));
+
+    bool dtrWasHigh = true;
+
+    void RefreshDtr(ulong end)
+    {
+        if (!Timed || DtrLevel == dtrWasHigh) return;
+        dtrWasHigh = !dtrWasHigh;
+        DtrChanged?.Invoke((end - now) / (ApbHz?.Invoke() ?? 80_000_000));
+    }
+
+    // With RS485_EN, a frame waits until the receiver has had its last stop bit's middle and a bit more, or 3 with RS485_RX_DLY_NUM. With
+    // RS485RXBY_TX_EN it does not wait: a frame that starts while another comes in raises RS485_CLASH.
+    ulong receiverFreeAt;
+    bool SendsWhileReceiving => 0 != (Rs485 & 0x10);
+    bool WaitsForReceiver => Rs485On && !SendsWhileReceiving && (receiving || now < receiverFreeAt);
+
+    /// <summary>Whether the receiver hears nothing: while the transmitter sends with RS485_EN and not RS485TX_RX_EN, or with IrDA's
+    /// transmitter on and not IRDA_DPLX.</summary>
+    protected bool Deaf => (Rs485On && shifting && 0 == (Rs485 & 8)) || (IrdaOn && IrdaSends && 0 == (Conf0 & (1u << 9)));
+
+    // CONF0's IRDA_EN and IRDA_TX_EN.
+    bool IrdaOn => 0 != (Conf0 & (1u << 16));
+    bool IrdaSends => 0 != (Conf0 & (1u << 10));
+
+    // A 0 is a pulse from the 9th sixteenth of the bit on, 3 sixteenths long, or 4 with IRDA_WCTL.
+    const double PulseStart = 9 / 16.0;
+    double PulseEnd => (0 != (Conf0 & (1u << 11)) ? 13 : 12) / 16.0;
+
+    // The receiver takes a pulse's start, a rise or with IRDA_RX_INV a fall, for a bit's time of 0.
+    bool wasMark;
+    ulong spaceUntil;
+
+    bool DecodePulse(bool high)
+    {
+        bool mark = high != (0 != (Conf0 & (1u << 13)));
+        if (mark && !wasMark) spaceUntil = now + (ulong)BitTicks;
+        wasMark = mark;
+        return now >= spaceUntil;
+    }
+
     protected bool CtsLevel => (CtsLine?.Invoke() ?? true) != (0 != (Conf0 & (1u << 20)));
 
     // FLOW_CONF: SW_FLOW_CON_EN, XONOFF_DEL, FORCE_XON, FORCE_XOFF.
@@ -309,7 +369,8 @@ public class Uart : EspDevice
             TakeNextByte();
             if (nextByte is byte next)
             {
-                if (TransmitterHeld) return false;
+                if (TransmitterHeld || WaitsForReceiver) return false;
+                if (Rs485On && receiving) InterruptRaw |= Clash;
                 nextByte = null;
                 frameByte = next;
                 breakDue = true;
@@ -321,10 +382,10 @@ public class Uart : EspDevice
                 breakDue = false;
             }
         }
-        frameStart = now;
         frameBitTicks = BitTicks;
+        frameStart = now + (breaking ? 0 : (ulong)(BitsBeforeFrame * frameBitTicks));
         shifting = true;
-        nextBit = 1;
+        nextEdge = 0;
         return true;
     }
 
@@ -387,7 +448,10 @@ public class Uart : EspDevice
     protected int BitsBeforeStop => 1 + DataBits + (ParityEnabled ? 1 : 0);
 
     /// <summary>STOP_BIT_NUM 1, 2, 3: 1, 1.5, or 2 stop bits.</summary>
-    protected virtual double StopBits => ((Conf0 >> 4) & 3) switch { 2 => 1.5, 3 => 2, _ => 1 };
+    double SetStopBits => ((Conf0 >> 4) & 3) switch { 2 => 1.5, 3 => 2, _ => 1 };
+
+    /// <summary>The stop bits the transmitter sends.</summary>
+    double StopBits => SetStopBits + BitsAfterFrame;
 
     /// <summary>The parity bit of <paramref name="value"/>'s data bits: even parity, or odd with PARITY set.</summary>
     bool ParityBit(uint value) => (0 != (System.Numerics.BitOperations.PopCount(value & ((1u << DataBits) - 1)) & 1)) != (0 != (Conf0 & 1));
@@ -420,17 +484,25 @@ public class Uart : EspDevice
 
     /// <summary>The TX line's level (with TXD_INV), for <see cref="Timed"/>: high while idle, else the bit of the frame
     /// being sent.</summary>
-    public bool TxLevel => FrameLevel() != (0 != (Conf0 & (1u << 22)));
+    public bool TxLevel => (IrdaOn ? PulseLevel() != (0 != (Conf0 & (1u << 12))) : FrameLevel()) != (0 != (Conf0 & (1u << 22)));
+
+    bool PulseLevel() => IrdaSends && !FrameLevel() && FramePosition % 1 is var part && PulseStart <= part && PulseEnd > part;
+
+    // The bits of the frame that have passed; below 0 before its start bit.
+    double FramePosition => now < frameStart ? -1 : (now - frameStart) / frameBitTicks;
+
+    // The position in the frame of the nth place where the line can change: each bit's start, or each IrDA pulse's start and end.
+    double EdgePosition(int n) => !IrdaOn ? n : (n >> 1) + (0 == (n & 1) ? PulseStart : PulseEnd);
 
     /// <summary>Reports the edges of the frame being sent up to <paramref name="until"/>, for a stretch of time that ends at
     /// <paramref name="end"/>.</summary>
     void ReportBits(ulong until, ulong end)
     {
-        while (shifting && !breaking && BitsBeforeStop + StopBits >= nextBit)
+        while (shifting && !breaking && EdgePosition(nextEdge) is var edge && BitsBeforeStop + StopBits >= edge)
         {
-            ulong at = frameStart + (ulong)Math.Ceiling(nextBit * frameBitTicks);
+            ulong at = frameStart + (ulong)Math.Ceiling(edge * frameBitTicks);
             if (at > until) return;
-            ++nextBit;
+            ++nextEdge;
             now = at;
             ReportTx(end);
         }
@@ -440,14 +512,15 @@ public class Uart : EspDevice
     /// </summary>
     protected virtual void ReportTx(ulong end) => TxChanged?.Invoke((end - now) / (ApbHz?.Invoke() ?? 80_000_000));
 
-    // The next bit of the frame to report.
-    int nextBit;
+    // The next place of the frame to report.
+    int nextEdge;
 
     bool FrameLevel()
     {
         if (!shifting) return true;
         if (breaking) return false;
-        int bit = (int)((now - frameStart) / frameBitTicks);
+        if (now < frameStart) return true;
+        int bit = (int)FramePosition;
         if (0 == bit) return false;
         if (DataBits >= bit) return 0 != ((frameByte >> (bit - 1)) & 1);
         if (ParityEnabled && DataBits + 1 == bit) return ParityBit(frameByte);
@@ -464,7 +537,7 @@ public class Uart : EspDevice
     {
         get
         {
-            uint transmitter = shifting ? FrameState((int)((now - frameStart) / frameBitTicks)) : 0 < transmitFifo.Count ? 1u : 0u;
+            uint transmitter = shifting ? FrameState(Math.Max(0, (int)FramePosition)) : 0 < transmitFifo.Count ? 1u : 0u;
             uint receiver = receiving ? FrameState(Math.Max(0, rxBitsSampled - 1)) : 0u;
             return transmitter << 4 | receiver;
         }
@@ -473,7 +546,7 @@ public class Uart : EspDevice
     /// <summary>LOOPBACK: the receiver hears the transmitter's line.</summary>
     protected bool Loopback => 0 != (Conf0 & (1u << 14));
 
-    protected virtual bool RxLevel => Loopback ? TxLevel : (RxLine?.Invoke() ?? true) != (0 != (Conf0 & (1u << 19)));
+    protected virtual bool RxLevel => Deaf || (Loopback ? TxLevel : (RxLine?.Invoke() ?? true) != (0 != (Conf0 & (1u << 19))));
 
     /// <summary>TXFIFO_EMPTY_THRHD: the bits of CONF1 above RXFIFO_FULL_THRHD.</summary>
     protected virtual int TransmitThreshold => (int)((ram.Read(0x24) >> ThresholdBits) & ReceiveThresholdMask);
@@ -499,7 +572,7 @@ public class Uart : EspDevice
         TransmitThrough(end);
         // The line holds one level for the interval (the pins change between the chip's rounds).
         now = start;
-        ReceiveInterval(start, end, RxLevel);
+        ReceiveInterval(start, end, IrdaOn ? DecodePulse(RxLevel) : RxLevel);
         ReceiveSilence(end);
         now = end;
     }
@@ -527,8 +600,10 @@ public class Uart : EspDevice
         {
             if (!shifting)
             {
-                if (!StartFrame()) break;
-                if (watched) ReportTx(end);
+                bool started = StartFrame();
+                RefreshDtr(end);
+                if (!started) break;
+                if (watched && breaking) ReportTx(end);
             }
             ulong frameEnd = frameStart + (ulong)Math.Ceiling(FrameBits * frameBitTicks);
             if (watched) ReportBits(Math.Min(end, frameEnd), end);
@@ -705,6 +780,7 @@ public class Uart : EspDevice
         }
         // The stop bit.
         receiving = false;
+        receiverFreeAt = at + (ulong)((SetStopBits + (0 != (Rs485 & 0x20) ? 2 : 0)) * rxBitTicks);
         bool lineBreak = !high && 0 == rxShift;
         if (!high) InterruptRaw |= lineBreak ? BreakDetected : FrameError;
         byte value = (byte)rxShift;
@@ -730,11 +806,18 @@ public class Uart : EspDevice
             if (!Timed) return null;
             ulong? best = null;
             void Consider(ulong at) => best = Math.Min(best ?? ulong.MaxValue, Math.Max(1, at > now ? at - now : 1));
-            if (shifting)
+            if (shifting && now < frameStart) Consider(frameStart);
+            else if (shifting)
             {
                 Consider(frameStart + (ulong)Math.Ceiling((breaking ? FrameBits : NextTransmitBit) * frameBitTicks));
             }
-            else if (null != control || ((0 < transmitFifo.Count || null != nextByte) && !TransmitterHeld)) Consider(now + 1);
+            else if (null != control || ((0 < transmitFifo.Count || null != nextByte) && !TransmitterHeld))
+            {
+                // The receiver's own moments follow below.
+                if (!WaitsForReceiver) Consider(now + 1);
+                else if (!receiving) Consider(receiverFreeAt);
+            }
+            if (IrdaOn && spaceUntil > now) Consider(spaceUntil);
             if (CommandEnds is ulong silence && !receiving) Consider(silence);
             if (receiving) Consider(rxStart + (ulong)((NextSample + 0.5) * rxBitTicks) + 1);
             if (TimeoutBits is double bits && rxIdleSince is ulong idle && 0 < receiveCount) Consider(idle + (ulong)(bits * rxBitTicks));
@@ -744,10 +827,18 @@ public class Uart : EspDevice
     }
 
     /// <summary>The bit of the frame being sent whose end is the next moment that matters.</summary>
-    protected virtual double NextTransmitBit => SentBits + 1;
+    protected virtual double NextTransmitBit
+    {
+        get
+        {
+            double position = FramePosition, bit = Math.Floor(position);
+            if (!IrdaOn) return bit + 1;
+            return position < bit + PulseStart ? bit + PulseStart : position < bit + PulseEnd ? bit + PulseEnd : bit + 1;
+        }
+    }
 
     /// <summary>The whole bits of the frame being sent that have passed.</summary>
-    protected ulong SentBits => (ulong)((now - frameStart) / frameBitTicks);
+    protected ulong SentBits => (ulong)Math.Max(0, FramePosition);
 
     /// <summary>The bits a frame being sent has with its stop bits, and those after which the byte that follows it leaves the
     /// FIFO.</summary>
@@ -877,7 +968,7 @@ public class Uart : EspDevice
                 if (!Timed) return 0xE000_C000 | ((uint)receiveCount & 0x3FF);
                 // RXFIFO_CNT (bits 0 to 9), CTSN (14), RXD (15), TXFIFO_CNT (16 to 25), DTRN and RTSN
                 // (29, 30), TXD (31).
-                return (0 == (Conf0 & (1u << 7)) ? 1u << 29 : 0) | (RtsLevel ? 1u << 30 : 0) | (CtsLevel ? 1u << 14 : 0) |
+                return (DtrLevel ? 1u << 29 : 0) | (RtsLevel ? 1u << 30 : 0) | (CtsLevel ? 1u << 14 : 0) |
                     ((uint)receiveCount & 0x3FF) | (RxLevel ? 1u << 15 : 0) |
                     (uint)Math.Min(TransmitFifoSize, transmitFifo.Count) << 16 | (TxLevel ? 1u << 31 : 0);
             case 0x6C when Timed: return MachineStates;
@@ -887,6 +978,7 @@ public class Uart : EspDevice
 
     public override WriteEffect Write(uint offset, uint value)
     {
+        bool txWas = TxLevel;
         if (AutobaudControl.Offset == offset && 0 != (value & AutobaudControl.Mask) && !AutobaudOn)
         {
             edgesSeen = 0;
@@ -928,6 +1020,8 @@ public class Uart : EspDevice
                 break;
             default: ram.Set(offset, value); break;
         }
+        if (Timed && txWas != TxLevel) TxChanged?.Invoke(0);
+        RefreshDtr(now);
         return WriteEffect.None;
     }
 

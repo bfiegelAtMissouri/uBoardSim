@@ -434,26 +434,6 @@ public sealed class Esp32C6CacheController : EspDevice
 }
 
 /// <summary>
-/// A UART of the ESP32-C6: the ESP32-S3's model (<see cref="Uart"/>), whose registers up to UART_STATUS sit at the same
-/// offsets, with UART_REG_UPDATE (0x98), whose REG_UPDATE bit (bit 0) copies the configuration into the UART's clock
-/// domain, done at once here: it reads 0; and UART_DATE (0x8C), which reads its reset value. The C6 moved CLK_CONF to
-/// 0x88, the autobaud registers to 0x7C to 0x84, and AUTOBAUD_EN to CONF0 bit 19, which the S3's model does not
-/// reach, so its character time is that of its default clock and autobaud is not modeled.
-/// </summary>
-public sealed class Esp32C6Uart(Uart uart) : EspDevice
-{
-    const uint RegisterUpdate = 0x98;
-
-    public Uart Uart { get; } = uart;
-
-    public override uint Read(uint offset) => RegisterUpdate == offset ? 0 : 0x8C == offset ? 0x0220_1260u : Uart.Read(offset);
-
-    public override WriteEffect Write(uint offset, uint value) => RegisterUpdate == offset ? WriteEffect.None : Uart.Write(offset, value);
-
-    public override ulong InterruptSources => Uart.InterruptSources;
-}
-
-/// <summary>
 /// The CSRs the ESP32-C6 adds to its core (TRM section 1.5.1), beyond the standard ones <see cref="RiscVCpu"/> has:
 /// <list type="bullet">
 /// <item>The performance counter (mpcer, mpcmr, and mpccr at 0x7E0 to 0x7E2, Registers 1.22 to 1.24, with the mask

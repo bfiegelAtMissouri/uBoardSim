@@ -254,7 +254,7 @@ public sealed class Esp32Peripherals
         Gpio.ListenOn(signal + 1, uart.CtsChangedTo, unrouted: true);
         if (SignalU0Txd != signal) return;
         Gpio.ConnectSignal(signal + 2, () => uart.DtrLevel);
-        uart.DtrChanged = () => Report(signal + 2, 0);
+        uart.DtrChanged = age => Report(signal + 2, age);
         Gpio.ListenOn(signal + 2, uart.DsrChangedTo, unrouted: true);
     }
 

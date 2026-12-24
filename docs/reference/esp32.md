@@ -334,7 +334,8 @@ ESP32-C3 Technical Reference Manual (version 1.4) and ESP-IDF's register headers
   filters and monitors as measured (`AdcStream`, tools/measurements/c3_c6_adc_stream), and the codes that a XIAO's calibration turns back
   into the pin's voltage (`AdcCalibration`); and the temperature sensor. ESP-IDF's GPIO, LEDC, I2C master, SPI master (with and without DMA), RMT
   TX, and ADC one-shot drivers run on them. The LEDC and RMT models count the APB clock as 80 MHz, which it is only
-  on the PLL. UART0 and UART1 send and receive bit by bit at their baud rate on their TX and RX signals.
+  on the PLL. UART0 and UART1 send and receive bit by bit at their baud rate on their TX and RX signals, with RS485 and
+  IrDA as measured (tools/measurements/c3_c6_rs485).
 - Reset: a software or watchdog reset, or `Esp32C3.Reset`, resets the core, its CSRs, and the peripherals and boots
   the ROM again; memory keeps its contents, and resets other than power-on keep the RTC domain and the eFuses. The
   strapping register samples GPIO9 and GPIO8 at a power-on reset: with GPIO9 (BOOT, or D9 on the XIAO) low, the ROM waits for a
@@ -386,7 +387,8 @@ the ESP32-C6 Technical Reference Manual (version 1.2) and ESP-IDF's register hea
 - CSRs (`Esp32C6CoreCsrs`): the ESP32-C3's performance counter, GPIO, and trigger CSRs (4 triggers), mideleg, the
   user trap CSRs, the debug CSRs, and the PMA checker's CSRs, which hold what is written; the core has mie and mip and
   no standard counters.
-- Peripherals: UART0 and UART1, the USB Serial/JTAG controller (ESP-IDF's secondary console, also the ROM's), the
+- Peripherals: UART0 and UART1 (`Esp32C6Uart`, the S3's `Uart` with the C6's registers, bit by bit on their pins, with RS485 and IrDA
+  as measured in tools/measurements/c3_c6_rs485), the USB Serial/JTAG controller (ESP-IDF's secondary console, also the ROM's), the
   system timer, the two timer groups (one timer each) with their watchdogs, the GPIO matrix and IO_MUX's pulls, eFuse
   at 0x600B0800 with a MAC address, chip revision v0.1, and eFuse block revision v0.3, SPI0 and SPI1 against the flash,
   and SHA, as on the ESP32-S3; the PCR with the clock selection (`Esp32C6PowerClockReset`), the cache controller

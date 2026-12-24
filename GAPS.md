@@ -950,7 +950,11 @@ measurement; the others follow from the manual and the headers.
   SW_FLOW_CON_EN came first), and whether that is the reason was not tried; FIFOs larger than 128 bytes do not run into the next UART's part of the
   shared RAM; the receiver sees the line's edges to within one turn of the CPU, so at 1,000,000 baud a pulse can measure 16 of
   its 80 clock cycles short in LOWPULSE and its neighbors, and a pulse within 21 of those cycles of GLITCH_FILT can pass or
-  not where a Feather's does the other; and RS485, IrDA, and wakeup from light sleep are not modeled.
+  not where a Feather's does the other; and wakeup from light sleep is not modeled. RS485 (DTR as the driver's enable, the delay
+  bits, the wait for the receiver, and the clash) and IrDA are as a XIAO ESP32C3 and an ESP32-C6 showed
+  (`tools/measurements/c3_c6_rs485`), taken to be the ESP32-S3's too. There, DTR also fell for 0.2 us between two frames on the
+  XIAO with RS485TX_RX_EN and both delay bits, which the simulator leaves out; RS485_TX_DLY_NUM did nothing; and nothing raised
+  RS485_PARITY_ERR or RS485_FRM_ERR: a disturbed line raised the plain PARITY_ERR and BRK_DET, as here.
   Until a program routes pins to UART2, its RXD and CTSN read high, where a Feather's read
   low, so that its receiver sees a break after a reset.
 - **S3-15. USB Serial/JTAG.** Packets take the time that a Feather's did on a computer's port (`tools/measurements/s3_usb`: 9 us
@@ -1248,7 +1252,7 @@ each with a proposed measurement; the others follow from the manual and the head
 - **ESP32-11. UART.** UART0 to UART2 (`ClassicUart`) are the ESP32-S3's model with the classic registers: they send and
   receive bit by bit on their pads, with parity, frame, and break errors, the FIFOs' sizes from MEM_CONF, the receive
   timeout, RTS, CTS, DTR, and DSR, XON and XOFF, AT command detection, and baud rate detection, counting the APB clock
-  or REF_TICK. RS485, IrDA, UHCI, the wakeup from light sleep, and FIFOs that grow over one another in the shared memory
+  or REF_TICK. RS485 works as the ESP32-C3's (S3-14), unmeasured. IrDA's receiver, UHCI, the wakeup from light sleep, and FIFOs that grow over one another in the shared memory
   (section 19.2) are not modeled, and TX_IDLE_NUM makes no gap between frames, as on the ESP32-S3 (S3-14). Taken from
   the ESP32-S3 or assumed, and unverified on a chip: MEM_TX_STATUS's fields (as MEM_RX_STATUS's), UART1's receive FIFO
   reset emptying UART2's too, the timeout's unit with REF_TICK, RXFIFO_FULL at the threshold itself, and an input that
@@ -1582,7 +1586,7 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   - Of the output signals the GPIO matrix routes to a pin, GPIO_OUT, the LEDC channels, UART0's and UART1's TX, I2C0's SDA
     and SCL, SPI2's, and the RMT's transmitters' drive it; I2S's and the sigma-delta modulator's leave it undriven.
   - The UARTs send and receive bit by bit at their baud rate, through the matrix or UART0's IO MUX pins; what S3-14
-    measured holds here too, untried on a XIAO. On the ESP32-S2 and the ESP32-C6 a UART still sends its bytes at once
+    measured holds here too, untried on a XIAO. On the ESP32-S2 a UART still sends its bytes at once
     and reaches no pin.
   - I2C0 drives SCL and SDA bit by bit from its timing registers and reads both
     lines, with S3-17's measured behavior taken for the C3 too. A loopback and a BME280 on
@@ -1623,6 +1627,13 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
 - **P7. Camera module and microphones.** After Adafruit's breakouts, chosen when they are built: a camera on the ESP32-S3's
   camera controller (candidate: the OV5640), and microphones with PDM (MP34DT01), I2S (SPH0645), and analog outputs
   (MAX4466 and MAX9814). A touchscreen is there already: the 2.8 in ILI9341 with the FT6206.
+- **P8. Bare chips that are not DIPs.** A microcontroller in a surface-mount package (an RP2040, RP2350, ESP32-S3, ESP32-C3, ESP32-C6,
+  or ATmega4809, among others) on a plain breakout board, for the breadboard: a "virtual DIP", with the package's pins split between
+  two sides. The chip then needs what its boards give it now: power on each supply pin, decoupling, a crystal, flash (the RP2040 and
+  RP2350 have none inside), and pull-ups and buttons on its boot and reset pins. The chips' models are there; what a board
+  class now does for the chip is not a circuit yet.
+- **P9. A part made from a design.** A design saved as a part of its own, with the header pins it shows to the outside, to place in other
+  designs. The example, for the manual's page on it: a Feather-shaped board of the user's own, drawn as a design first (it may need P8).
 - **P5. DC motor.** Built, narrowed to what it leaves out: the `dc-motor` part (docs/reference, "DC motor") is the Mabuchi
   RF-300FA-12350 "solar motor" that the Lab 8 H-bridge drives, and the `lab8-h-bridge` example builds that H-bridge.
   Its figures are the datasheet's, at the nominal 3 V: no load, 3500 r/min at 0.022 A; stall, 2.51 mN·m at 0.39 A
@@ -1717,8 +1728,8 @@ them reach the classes.
   - Peripherals: I2S, PARL_IO, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART, LP I2C, and LP IO, the
     Wi-Fi, Bluetooth, and 802.15.4 radios, Assist Debug, the TEE and APM permission blocks, the sigma-delta modulator, and
     the super watchdog. They are register memory. The GDMA serves SPI2, AES, SHA, copies from memory to memory, and
-    the ADC's continuous conversions. LEDC, the RMT, SPI2, I2C0, PCNT, and MCPWM reach the pins; the UARTs send whole
-    bytes, not on their lines.
+    the ADC's continuous conversions. LEDC, the RMT, SPI2, I2C0, PCNT, MCPWM, and the UARTs
+    (`Esp32C6Uart` lists what it leaves out) reach the pins.
   - Unchecked against the C6: MCPWM (the S3's model, clocked by PCR_PWM_CLK_CONF, and its
     values after a reset); SPI2 and I2C0 on their lines; and the fast RC oscillator's frequency, about 16.2 MHz on the
     board measured and 17.5 here.
@@ -1806,7 +1817,9 @@ What the simulator's own code still needs, first to last:
 8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
 9. The SAMD21 (P6), checked on the QT Py boards.
 10. A camera module and microphones (P7).
-11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+11. Bare chips on breakout boards (P8).
+12. A part made from a design (P9), with the user's Feather-shaped board as the example.
+13. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 

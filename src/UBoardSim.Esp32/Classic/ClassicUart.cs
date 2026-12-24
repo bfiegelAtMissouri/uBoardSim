@@ -21,7 +21,7 @@ namespace UBoardSim.Esp32.Classic;
 /// <see cref="Settle"/> ends the stretch. <see cref="HostInput"/> puts bytes on the line in place of the pin, one frame after
 /// another at the programmed baud rate, as a USB converter does.
 /// </para>
-/// Not modeled: RS485, IrDA, TX_IDLE_NUM, wakeup from light sleep, and FIFOs that grow into each other in the shared memory.
+/// RS485 works as the ESP32-C3's, unmeasured on an ESP32. Not modeled: IrDA's receiver, TX_IDLE_NUM, wakeup from light sleep, and FIFOs that grow into each other in the shared memory.
 /// </summary>
 public sealed class ClassicUart : Uart
 {
@@ -70,16 +70,13 @@ public sealed class ClassicUart : Uart
     /// UART2's, and UART2's none (section 19.3.3).</summary>
     public ClassicUart[] ResetsFifosOf { get; set; } = [];
 
-    /// <summary>Called when the DTR line has changed its level.</summary>
-    public Action? DtrChanged { get; set; }
-
     /// <summary>Called with each byte from <see cref="HostInput"/> when its frame has ended on the line, and how many APB ticks ago
     /// that was.</summary>
     public Action<byte, double>? HostByteReceived { get; set; }
 
     // The levels of the RXD, CTS, and DSR pins.
     bool pinHigh = true, ctsHigh = true, dsrHigh = true;
-    bool dsrWasHigh = true, dtrWasHigh = true, controlLinesMoved;
+    bool dsrWasHigh = true, controlLinesMoved;
     // The receiver's line after its inversion, and the time up to which the receiver has worked on it.
     bool lineHigh = true;
     ulong settled;
@@ -131,7 +128,7 @@ public sealed class ClassicUart : Uart
 
     protected override uint BreakBits => (Registers.Read(IdleConfig) >> 20) & 0xFF;
 
-    protected override double StopBits => base.StopBits + System.Numerics.BitOperations.PopCount(Registers.Read(Rs485Config) & 0b110);
+    protected override uint Rs485 => Registers.Read(Rs485Config);
 
     double Apb => ApbHz?.Invoke() ?? 80_000_000;
     bool OnReferenceTick => 0 == (Conf0 & 1u << 27);
@@ -167,9 +164,6 @@ public sealed class ClassicUart : Uart
         if (clocked) base.RefreshTransmit();
     }
 
-    /// <summary>DTRN: SW_DTR's opposite, or SW_DTR with DTR_INV.</summary>
-    public bool DtrLevel => (0 == (Conf0 & 1u << 7)) != (0 != (Conf0 & 1u << 24));
-
     bool DsrLevel => (Loopback ? DtrLevel : dsrHigh) != (0 != (Conf0 & 1u << 21));
 
     /// <summary>The CTS or DSR pin has a new level.</summary>
@@ -187,7 +181,7 @@ public sealed class ClassicUart : Uart
 
     // The receiver's line.
 
-    bool LineLevel => Loopback ? TxLevel : (null != hostBit ? hostHigh : pinHigh) != (0 != (Conf0 & 1u << 19));
+    bool LineLevel => Deaf || (Loopback ? TxLevel : (null != hostBit ? hostHigh : pinHigh) != (0 != (Conf0 & 1u << 19)));
 
     protected override bool RxLevel => LineLevel;
 
@@ -219,10 +213,10 @@ public sealed class ClassicUart : Uart
     protected override void ReportTx(ulong end)
     {
         base.ReportTx(end);
-        if (Loopback) LineMoved(Now);
+        if (Loopback || Rs485On) LineMoved(Now);
     }
 
-    protected override bool FollowsTx => Loopback || base.FollowsTx;
+    protected override bool FollowsTx => Loopback || Rs485On || base.FollowsTx;
 
     public override void Tick(ulong ticks)
     {
@@ -353,7 +347,6 @@ public sealed class ClassicUart : Uart
 
     public override WriteEffect Write(uint offset, uint value)
     {
-        bool txWas = TxLevel;
         switch (offset)
         {
             case Status or LowPulse or HighPulse or EdgeCount or MemoryTxStatus or MemoryRxStatus or MemoryCounts or PositivePulse
@@ -376,12 +369,6 @@ public sealed class ClassicUart : Uart
             default: base.Write(offset, value); break;
         }
         controlLinesMoved = true;
-        if (txWas != TxLevel) TxChanged?.Invoke(0);
-        if (DtrLevel != dtrWasHigh)
-        {
-            dtrWasHigh = !dtrWasHigh;
-            DtrChanged?.Invoke();
-        }
         LineMoved(Now);
         return WriteEffect.None;
     }

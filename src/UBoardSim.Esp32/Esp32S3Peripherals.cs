@@ -261,6 +261,12 @@ public sealed class Esp32S3Peripherals
             {
                 if (Gpio.Watched(signal + 1)) Gpio.Report(signal + 1, 0);
             };
+            // DTR has the next: an RS-485 driver's enable.
+            Gpio.ConnectSignal(signal + 2, () => uart.DtrLevel);
+            uart.DtrChanged = age =>
+            {
+                if (Gpio.Watched(signal + 2)) Gpio.Report(signal + 2, age);
+            };
         }
         // The I2C controllers' lines, open drain when the program sets PAD_DRIVER, as ESP-IDF does.
         for (int n = 0; I2c.Length > n; ++n)
