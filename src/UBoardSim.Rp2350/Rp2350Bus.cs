@@ -3,6 +3,8 @@
 // Reference: RP2350 Datasheet, sections 2.2 (address map) and 2.1.3 (atomic register access).
 
 using UBoardSim.Arm;
+using BusArbiter = UBoardSim.Rp2040.Peripherals.BusArbiter;
+using IBusPorts = UBoardSim.Rp2040.Peripherals.IBusPorts;
 using IRpDevice = UBoardSim.Rp2040.Peripherals.IRpDevice;
 using IRpReadEffects = UBoardSim.Rp2040.Peripherals.IRpReadEffects;
 using IRpAtomicDevice = UBoardSim.Rp2040.Peripherals.IRpAtomicDevice;
@@ -41,6 +43,9 @@ public sealed class Rp2350Bus
     /// <summary>BUSCTRL.</summary>
     public BusControl Control { get; } = new();
 
+    /// <summary>The crossbar's ports as the cores and the DMA share them.</summary>
+    public BusArbiter Arbiter { get; }
+
     /// <summary>ACCESSCTRL.</summary>
     public Accessctrl AccessControl { get; } = new();
 
@@ -56,6 +61,8 @@ public sealed class Rp2350Bus
         Xip = xip;
         Otp = otp;
         Sio = sio;
+        Arbiter = new BusArbiter(true, (int)BusPort.Apb, (int)BusPort.FastPeripherals) { InterruptRaised = () => InterruptsDirty = true };
+        Control.PriorityChanged = value => Arbiter.Priority = value;
     }
 
     /// <summary>Places <paramref name="device"/> at <paramref name="baseAddress"/> (a 16 KB-aligned block).</summary>
@@ -304,7 +311,7 @@ public sealed class Rp2350Bus
 /// core's security state and privilege, and ACCESSCTRL refuses those without permission. With
 /// <see cref="Watcher"/> set, the core's data accesses (not its instruction fetches) are reported to a debugger's
 /// watchpoints.</summary>
-public sealed class CoreBus : IArmBus
+public sealed class CoreBus : IArmBus, IBusPorts
 {
     readonly Rp2350Bus bus;
     readonly int core;
@@ -356,8 +363,8 @@ public sealed class CoreBus : IArmBus
     /// </summary>
     public Clocks? Clocks { get; init; }
 
-    /// <summary>The cycle of clk_sys the core's present instruction starts at, which times its accesses to the flash;
-    /// null for the DMA's bus, whose accesses look up the cache and take no time.</summary>
+    /// <summary>The cycle of clk_sys the core's present instruction, or the DMA's present access, starts at, which times the
+    /// accesses to the flash; null for a bus without time, whose accesses only look up the cache.</summary>
     public Func<ulong>? Cycle { get; init; }
 
     /// <summary>The wait states of a core's access, as measured on a Pico 2 W from SRAM (tools/measurements/rp2350_bus):
@@ -374,9 +381,18 @@ public sealed class CoreBus : IArmBus
             0x5 => !write && 0x5010_0000 == (address & 0xFFFF_0000) ? 1 : 0,
             _ => 0,
         };
+        if (access.Dma) return cycles;
+        if (bus.Arbiter.Runner is { } dma && null != Cycle)
+        {
+            int delay = dma.DelayCore(core, address, Now(), 1 + cycles);
+            instructionWait += delay;
+            cycles += delay;
+        }
         if (bus.Control.Counting && BusControl.Port(core, address) is BusPort port) bus.Control.Count(port, cycles);
         return cycles;
     }
+
+    public int PortOf(uint address) => (int?)BusControl.Port(core, address) ?? -1;
 
     int ApbCycles(uint address, bool write)
     {
@@ -453,10 +469,10 @@ public sealed class CoreBus : IArmBus
         ReportWrite(address);
     }
 
-    /// <summary>Tells the exclusive monitor of a write. Only the DMA's bus has no <see cref="Cycle"/>.</summary>
+    /// <summary>Tells the exclusive monitor of a write.</summary>
     void ReportWrite(uint address)
     {
-        if (bus.Exclusives.Reserved) bus.Exclusives.Written(null == Cycle ? ExclusiveMonitor.Dma : core, address);
+        if (bus.Exclusives.Reserved) bus.Exclusives.Written(access.Dma ? ExclusiveMonitor.Dma : core, address);
     }
 
     /// <summary>The cycle of the present instruction, and the waits its fetch and its data accesses have taken.</summary>
@@ -484,7 +500,7 @@ public sealed class CoreBus : IArmBus
         return cycles;
     }
 
-    /// <summary>The DMA's access to the XIP windows, which the cache counts and allocates.</summary>
+    /// <summary>The access of a bus without time to the XIP windows, which the cache counts and allocates.</summary>
     void LookUp(uint address, int size)
     {
         if (null == Cycle && 0x1 == address >> 28) bus.Xip.Access(address, size, null);

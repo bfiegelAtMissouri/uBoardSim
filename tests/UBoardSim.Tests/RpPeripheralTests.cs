@@ -329,15 +329,15 @@ public class RpPeripheralTests
         Assert.Equal(0u, dma.Read(0x400) & 4);
         dma.Write(0xBC, 0);
         Assert.Equal(4u, dma.Read(0x400) & 4);
-        // TIMER0 at 1/4: 8 transfers take 32 cycles.
+        // TIMER0 at 1/4: the eighth transfer reads in cycle 32 and writes in cycle 34.
         dma.Write(0x420, 1u << 16 | 4);
         dma.Write(0xC0, 0x2000_0000);
         dma.Write(0xC4, 0x2000_0400);
         dma.Write(0xC8, 8);
         dma.Write(0xCC, 1 | 0 << 2 | 1 << 4 | 1 << 5 | 3u << 11 | 0x3Bu << 15);
-        dma.Tick(28);
+        dma.Tick(34);
         Assert.True(dma.Busy(3));
-        dma.Tick(4);
+        dma.Tick(1);
         Assert.False(dma.Busy(3));
     }
 
@@ -375,8 +375,8 @@ public class RpPeripheralTests
         dma.Write(0x48, 0x1000_0002);
         dma.Write(0x4C, 1 | 2u << 2 | 1 << 6 | 1u << 13 | 0x3Fu << 17);
         dma.Write(0x404, 2);
-        dma.Tick(20);
-        // Twenty transfers: ten runs of two, each starting the next, with the write address moving on.
+        dma.Tick(52);
+        // Twenty transfers: ten runs of two, each starting the next in its fifth cycle, with the write address moving on.
         Assert.True(dma.Busy(1));
         Assert.Equal(2u, dma.Read(0x400) & 2);
         Assert.Equal(0x2000_0100u + 20 * 4, dma.Read(0x44));

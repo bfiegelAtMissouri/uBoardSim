@@ -242,14 +242,16 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         Bus.Map(0x4007_0000, Uart[0]);
         Bus.Map(0x4007_8000, Uart[1]);
         Peripherals?.Detach();
-        Peripherals = new PeripheralSet(true, Gpio, new CoreBus(Bus, 0, true), Uart, Connections, Bus.UsbRam, qfn60 ? 26 : 40);
+        Peripherals = new PeripheralSet(true, Gpio,
+            new CoreBus(Bus, 0, true) { Clocks = Clocks, Cycle = () => Peripherals.Dma.AccessCycle ?? SystemCycles },
+            Uart, Connections, Bus.UsbRam, Bus.Arbiter, qfn60 ? 26 : 40) { CoreCycle = () => SystemCycles + (ulong)turnCycles };
         var hstxPins = new HstxPins(Hstx, Gpio, Clocks, Peripherals) { InReset = () => 0 != (Resets.InReset & HstxResetBit) };
         Peripherals.ChipBlock = hstxPins;
         ApplyPermissions();
         Gpio.FunctionOutput = (pin, function) =>
             Hstx.Function == function ? hstxPins.Output(pin) : Peripherals.FunctionOutput(pin, function);
         var trng = new Trng { SystemCycles = () => SystemCycles };
-        var sha256 = new Sha256 { SystemCycles = () => SystemCycles };
+        var sha256 = new Sha256 { SystemCycles = () => Peripherals.AccessCycle };
         Hstx.Reset();
         Peripherals.ChipDreqLevel = dreq => dreq switch
         {
@@ -258,6 +260,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
             DreqXipStream => Xip.StreamDreqReady,
             _ => false,
         };
+        Peripherals.ChipDreqCycle = dreq => DreqSha256 == dreq ? sha256.DreqCycle : 0;
         Resets.BlocksReset = blocks =>
         {
             Peripherals.Rebuild(blocks);

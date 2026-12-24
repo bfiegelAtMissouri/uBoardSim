@@ -169,13 +169,26 @@ public sealed class Sha256 : IRpNarrowWriteDevice
 
     bool Ready => null == SystemCycles || SystemCycles() >= readyCycle;
 
+    /// <summary>The writes of the present block, which DREQ_SHA256 counts by DMA_SIZE (CSR bits 9:8: bytes, halfwords, or words):
+    /// past those that fill a block, it waits for the block to end.</summary>
+    int writes;
+
+    int WritesPerBlock => 64 >> (int)Math.Min(2, (control >> 8) & 3);
+
+    /// <summary>The cycles from the end of a compression to the DMA's next read: a Pico 2 W's blocks follow one another by DMA
+    /// every 124 cycles (tools/measurements/rp_dma_bus).</summary>
+    const ulong DreqReturnCycles = 5;
+
     /// <summary>DREQ_SHA256: the core takes data.</summary>
-    public bool DreqReady => Ready;
+    public bool DreqReady => WritesPerBlock > writes && (null == SystemCycles || SystemCycles() >= DreqCycle);
+
+    /// <summary>The cycle in which DREQ_SHA256 rises after the compression under way, or 0 when only a write can raise DREQ_SHA256.</summary>
+    public ulong DreqCycle => WritesPerBlock > writes && 0 != readyCycle ? readyCycle + DreqReturnCycles : 0;
 
     public void Reset()
     {
         Initial.CopyTo(sum, 0);
-        (words, partialBytes, partial, readyCycle) = (0, 0, 0, 0);
+        (words, writes, partialBytes, partial, readyCycle) = (0, 0, 0, 0, 0);
         control = 0x1200;
         (sumValid, error) = (true, false);
     }
@@ -197,7 +210,7 @@ public sealed class Sha256 : IRpNarrowWriteDevice
                 if (0 != (value & Start))
                 {
                     Initial.CopyTo(sum, 0);
-                    (words, partialBytes, partial, readyCycle) = (0, 0, 0, 0);
+                    (words, writes, partialBytes, partial, readyCycle) = (0, 0, 0, 0, 0);
                     sumValid = true;
                 }
                 break;
@@ -224,13 +237,14 @@ public sealed class Sha256 : IRpNarrowWriteDevice
         // The bus interface fills the word in little-endian order, one write after another.
         partial |= (value & mask) << (8 * partialBytes);
         partialBytes += size;
+        ++writes;
         if (4 > partialBytes) return;
         uint word = partial;
         (partial, partialBytes) = (0, 0);
         block[words] = 0 != (control & Bswap) ? BinaryPrimitives.ReverseEndianness(word) : word;
         if (16 > ++words) return;
         Compress(sum, block);
-        words = 0;
+        words = writes = 0;
         sumValid = true;
         if (SystemCycles is { } now) readyCycle = now() + CompressCycles;
     }

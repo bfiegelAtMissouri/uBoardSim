@@ -148,7 +148,8 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Bus.Map(0x4003_4000, Uart[0]);
         Bus.Map(0x4003_8000, Uart[1]);
         Peripherals?.Detach();
-        Peripherals = new PeripheralSet(false, Gpio, new CoreBus(Bus, 0), Uart, Connections, Bus.UsbRam);
+        Peripherals = new PeripheralSet(false, Gpio, new CoreBus(Bus, 0) { Clocks = Clocks, Cycle = () => Peripherals.Dma.AccessCycle ?? SystemCycles },
+            Uart, Connections, Bus.UsbRam, Bus.Arbiter) { CoreCycle = () => stepping ? instructionStart : SystemCycles };
         Gpio.FunctionOutput = Peripherals.FunctionOutput;
         Rtc = new Rtc();
         Resets.BlocksReset = blocks =>
@@ -173,7 +174,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Bus.Map(0x5011_0000, Peripherals.UsbSlot);
         Bus.Map(0x5020_0000, Peripherals.PioSlot(0));
         Bus.Map(0x5030_0000, Peripherals.PioSlot(1));
-        Bus.XipCache.Cycle = () => stepping ? instructionStart : SystemCycles;
+        Bus.XipCache.Cycle = () => Peripherals.AccessCycle;
         Bus.Map(0x5040_0000, Bus.XipCache.Aux);
         Peripherals.ChipDreqLevel = dreq => DreqXipStream == dreq && Bus.XipCache.StreamDreqReady;
         Bus.Map(0x1800_0000, Ssi);
@@ -182,7 +183,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         {
             // SYST_CALIB as measured on a Pico: TENMS 9999 (10 ms of the 1 MHz reference), NOREF and SKEW clear.
             // SIO is on each core's single-cycle I/O port at 0xD0000000.
-            cores[c] = new CortexM0Plus(new CoreBus(Bus, c) { Watcher = Execution, StallsOnFlash = true, Clocks = Clocks })
+            cores[c] = new CortexM0Plus(new CoreBus(Bus, c) { Watcher = Execution, IsCore = true, Clocks = Clocks })
             {
                 SysTickCalibration = 0x270F, IoPortMask = 0xF000_0000, IoPortBase = 0xD000_0000,
             };
@@ -344,6 +345,11 @@ public sealed class Rp2040Chip : IArmDebugTarget
     void SynchronizeRegisters(uint address, bool write)
     {
         if (!stepping) return;
+        if (Peripherals.Dma.AccessCycle is ulong dmaCycle)
+        {
+            if (Gpio.CycleCount < dmaCycle) Gpio.CycleCount = dmaCycle;
+            return;
+        }
         bool sio = 0xD000_0000 == (address & 0xF000_0000);
         bool slowWrite = write && 0x4 == address >> 28;
         ulong cycle = instructionStart + (sio ? write ? 1UL : 0UL : slowWrite ? 5UL : 2UL);

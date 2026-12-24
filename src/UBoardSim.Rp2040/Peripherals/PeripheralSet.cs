@@ -52,6 +52,7 @@ public sealed class PeripheralSet
     readonly bool rp2350;
     readonly IPinBank pins;
     readonly IArmBus dmaBus;
+    readonly BusArbiter arbiter;
     readonly ResetBits resetBits;
     readonly Uart[] uarts;
     readonly int adcBasePin;
@@ -61,12 +62,35 @@ public sealed class PeripheralSet
     /// <summary>The cycle of clk_sys (counted since power-on) up to which the blocks have run.</summary>
     ulong tickedCycle;
 
+    /// <summary>The cycle of clk_sys the running core's present access is made in; null takes the cycle the blocks have run to.</summary>
+    public Func<ulong>? CoreCycle { get; set; }
+
+    ulong CoreTime() => CoreCycle?.Invoke() ?? tickedCycle;
+
+    /// <summary>The cycle of clk_sys of the present register access, the DMA's or a core's.</summary>
+    public ulong AccessCycle => Dma.AccessCycle ?? CoreTime();
+
     /// <summary>How many cycles the blocks run at a time while an SPI controller shifts and a PIO block runs, so the
     /// PIO block sees each SPI clock edge on a pin wired to it.</summary>
     const ulong PinTurnCycles = 1;
 
     /// <summary>How many cycles the blocks run at a time while a DMA channel moves data to or from a FIFO.</summary>
     const ulong FifoTurnCycles = 16;
+
+    /// <summary>The turn while a DMA channel moves data to or from a FIFO: a quarter of the last one after a turn of a transfer
+    /// each 4 cycles or more, so that a FIFO of 4 entries does not run dry between turns, and longer again when fewer move.
+    /// A channel starts with turns of one cycle.</summary>
+    ulong fifoTurn = FifoTurnCycles;
+    bool fifoPaced;
+    ulong countedTransfers;
+
+    ulong NextFifoTurn()
+    {
+        ulong moved = Dma.LevelTransfers - countedTransfers;
+        countedTransfers = Dma.LevelTransfers;
+        fifoTurn = 4 * moved >= fifoTurn ? Math.Max(1, fifoTurn / 4) : Math.Min(FifoTurnCycles, 2 * fifoTurn);
+        return fifoTurn;
+    }
 
     /// <summary>How often a UART's and another PWM slice's outputs change while a PWM slice takes its B pin as an input or
     /// the cores sleep.</summary>
@@ -82,8 +106,9 @@ public sealed class PeripheralSet
     public UsbController Usb { get; private set; } = null!;
 
     public PeripheralSet(bool rp2350, IPinBank pins, IArmBus dmaBus, Uart[] uarts, PeripheralConnections connections,
-        byte[] usbRam, int adcBasePin = 26)
+        byte[] usbRam, BusArbiter arbiter, int adcBasePin = 26)
     {
+        this.arbiter = arbiter;
         this.usbRam = usbRam;
         this.rp2350 = rp2350;
         this.pins = pins;
@@ -100,8 +125,8 @@ public sealed class PeripheralSet
     public void Rebuild(uint blocks)
     {
         bool Has(int bit) => 0 != (blocks & (1u << bit));
-        if (Has(resetBits.Dma)) Dma = new Dma(dmaBus, rp2350) { DreqLevel = DreqLevel, DreqLevelNeeded = DreqLevelNeeded };
-        if (Has(resetBits.Pwm)) Pwm = new Pwm(pins, rp2350) { Dreq = Dma };
+        if (Has(resetBits.Dma)) Dma = new Dma(dmaBus, rp2350, arbiter) { DreqLevel = DreqLevel, DreqLevelNeeded = DreqLevelNeeded, CoreCycle = CoreTime, DreqCycle = dreq => ChipDreqCycle?.Invoke(dreq) ?? 0 };
+        if (Has(resetBits.Pwm)) Pwm = new Pwm(pins, rp2350) { Dreq = Dma, Cycle = () => AccessCycle };
         if (Has(resetBits.Adc))
             Adc = new Adc(pins, rp2350, adcBasePin, Connections.AdcVoltages.Length, Connections.AdcVoltages)
             {
@@ -238,6 +263,9 @@ public sealed class PeripheralSet
     /// <summary>The level DREQs of blocks outside the set (the RP2350's SHA-256), by DREQ number.</summary>
     public Func<int, bool>? ChipDreqLevel { get; set; }
 
+    /// <summary>The cycle of clk_sys in which one of those DREQs will be asserted, where that is known; else 0.</summary>
+    public Func<int, ulong>? ChipDreqCycle { get; set; }
+
     /// <summary>Whether the level DREQ <paramref name="dreq"/> is asserted.</summary>
     public bool DreqLevel(int dreq)
     {
@@ -321,7 +349,12 @@ public sealed class PeripheralSet
         foreach (var pio in Pio)
             if (pio.Active) pioRunning = true;
         bool spiShifting = Spi[0].Busy || Spi[1].Busy;
-        ulong chunk = spiShifting && pioRunning ? PinTurnCycles : Dma.PacedByFifo ? FifoTurnCycles : Pwm.SamplesInput || uarts[0].Shifting || uarts[1].Shifting ? InputSampleCycles : systemCycles;
+        bool paced = Dma.PacedByFifo;
+        if (paced && !fifoPaced) fifoTurn = 1;
+        fifoPaced = paced;
+        bool pinTurns = spiShifting && pioRunning;
+        ulong freeTurn = Pwm.SamplesInput || uarts[0].Shifting || uarts[1].Shifting ? InputSampleCycles : systemCycles;
+        ulong chunk = pinTurns ? PinTurnCycles : paced ? fifoTurn : freeTurn;
         ulong cycles;
         for (ulong done = 0; systemCycles > done; done += cycles)
         {
@@ -332,7 +365,7 @@ public sealed class PeripheralSet
                 if (0 == (inReset & (1u << (resetBits.Pio0 + i)))) Pio[i].Tick(cycles, firstCycle + done);
             ChipBlock?.Tick(cycles, firstCycle + done);
             pins.CycleCount = firstCycle + done + cycles;
-            if (0 == (inReset & (1u << resetBits.Dma))) Dma.Tick(cycles);
+            if (0 == (inReset & (1u << resetBits.Dma))) Dma.RunTo(firstCycle + done + cycles);
             UInt128 peripheralTotal = (UInt128)cycles * peripheralHz + peripheralRemainder;
             ulong peripheralCycles = (ulong)(peripheralTotal / systemHz);
             peripheralRemainder = (ulong)(peripheralTotal % systemHz);
@@ -351,7 +384,7 @@ public sealed class PeripheralSet
             ulong adcCycles = (ulong)(adcTotal / systemHz);
             adcRemainder = (ulong)(adcTotal % systemHz);
             if (0 == (inReset & (1u << resetBits.Adc))) Adc.Tick(adcCycles);
-            if (FifoTurnCycles < chunk && Dma.PacedByFifo) chunk = FifoTurnCycles;
+            if (!pinTurns) chunk = Dma.PacedByFifo ? NextFifoTurn() : freeTurn;
         }
     }
 }

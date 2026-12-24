@@ -36,6 +36,9 @@ public sealed class Rp2040Bus
     /// <summary>BUSCTRL, whose performance counters count the cores' and the DMA's accesses.</summary>
     public BusControl Control { get; } = new();
 
+    /// <summary>The crossbar's ports as the cores and the DMA share them.</summary>
+    public BusArbiter Arbiter { get; }
+
     /// <summary>A peripheral or SIO register was accessed since the chip last read the interrupt lines.</summary>
     public bool InterruptsDirty { get; set; } = true;
 
@@ -48,6 +51,8 @@ public sealed class Rp2040Bus
         Flash = flash;
         Sio = sio;
         XipCache = new XipCache(flash, ssi);
+        Arbiter = new BusArbiter(false, (int)BusPort.Apb, (int)BusPort.FastPeripherals) { InterruptRaised = () => InterruptsDirty = true };
+        Control.PriorityChanged = value => Arbiter.Priority = value;
     }
 
     /// <summary>Places <paramref name="device"/> at <paramref name="baseAddress"/> (a 16 KB-aligned block).</summary>
@@ -218,7 +223,7 @@ public sealed class Rp2040Bus
 /// <summary>One core's view of the bus: the same memory and peripherals, its own SIO. With
 /// <see cref="Watcher"/> set, the core's data accesses (not its instruction fetches) are reported to a debugger's
 /// watchpoints.</summary>
-public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
+public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus, IBusPorts
 {
     /// <summary>The debugger's control, for its watchpoints; null for a bus without them.</summary>
     public CoreExecutionControl? Watcher { get; init; }
@@ -232,9 +237,14 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
 
     static bool InXipWindow(uint address) => 0x1000_0000 == (address & 0xFC00_0000);
 
-    /// <summary>Whether this bus is a core's, whose flash reads and flushes stall it (<see cref="TakeWaitCycles"/>); the DMA's is
-    /// not.</summary>
-    public bool StallsOnFlash { get; init; }
+    /// <summary>Whether this bus is a core's, which waits for the DMA.</summary>
+    public bool IsCore { get; init; }
+
+    /// <summary>The cycle of clk_sys the master's present access or instruction starts in, which times its accesses to the flash;
+    /// null takes the chip's.</summary>
+    public Func<ulong>? Cycle { get; init; }
+
+    ulong Now => (Cycle?.Invoke() ?? bus.XipCache.Cycle?.Invoke() ?? 0) + (ulong)waitCycles;
 
     int waitCycles;
 
@@ -294,9 +304,8 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
                 if (!bus.XipCache.WriteAccess(address)) throw new ArmBusException(address, true);
                 return;
             }
-            if (StallsOnFlash) waitCycles += bus.XipCache.FlushWaitCycles;
-            if (bus.XipCache.Access(address) && StallsOnFlash)
-                waitCycles += bus.XipCache.TransferCycles(address, (bus.XipCache.Cycle?.Invoke() ?? 0) + (ulong)waitCycles);
+            waitCycles += bus.XipCache.FlushWaitCycles;
+            if (bus.XipCache.Access(address)) waitCycles += bus.XipCache.TransferCycles(address, Now);
             return;
         }
         switch (address >> 24)
@@ -330,45 +339,56 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
         return cycles;
     }
 
+    /// <summary>A data access: what it costs, and on a core's bus its wait for the DMA.</summary>
+    void AccountData(uint address, bool write)
+    {
+        int before = waitCycles;
+        ulong cycle = IsCore && null != bus.Arbiter.Runner ? Now : 0;
+        Account(address, write);
+        if (IsCore && bus.Arbiter.Runner is { } dma) waitCycles += dma.DelayCore(core, address, cycle, 1 + waitCycles - before);
+    }
+
+    public int PortOf(uint address) => (int?)Port(address) ?? -1;
+
     public byte Read8(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, false);
-        Account(address, false);
+        AccountData(address, false);
         return bus.Read8(core, address);
     }
 
     public ushort Read16(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 2, false);
-        Account(address, false);
+        AccountData(address, false);
         return bus.Read16(core, address);
     }
 
     public uint Read32(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 4, false);
-        Account(address, false);
+        AccountData(address, false);
         return bus.Read32(core, address);
     }
 
     public void Write8(uint address, byte value)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, true);
-        Account(address, true);
+        AccountData(address, true);
         bus.Write8(core, address, value);
     }
 
     public void Write16(uint address, ushort value)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 2, true);
-        Account(address, true);
+        AccountData(address, true);
         bus.Write16(core, address, value);
     }
 
     public void Write32(uint address, uint value)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 4, true);
-        Account(address, true);
+        AccountData(address, true);
         bus.Write32(core, address, value);
     }
 

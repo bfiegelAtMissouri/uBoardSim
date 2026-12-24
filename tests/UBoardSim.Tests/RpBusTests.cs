@@ -14,7 +14,7 @@ public class RpBusTests
         StreamAddress = XipControl + 0x14, StreamCount = XipControl + 0x18, StreamFifo = XipControl + 0x1C,
         XipAux = 0x5040_0000, BusControl = 0x4003_0000;
 
-    static CoreBus Core(Rp2040Chip chip) => new(chip.Bus, 0) { StallsOnFlash = true };
+    static CoreBus Core(Rp2040Chip chip) => new(chip.Bus, 0) { IsCore = true };
 
     [Theory(DisplayName = "RP2040: a load or store takes the cycles of its bus: 1 on SIO, 2 on SRAM and AHB, 3 to read the USB RAM, 4 and 5 on the APB, and 7 for an atomic write to a UART")]
     [InlineData(0xD000_0004u, false, 1)]

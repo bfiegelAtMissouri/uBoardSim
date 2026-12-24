@@ -278,7 +278,7 @@ public class Rp2040MeasurementTests
     public void XipFetchesAndStalls()
     {
         var chip = new Rp2040Chip();
-        var bus = new CoreBus(chip.Bus, 0) { StallsOnFlash = true };
+        var bus = new CoreBus(chip.Bus, 0) { IsCore = true };
         const int wordCycles = 50;
         var cache = chip.Bus.XipCache;
         chip.LoadFlash(0x106, [0xFB, 0xD1]);                   // bne to 0x100

@@ -625,7 +625,7 @@ public class Rp2350Tests
 
         Assert.Equal(1u, Swap(data, () => new CoreBus(chip.Bus, 1) { Cycle = () => 0 }.Write32(data + 8, 7)));
         Assert.Equal(0u, bus.Read32(data));
-        Assert.Equal(1u, Swap(data, () => bus.Write8(data, 0))); // a bus without a cycle count is the DMA's
+        Assert.Equal(1u, Swap(data, () => new CoreBus(chip.Bus, 0, true).Write8(data, 0)));
         Assert.Equal(0u, Swap(data, () => bus.Write32(data + 16, 7)));
         Assert.Equal(42u, bus.Read32(data));
         Assert.Equal(1u, Swap(watchdogScratch, () => { }));

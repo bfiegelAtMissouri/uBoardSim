@@ -1,0 +1,115 @@
+Raspberry Pi Pico (RP2040 B1), pico-sdk 2.3.1, rp_dma_bus.bin loaded with picotool, one repetition of the output:
+
+DMA bus, clk_sys 125000000 Hz
+chain: transfers 1 2 3 4 8 64 256
+chain: SRAM to SRAM: 14 15 16 17 21 77 269
+chain: SRAM to SRAM one bank on: 14 15 16 17 21 77 269
+chain: SRAM to SRAM two banks on: 14 15 17 18 24 108 396
+chain: SRAM to SRAM three banks on: 14 15 16 17 21 77 269
+chain: SRAM to SRAM, halfwords: 14 15 16 17 21 77 269
+chain: SRAM to SRAM, bytes: 14 15 17 19 25 109 397
+chain: SRAM word to word of one bank: 14 15 17 19 27 139 523
+chain: SRAM word to word of another bank: 14 15 16 17 21 77 269
+chain: SRAM words to one word: 14 15 16 17 22 92 332
+chain: one word to SRAM words: 14 15 17 18 23 93 333
+chain: scratch to scratch bank: 14 16 18 20 28 140 524
+chain: one scratch bank: 14 15 17 19 27 139 523
+chain: ROM to SRAM: 14 15 16 17 21 77 269
+chain: USB RAM to SRAM: 15 17 19 21 29 141 525
+chain: SRAM to USB RAM: 14 15 16 17 21 77 269
+chain: USB RAM to USB RAM: 15 17 20 23 35 203 779
+chain: USB SIE_STATUS to SRAM: 14 15 16 17 21 77 269
+chain: DMA register to SRAM: 14 15 16 17 21 77 269
+chain: SRAM to DMA register: 14 15 16 17 21 77 269
+chain: PIO FSTAT to SRAM: 14 15 16 17 21 77 269
+chain: SRAM to PIO CLKDIV: 14 15 16 17 21 77 269
+chain: PIO FSTAT to PIO CLKDIV: 14 15 17 19 27 139 523
+chain: SRAM to TX FIFO by its DREQ: 16 17 18 19 25 109 397
+chain: RX FIFO to SRAM by its DREQ: 16 17 18 19 23 79 271
+chain: SYSINFO to SRAM: 16 19 22 25 37 205 781
+chain: SYSINFO to SRAM, bytes: 16 19 22 25 37 205 781
+chain: UART0 FR to SRAM: 16 19 22 25 37 205 781
+chain: PWM CC to SRAM: 16 19 22 25 37 205 781
+chain: SRAM to PWM CC: 16 20 24 28 44 268 1036
+chain: SRAM to PWM CC, bytes: 16 20 24 28 44 268 1036
+chain: SRAM to PWM CC, set alias: 16 20 24 28 44 268 1036
+chain: SRAM to SPI1 CPSR: 16 20 24 28 44 268 1036
+chain: SRAM to SPI1 CPSR, set alias: 18 24 30 36 60 396 1548
+chain: PWM CC2 to PWM TOP3: 18 24 31 38 66 458 1802
+chain: SPI1 SR to PWM TOP3: 18 24 31 38 66 458 1802
+chain: SYSINFO to SPI1 CPSR, set alias: 20 28 37 46 82 586 2314
+chain: SYSINFO to PIO CLKDIV: 16 19 22 25 37 205 781
+chain: PIO FSTAT to PWM TOP3: 16 20 24 28 44 268 1036
+chain: ADC CS to SRAM: 30 51 82 103 188 1461 5834
+chain: SRAM to ADC DIV: 31 54 75 103 187 1457 5824
+chain: flash in the cache to SRAM: 65 15 16 17 21 77 269
+chain: flash to SRAM, cold: 65 117 169 221 429 3341 13325
+chain: flash to SRAM, cold, bytes: 65 66 67 68 122 878 3470
+chain: flash uncached to SRAM: 62 112 163 213 413 3213 12812
+pair: SRAM to SRAM, SRAM to SRAM: 524 527
+pair: SRAM to SRAM, SYSINFO to SRAM: 1034 1037
+pair: SRAM to SRAM, SRAM to PWM CC2: 1292 1295
+pair: SYSINFO to SRAM, SRAM to PWM CC2: 1804 1807
+pair: SYSINFO to SRAM, SYSINFO to SRAM: 1546 1549
+pair: SRAM to PWM CC2, SRAM to PWM CC: 2056 2063
+pair: SRAM to SRAM high, SRAM to SRAM: 524 527
+pair: SRAM to SRAM, SRAM to SRAM high: 527 524
+pair: SRAM to SRAM, SRAM to PIO CLKDIV: 524 527
+trace: free: 0 3 6 9 12 15 18 21 24 27 30 33 36 39 42 45
+trace: timer 1/1: 0 3 6 9 12 15 18 21 24 27 30 33 36 39 42 45
+trace: timer 1/2: 0 3 6 9 12 15 18 21 24 27 30 33 36 39 42 45
+trace: timer 1/3: 0 3 6 9 12 15 18 21 24 27 30 33 36 39 42 45
+trace: timer 1/4: 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60
+trace: timer 1/5: 0 5 10 15 20 25 30 35 40 45 50 55 60 65 70 75
+trace: timer 1/20: 0 20 40 60 80 100 120 140 160 180 200 220 240 260 280 300
+trace: timer 2/41: 0 21 41 62 82 103 123 144 164 185 205 226 246 267 287 308
+core: 64 ldr SRAM bank 0, DMA nothing: 130 (0) 130 (0) 130 (0)
+core: 64 str SRAM bank 0, DMA nothing: 130 (0) 130 (0) 130 (0)
+core: 64 ldr SRAM bank 0, 3 adds after each, DMA nothing: 322 (0) 322 (0) 322 (0)
+core: 64 ldr SRAM bank 2, DMA nothing: 130 (0) 130 (0) 130 (0)
+core: 64 ldr SYSINFO, DMA nothing: 258 (0) 258 (0) 258 (0)
+core: 64 str PWM CC2, DMA nothing: 322 (0) 322 (0) 322 (0)
+core: 64 ldr PIO0 FSTAT, DMA nothing: 130 (0) 130 (0) 130 (0)
+core: 64 ldr SRAM bank 0, DMA SRAM bank 0 to bank 1: 130 (92) 16986 (16873) 130 (92)
+core: 64 str SRAM bank 0, DMA SRAM bank 0 to bank 1: 130 (92) 16986 (16873) 130 (92)
+core: 64 ldr SRAM bank 0, 3 adds after each, DMA SRAM bank 0 to bank 1: 322 (284) 17178 (16873) 322 (284)
+core: 64 ldr SRAM bank 2, DMA SRAM bank 0 to bank 1: 130 (156) 130 (156) 130 (156)
+core: 64 ldr SYSINFO, DMA SRAM bank 0 to bank 1: 258 (284) 258 (284) 258 (284)
+core: 64 str PWM CC2, DMA SRAM bank 0 to bank 1: 322 (348) 322 (348) 322 (348)
+core: 64 ldr PIO0 FSTAT, DMA SRAM bank 0 to bank 1: 130 (156) 130 (156) 130 (156)
+core: 64 ldr SRAM bank 0, DMA SRAM bank 1 to bank 0: 130 (92) 16988 (16873) 130 (92)
+core: 64 str SRAM bank 0, DMA SRAM bank 1 to bank 0: 130 (92) 16988 (16873) 130 (92)
+core: 64 ldr SRAM bank 0, 3 adds after each, DMA SRAM bank 1 to bank 0: 322 (284) 17180 (16873) 322 (284)
+core: 64 ldr SRAM bank 2, DMA SRAM bank 1 to bank 0: 130 (156) 130 (156) 130 (156)
+core: 64 ldr SYSINFO, DMA SRAM bank 1 to bank 0: 258 (284) 258 (284) 258 (284)
+core: 64 str PWM CC2, DMA SRAM bank 1 to bank 0: 322 (348) 322 (348) 322 (348)
+core: 64 ldr PIO0 FSTAT, DMA SRAM bank 1 to bank 0: 130 (156) 130 (156) 130 (156)
+core: 64 ldr SRAM bank 0, DMA SRAM to SRAM, 4 banks: 131 (157) 131 (157) 130 (155)
+core: 64 str SRAM bank 0, DMA SRAM to SRAM, 4 banks: 131 (157) 131 (157) 130 (155)
+core: 64 ldr SRAM bank 0, 3 adds after each, DMA SRAM to SRAM, 4 banks: 323 (286) 386 (412) 322 (284)
+core: 64 ldr SRAM bank 2, DMA SRAM to SRAM, 4 banks: 255 (280) 131 (157) 130 (155)
+core: 64 ldr SYSINFO, DMA SRAM to SRAM, 4 banks: 258 (284) 258 (284) 258 (284)
+core: 64 str PWM CC2, DMA SRAM to SRAM, 4 banks: 322 (348) 322 (348) 322 (348)
+core: 64 ldr PIO0 FSTAT, DMA SRAM to SRAM, 4 banks: 130 (156) 130 (156) 130 (156)
+core: 64 ldr SRAM bank 0, DMA SYSINFO to SRAM bank 0: 193 (73) 193 (73) 130 (52)
+core: 64 str SRAM bank 0, DMA SYSINFO to SRAM bank 0: 193 (73) 193 (73) 130 (52)
+core: 64 ldr SRAM bank 0, 3 adds after each, DMA SYSINFO to SRAM bank 0: 322 (116) 385 (137) 322 (116)
+core: 64 ldr SRAM bank 2, DMA SYSINFO to SRAM bank 0: 130 (52) 130 (52) 130 (52)
+core: 64 ldr SYSINFO, DMA SYSINFO to SRAM bank 0: 385 (73) 385 (73) 385 (73)
+core: 64 str PWM CC2, DMA SYSINFO to SRAM bank 0: 449 (73) 449 (73) 449 (73)
+core: 64 ldr PIO0 FSTAT, DMA SYSINFO to SRAM bank 0: 130 (52) 130 (52) 130 (52)
+core: 64 ldr SRAM bank 0, DMA SRAM bank 0 to PWM TOP3: 130 (39) 130 (39) 130 (39)
+core: 64 str SRAM bank 0, DMA SRAM bank 0 to PWM TOP3: 130 (39) 130 (39) 130 (39)
+core: 64 ldr SRAM bank 0, 3 adds after each, DMA SRAM bank 0 to PWM TOP3: 322 (87) 343 (92) 322 (87)
+core: 64 ldr SRAM bank 2, DMA SRAM bank 0 to PWM TOP3: 130 (39) 130 (39) 130 (39)
+core: 64 ldr SYSINFO, DMA SRAM bank 0 to PWM TOP3: 449 (71) 449 (71) 449 (71)
+core: 64 str PWM CC2, DMA SRAM bank 0 to PWM TOP3: 513 (71) 513 (71) 513 (71)
+core: 64 ldr PIO0 FSTAT, DMA SRAM bank 0 to PWM TOP3: 130 (39) 130 (39) 130 (39)
+core: 64 ldr SRAM bank 0, DMA SRAM bank 1 to PIO0 CLKDIV: 130 (155) 130 (0) 130 (155)
+core: 64 str SRAM bank 0, DMA SRAM bank 1 to PIO0 CLKDIV: 130 (155) 130 (0) 130 (155)
+core: 64 ldr SRAM bank 0, 3 adds after each, DMA SRAM bank 1 to PIO0 CLKDIV: 322 (347) 322 (0) 322 (347)
+core: 64 ldr SRAM bank 2, DMA SRAM bank 1 to PIO0 CLKDIV: 130 (155) 130 (0) 130 (155)
+core: 64 ldr SYSINFO, DMA SRAM bank 1 to PIO0 CLKDIV: 258 (283) 258 (0) 258 (283)
+core: 64 str PWM CC2, DMA SRAM bank 1 to PIO0 CLKDIV: 322 (347) 322 (0) 322 (347)
+core: 64 ldr PIO0 FSTAT, DMA SRAM bank 1 to PIO0 CLKDIV: 130 (91) 130 (0) 130 (91)
+== end

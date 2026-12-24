@@ -18,8 +18,8 @@ public enum BusPort
 /// <summary>
 /// BUSCTRL: BUS_PRIORITY, which BUS_PRIORITY_ACK acknowledges at once, and the four 24-bit performance counters. While
 /// PERFCTR_EN is set each counts the event its PERFSEL selects, and stays at its highest value; a write clears it. The
-/// masters never contend in this model, so contested accesses never count, and every stall is a downstream one, which
-/// both stall events count.
+/// cores' accesses are counted, not the DMA's; contested accesses never count, though a core and the DMA do wait for each other
+/// (<see cref="BusArbiter"/>), and every stall is taken as a downstream one, which both stall events count.
 /// </summary>
 public sealed class BusControl : IRpDevice
 {
@@ -27,6 +27,9 @@ public sealed class BusControl : IRpDevice
     const uint CounterLimit = 0xFF_FFFF;
     uint priority, enable;
     readonly uint[] counts = new uint[Counters], events = [NoEvent, NoEvent, NoEvent, NoEvent];
+
+    /// <summary>Called with BUS_PRIORITY when it is written.</summary>
+    public Action<uint>? PriorityChanged { get; set; }
 
     /// <summary>Whether the counters are on, so that accesses must be reported.</summary>
     public bool Counting => 0 != enable;
@@ -75,7 +78,10 @@ public sealed class BusControl : IRpDevice
     {
         switch (offset)
         {
-            case 0x00: priority = value & 0x1111; break;
+            case 0x00:
+                priority = value & 0x1111;
+                PriorityChanged?.Invoke(priority);
+                break;
             case 0x08: enable = value & 1; break;
             case >= 0x0C and <= 0x28:
                 uint index = (offset - 0x0C) / 8;

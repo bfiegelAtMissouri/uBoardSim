@@ -279,7 +279,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
                 : ArmAssembler.HandlerNames.TryGetValue(number, out string? name) && null != Program && Native(Program).Functions.TryGetValue(name, out long routine) ? routine : NoHandler | 1;
             chip.Bus.Write32(0, SramStart + 4 * (uint)number, (uint)handler);
         }
-        core = new CortexM0Plus(new ObservingBus(this, new CoreBus(chip.Bus, 0) { StallsOnFlash = true }))
+        core = new CortexM0Plus(new ObservingBus(this, new CoreBus(chip.Bus, 0) { IsCore = true }))
         {
             SysTickCalibration = 0x270F, IoPortMask = 0xF000_0000, IoPortBase = Rp2040Peripherals.Sio, Vtor = SramStart, Sp = SramEnd, Pc = (uint)(Program?.StartAddress ?? ProgramStart),
             SystemResetRequested = () => coreResetRequested = true, UndefinedInstruction = (_, _) => undefined = true,

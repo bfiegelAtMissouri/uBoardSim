@@ -18,8 +18,7 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// with READ_ERROR or WRITE_ERROR set. Clearing CTRL.EN pauses a running channel, which stays BUSY. Each channel counts the
 /// requests of its DREQ, up to 63, whether it runs or not; a start clears the count, and a channel resumed after a pause
 /// makes the transfers it counted at once (measured on a Pico 2 W, tools/measurements/rp2350_shared). DBG_CTDREQ reads the count
-/// for the DREQs that pulse (PWM wraps and timers) and 0 for a FIFO's, whose level is read instead. Transfers take one cycle of clk_sys each, the channels taking turns (high
-/// priority channels first), as many as the cycles of a step allow. On the RP2350, a channel with
+/// for the DREQs that pulse (PWM wraps and timers) and 0 for a FIFO's, whose level is read instead. On the RP2350, a channel with
 /// READ_ERROR or WRITE_ERROR set does not start again until they are cleared.
 /// </summary>
 public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
@@ -39,16 +38,19 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
     readonly uint[] enable, force;
     uint raw, sniffControl, sniffData;
     readonly Dictionary<uint, uint> other = [];
-    int nextChannel;
 
     public int Channels { get; }
 
     /// <summary>Whether a level DREQ (a peripheral FIFO's) is asserted.</summary>
     public Func<int, bool>? DreqLevel { get; set; }
 
-    public Dma(IArmBus bus, bool rp2350)
+    /// <param name="arbiter">What the DMA shares with the cores on the bus; null for a DMA alone.</param>
+    public Dma(IArmBus bus, bool rp2350, BusArbiter? arbiter = null)
     {
         this.bus = bus;
+        ports = bus as IBusPorts;
+        this.arbiter = arbiter ?? new BusArbiter(rp2350);
+        this.arbiter.Runner = null;
         this.rp2350 = rp2350;
         Channels = rp2350 ? 16 : 12;
         readAddress = new uint[Channels];
@@ -58,6 +60,7 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
         control = new uint[Channels];
         busy = new bool[Channels];
         credits = new int[Channels];
+        startCycle = new ulong[Channels];
         enable = new uint[rp2350 ? 4 : 2];
         force = new uint[rp2350 ? 4 : 2];
         for (int channel = 0; Channels > channel; ++channel) control[channel] = ChainBits(channel) | TreqBits(DreqPermanent);
@@ -112,6 +115,7 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
         busy[channel] = value;
         if (value) busyMask |= 1u << channel;
         else busyMask &= ~(1u << channel);
+        RunnerChanged();
     }
 
     public void Pulse(int dreq)
@@ -126,114 +130,6 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
         if (0 == pulses) return;
         for (int channel = 0; Channels > channel; ++channel)
             if (dreq == DreqOf(channel) && Connected(channel)) credits[channel] = (int)Math.Min(CreditLimit, (ulong)credits[channel] + pulses);
-    }
-
-    /// <summary>Lets channels make up to <paramref name="systemCycles"/> transfers.</summary>
-    public void Tick(ulong systemCycles)
-    {
-        for (int timer = 0; 4 > timer; ++timer)
-        {
-            uint x = timers[timer] >> 16, y = timers[timer] & 0xFFFF;
-            if (0 == x || 0 == y) continue;
-            ulong total = timerFractions[timer] + x * systemCycles;
-            ulong pulses = total / y;
-            timerFractions[timer] = total % y;
-            Request(DreqTimer0 + timer, pulses);
-        }
-        if (!Active) return;
-        ulong budget = systemCycles;
-        while (0 < budget)
-        {
-            int moved = 0;
-            for (int pass = 0; 2 > pass && 0 < budget; ++pass)
-            {
-                bool highPriority = 0 == pass;
-                for (int i = 0; Channels > i && 0 < budget; ++i)
-                {
-                    int channel = (nextChannel + i) % Channels;
-                    if (0 == (busyMask & (1u << channel)) || 0 == (control[channel] & 1) || highPriority != (0 != (control[channel] & 2))) continue;
-                    if (!Ready(channel)) continue;
-                    Transfer(channel);
-                    ++moved;
-                    --budget;
-                }
-            }
-            nextChannel = (nextChannel + 1) % Channels;
-            if (0 == moved) return;
-        }
-    }
-
-    bool Ready(int channel)
-    {
-        int dreq = DreqOf(channel);
-        if (DreqPermanent == dreq) return true;
-        if (0 < credits[channel])
-        {
-            --credits[channel];
-            return true;
-        }
-        return DreqTimer0 > dreq && Connected(channel) && (DreqLevel?.Invoke(dreq) ?? false);
-    }
-
-    void Transfer(int channel)
-    {
-        uint ctrl = control[channel];
-        int size = 1 << (int)((ctrl >> 2) & 3);
-        if (8 == size) size = 4;
-        uint value;
-        if (rp2350)
-        {
-            PresentLevel(channel);
-            if (!MpuAllows(channel, readAddress[channel]))
-            {
-                Fail(channel, ReadErrorBit);
-                return;
-            }
-        }
-        try
-        {
-            value = 4 == size ? bus.Read32(readAddress[channel] & ~3u)
-                : 2 == size ? bus.Read16(readAddress[channel] & ~1u)
-                : bus.Read8(readAddress[channel]);
-        }
-        catch (ArmBusException)
-        {
-            Fail(channel, ReadErrorBit);
-            return;
-        }
-        if (0 != (ctrl & (1u << SwapBit)))
-            value = 4 == size ? System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(value)
-                : 2 == size ? (uint)System.Buffers.Binary.BinaryPrimitives.ReverseEndianness((ushort)value) : value;
-        if (!MpuAllows(channel, writeAddress[channel]))
-        {
-            Fail(channel, WriteErrorBit);
-            return;
-        }
-        try
-        {
-            if (4 == size) bus.Write32(writeAddress[channel] & ~3u, value);
-            else if (2 == size) bus.Write16(writeAddress[channel] & ~1u, (ushort)value);
-            else bus.Write8(writeAddress[channel], (byte)value);
-        }
-        catch (ArmBusException)
-        {
-            Fail(channel, WriteErrorBit);
-            return;
-        }
-        lastWriter = channel;
-        if (0 != (ctrl & (1u << SniffBit)) && 0 != (sniffControl & 1) && channel == (int)((sniffControl >> 1) & 0xF)
-            && SnifferLevel >= LevelOf(channel))
-            Sniff(value, size);
-        uint ring = (ctrl >> RingShift) & 0xF;
-        bool ringOnWrite = 0 != (ctrl & (1u << RingSelectBit));
-        readAddress[channel] = Step(readAddress[channel], size, 0 != (ctrl & 0x10), rp2350 && 0 != (ctrl & 0x20), ringOnWrite ? 0 : ring);
-        writeAddress[channel] = Step(writeAddress[channel], size, 0 != (ctrl & (rp2350 ? 0x40u : 0x20u)),
-            rp2350 && 0 != (ctrl & 0x80), ringOnWrite ? ring : 0);
-        uint mode = rp2350 ? count[channel] >> 28 : 0;
-        if (0xF == mode) return;
-        uint remaining = (count[channel] & CountMask) - 1;
-        count[channel] = (count[channel] & ~CountMask) | remaining;
-        if (0 == remaining) Complete(channel, true);
     }
 
     static uint Step(uint address, int size, bool increment, bool reverse, uint ring)
@@ -254,6 +150,7 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
         control[channel] |= 1u << bit;
         SetBusy(channel, false);
         raw |= 1u << channel;
+        arbiter.InterruptRaised?.Invoke();
     }
 
     /// <summary>The channel that last completed a write, or -1. The RP2350 takes a channel with no transfers left, or one that is
@@ -264,7 +161,11 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
     {
         SetBusy(channel, false);
         uint ctrl = control[channel];
-        if (0 == (ctrl & (1u << QuietBit))) raw |= 1u << channel;
+        if (0 == (ctrl & (1u << QuietBit)))
+        {
+            raw |= 1u << channel;
+            arbiter.InterruptRaised?.Invoke();
+        }
         if (rp2350 && 1 == reload[channel] >> 28) Trigger(channel);
         if (wrote || !rp2350 || channel == lastWriter) FireChain(channel);
     }
@@ -286,6 +187,11 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
     void Trigger(int channel)
     {
         if (0 == (control[channel] & 1) || busy[channel] || (rp2350 && 0 != (control[channel] & Errors))) return;
+        // A core's store reaches the channel in its second cycle.
+        ulong start = followingStart ?? (CoreCycle?.Invoke() ?? now) + 2;
+        if (DreqTimer0 > DreqOf(channel)) start += 2;
+        CountTimers(start);
+        startCycle[channel] = start;
         SetBusy(channel, true);
         credits[channel] = 0;
         count[channel] = reload[channel];
@@ -433,6 +339,7 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
                     uint errors = control[channel] & Errors & ~value;
                     control[channel] = (value & ControlMask & ~(1u << BusyBit)) | errors;
                     connectionsKnown = false;
+                    RunnerChanged();
                     break;
             }
             if (!trigger) return;
@@ -492,7 +399,10 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
         }
         switch (local)
         {
-            case 0x20: case 0x24: case 0x28: case 0x2C: timers[(local - 0x20) / 4] = value; return;
+            case 0x20: case 0x24: case 0x28: case 0x2C:
+                CountTimers(AccessCycle ?? CoreCycle?.Invoke() ?? now);
+                timers[(local - 0x20) / 4] = value;
+                return;
             case 0x30:
                 for (int channel = 0; Channels > channel; ++channel)
                     if (0 != (value & (1u << channel))) Trigger(channel);

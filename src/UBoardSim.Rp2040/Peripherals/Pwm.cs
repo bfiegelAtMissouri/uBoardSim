@@ -45,6 +45,10 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
     /// <summary>Receives a pulse of DREQ_PWM_WRAPn at each wrap.</summary>
     public IDreqSink? Dreq { get; set; }
 
+    /// <summary>The cycle of clk_sys of the present register access, by which CTR reads; null reads the counter of the last
+    /// step.</summary>
+    public Func<ulong>? Cycle { get; init; }
+
     /// <summary>The DREQ number of slice 0's wrap.</summary>
     public int FirstDreq { get; }
 
@@ -288,7 +292,7 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
             {
                 0x00 => csr[slice] | (holdBack[slice] ? RetardPhase : 0),
                 0x04 => divider[slice],
-                0x08 => Counter(slice),
+                0x08 => CounterAfter(slice, Cycle?.Invoke() is ulong cycle && cycle > stateCycle ? cycle - stateCycle : 0),
                 0x0C => compareBuffer[slice],
                 _ => topBuffer[slice],
             };

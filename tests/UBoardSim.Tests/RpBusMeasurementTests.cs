@@ -85,4 +85,68 @@ public class RpBusMeasurementTests
         Assert.Equal("100000", lines["words: after word 0"]);
         Assert.Equal("000100", lines["words: after word 3"]);
     }
+
+    [Theory(DisplayName = "RP2040 and RP2350: tools/measurements/rp_dma_bus prints a Pico's and a Pico 2 W's times of the DMA on the bus")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DmaOnTheBus(bool rp2350)
+    {
+        var lines = Run("rp_dma_bus", rp2350);
+
+        // The cycles of 1, 2, 3, 4, 8, 64, and 256 transfers with their channels' starts and ends.
+        void Chain(string name, params int[] cycles) => Assert.Equal(cycles, Numbers(lines[$"chain: {name}"]));
+        Chain("SRAM to SRAM", 14, 15, 16, 17, 21, 77, 269);
+        Chain("SRAM to SRAM, bytes", 14, 15, 17, 19, 25, 109, 397);
+        Chain("SYSINFO to SRAM", 16, 19, 22, 25, 37, 205, 781);
+        if (rp2350)
+        {
+            Chain("SRAM to SRAM two banks on", 14, 15, 17, 18, 22, 78, 270);
+            Chain("SRAM to PWM CC", 17, 21, 25, 29, 45, 269, 1037);
+            Chain("SRAM to SPI1 CPSR, set alias", 19, 25, 31, 37, 61, 397, 1549);
+            Chain("flash to SRAM, cold", 124, 125, 176, 177, 281, 1737, 6729);
+            Assert.InRange(Numbers(lines["chain: SRAM to SHA256 WDATA by its DREQ"])[^1], 1936, 1940);
+            Assert.EndsWith("unfinished unfinished", lines["chain: SRAM to SHA256 WDATA by its DREQ, bytes"], StringComparison.Ordinal);
+        }
+        else
+        {
+            Chain("SRAM to SRAM two banks on", 14, 15, 17, 18, 24, 108, 396);
+            Chain("SRAM to PWM CC", 16, 20, 24, 28, 44, 268, 1036);
+            Chain("SRAM to SPI1 CPSR, set alias", 18, 24, 30, 36, 60, 396, 1548);
+            Assert.InRange(Numbers(lines["chain: flash to SRAM, cold"])[^1], 13324, 13326);
+        }
+
+        // Two channels of 256 transfers together: the cycles to the end of each.
+        void Pair(string name, int first, int second) => Assert.Equal([first, second], Numbers(lines[$"pair: {name}"]));
+        Pair("SRAM to SRAM, SRAM to SRAM", 524, 527);
+        Pair("SRAM to SRAM, SYSINFO to SRAM", 1034, 1037);
+        Pair("SYSINFO to SRAM, SRAM to PWM CC2", 1804, 1807);
+        Pair("SRAM to SRAM, SRAM to SRAM high", 527, 524);
+
+        Assert.StartsWith("0 3 6 9 12", lines["trace: timer 1/2"], StringComparison.Ordinal);
+        Assert.StartsWith("0 5 10 15 20", lines["trace: timer 1/5"], StringComparison.Ordinal);
+
+        // The cycles of a core's 64 accesses with equal priorities, the DMA's high, and core 0's high, each with the
+        // transfers made meanwhile.
+        void Core(string name, int equal, int dmaHigh, int coreHigh)
+        {
+            int[] simulated = Numbers(lines[$"core: 64 {name}"]);
+            const int tolerance = 5;
+            Assert.True(tolerance >= Math.Abs(equal - simulated[0]) && tolerance >= Math.Abs(dmaHigh - simulated[2]) && tolerance >= Math.Abs(coreHigh - simulated[4]),
+                $"{name}: {lines[$"core: 64 {name}"]}");
+        }
+        if (rp2350)
+        {
+            Core("ldr SRAM bank 0, DMA nothing", 67, 67, 67);
+            Core("ldr SRAM bank 0, DMA SRAM bank 0 to bank 1", 130, 16951, 67);
+            Core("ldr SRAM bank 2, DMA SRAM bank 0 to bank 1", 67, 67, 67);
+            Core("ldr SYSINFO, DMA SYSINFO to SRAM bank 0", 386, 386, 386);
+        }
+        else
+        {
+            Core("ldr SRAM bank 0, DMA nothing", 130, 130, 130);
+            Core("ldr SRAM bank 0, DMA SYSINFO to SRAM bank 0", 193, 193, 130);
+            Core("ldr SYSINFO, DMA SYSINFO to SRAM bank 0", 385, 385, 385);
+            Core("str PWM CC2, DMA SRAM bank 0 to PWM TOP3", 513, 513, 513);
+        }
+    }
 }
