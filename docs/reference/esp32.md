@@ -21,7 +21,7 @@ repository.
   instruction or data cache. The CPU clock is the one the program selects (80, 160, or 240 MHz from the
   PLL, or the 40 MHz crystal or the 17.5 MHz RC oscillator over PRE_DIV_CNT + 1; 20 MHz after a reset), in turns of 64
   cycles of a 240 MHz reference clock. In a design, a core that runs while the other one waits takes several turns at once, with the same
-  results (`Esp32S3.BusyChunk`). The APB clock is 80 MHz on the PLL and the CPU's otherwise. While both cores wait
+  results (`Esp32S3.BusyChunk`), and a peripheral that the program has not used yet takes no part in the rounds. The APB clock is 80 MHz on the PLL and the CPU's otherwise. While both cores wait
   in WAITI, time skips to the next device deadline. Peripherals see time at the start of each turn.
 - Peripherals: UART0 to UART2 (their FIFOs, breaks, baud rate detection, hardware and software flow control, AT command
   detection, and glitch filter as measured on a Feather, `tools/measurements/s3_uart`), I2C0 and I2C1 as slaves (`tools/measurements/s3_i2c_slave`) and as masters (with stretched and stuck

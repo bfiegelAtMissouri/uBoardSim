@@ -175,8 +175,10 @@ public sealed class Esp32S3Peripherals
     readonly Entry?[][] byBlock = new Entry?[256][];
     readonly Dictionary<uint, RegRam> generic = [];
     // The devices each clock drives, and the devices with interrupt sources.
-    readonly EspDevice[][] clocked;
-    readonly Entry[] sources;
+    EspDevice[][] clocked = [];
+    Entry[] sources = [];
+    // Devices whose registers the program has not reached yet, which do nothing and are asked for nothing until it does.
+    readonly HashSet<EspDevice> unused;
     readonly uint[] status = new uint[4];
 
     // The USB controllers count reference cycles (the domain Cpu): their clock is their own.
@@ -420,8 +422,19 @@ public sealed class Esp32S3Peripherals
         };
         System.PeripheralReset0 = bits => Reset(resettable, bits);
         System.PeripheralReset1 = bits => Reset(resettable1, bits);
-        clocked = Clocks.Select(c => entries.Select(e => e.Device).Append(Rtc.Conversions).Where(device => c == device.Clock).ToArray()).ToArray();
-        sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
+        unused = [.. I2s, .. Mcpwm, .. GpSpi, LcdCam, SdHost];
+        ListUsed();
+    }
+
+    void ListUsed()
+    {
+        clocked = Clocks.Select(c => entries.Select(e => e.Device).Append(Rtc.Conversions).Where(device => c == device.Clock && !unused.Contains(device)).ToArray()).ToArray();
+        sources = entries.Where(e => 0 < e.Sources.Length && !unused.Contains(e.Device)).ToArray();
+    }
+
+    void Use(EspDevice device)
+    {
+        if (0 < unused.Count && unused.Remove(device)) ListUsed();
     }
 
     const uint TimerGroup0Block = 0x1F, ShaBlock = 0x3B, RsaBlock = 0x3C;
@@ -480,6 +493,7 @@ public sealed class Esp32S3Peripherals
         if (0xC2 == block) InterruptMatrix.Status = (uint[])SourceStatus().Clone();
         if (Version(address) is uint version) return version;
         if (Find(block, offset) is not { } e) return Generic(block).Read(offset);
+        Use(e.Device);
         AccessWasQuiet = e.Device.IsQuiet(offset, false);
         return e.Device.Read(offset);
     }
@@ -491,6 +505,7 @@ public sealed class Esp32S3Peripherals
         if (Unclocked(block) || RsaBlock == block && System.RsaPoweredDown) return;
         if (Find(block, offset) is { } e)
         {
+            Use(e.Device);
             AccessWasQuiet = e.Device.IsQuiet(offset, true);
             if (0 != (e.Device.Write(offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;
         }

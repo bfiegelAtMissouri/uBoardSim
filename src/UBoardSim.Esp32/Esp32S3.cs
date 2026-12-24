@@ -31,10 +31,10 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     public ulong BusyChunk { get; set; } = Quantum;
 
     /// <summary>The cycles after the peripherals' last tick at which one of them has something due, at most
-    /// <paramref name="most"/>.</summary>
+    /// <paramref name="most"/>, or <see cref="BusyChunk"/> while every deadline is known to stand.</summary>
     ulong PeripheralsDue(ulong most)
     {
-        if (Bus.QuietCycles is ulong quiet) return Math.Min(quiet, most);
+        if (Bus.QuietCycles is ulong quiet) return Math.Min(quiet, Math.Max(most, BusyChunk));
         ulong due = Bus.Peripherals.CyclesUntilDeadline() ?? ulong.MaxValue;
         if (!Bus.InterruptsDirty && Bus.Peripherals.KeepsDeadlines) Bus.QuietCycles = due;
         return Math.Min(due, most);

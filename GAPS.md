@@ -1610,8 +1610,10 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   takes the rest. The window runs a design that is behind again as soon as it has handled its input (`RunLoop`) and makes up
   to a second of lag up. On a Windows laptop (Intel Core
   Ultra 7 255H) the program ran at 39% before that (18 to 80%) and at 98% since: a simulated second takes 0.92 s to compute, so a
-  slower computer falls behind. A core that runs while the other one waits takes several turns at once (`Esp32S3.BusyChunk`), which
-  saves about 6% of the program's work.
+  slower computer falls behind. A core that runs while the other one waits takes several turns at once (`Esp32S3.BusyChunk`), and
+  the peripherals are looked at only when one has something due or the program reaches one; together these save about 14% of the
+  program's work. Translating the Xtensa code to .NET code was tried, with the same results and cycles as the interpreter: it gained
+  6 to 9% once it was warm, which does not pay for its size, and the browser could not use it.
 - **B3. The RP2350's pads use the RP2040's values.** The input thresholds, pull resistors, and output resistance of
   the Pico 2's header pins are the RP2040 datasheet's, not checked against the RP2350 datasheet or a Pico 2.
 - **B4. The Pico boards' power and buttons.** The boards are always powered from USB: VBUS, VSYS, and 3V3 are fixed,
@@ -1810,24 +1812,23 @@ accuracy or appearance.
 
 ## Order of work
 
-What the simulator's own code still needs, first to last. Items 1 to 8 need no board that is not at hand; items 9 to 11 wait for one,
+What the simulator's own code still needs, first to last. Items 1 to 7 need no board that is not at hand; items 8 to 10 wait for one,
 and move up when it comes.
 
-1. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
-2. Small leftovers on the boards at hand, the Feathers first: what is left of B1 for the Feathers and the XIAOs, D4 and D6 on the Feather,
+1. Small leftovers on the boards at hand, the Feathers first: what is left of B1 for the Feathers and the XIAOs, D4 and D6 on the Feather,
    the component limits, G24, M4, and the circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
-3. The ESP32-S3: the other S3 entries.
-4. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
+2. The ESP32-S3: the other S3 entries.
+3. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
    The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-5. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-6. Bare chips on breakout boards (P8), the RP2040 first.
-7. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
-8. A camera module, microphones, and small speakers with their amplifiers (P7), from their data sheets.
-9. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
+4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+5. Bare chips on breakout boards (P8), the RP2040 first.
+6. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
+7. A camera module, microphones, and small speakers with their amplifiers (P7), from their data sheets.
+8. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries, and D6 and B1 for that board.
-10. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
-11. The SAMD21 (P6), checked on the QT Py boards.
-12. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+9. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+10. The SAMD21 (P6), checked on the QT Py boards.
+11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 
