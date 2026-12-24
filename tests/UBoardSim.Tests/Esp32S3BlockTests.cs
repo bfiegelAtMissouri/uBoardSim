@@ -34,7 +34,7 @@ public class Esp32S3BlockTests
     [Fact(DisplayName = "ESP32-S3: eFuse program and read commands burn bits into a block, which only reads back after a read command")]
     public void EfuseProgramAndRead()
     {
-        var efuse = new Efuse(Mac);
+        var efuse = new Efuse(Mac, EfuseResetValues.Esp32S3);
         Assert.Equal(0x7CDFu, efuse.Read(0x48) & 0xFFFF);  // the MAC address in BLOCK1
         efuse.Write(0x00, 0x1234_0000);                    // PGM_DATA0
         efuse.Write(0x04, 0x0000_00F0);
@@ -59,7 +59,7 @@ public class Esp32S3BlockTests
     [Fact(DisplayName = "ESP32-S3: the HMAC block computes HMAC-SHA256 with an eFuse key whose purpose is HMAC_UP, and refuses other keys")]
     public void HmacUpstream()
     {
-        var efuse = new Efuse(Mac);
+        var efuse = new Efuse(Mac, EfuseResetValues.Esp32S3);
         byte[] key = Enumerable.Range(0, 32).Select(i => (byte)(3 * i + 1)).ToArray();
         efuse.BurnKey(2, key, Hmac.PurposeUp);
         efuse.BurnKey(3, key, Hmac.PurposeDownDigitalSignature);
@@ -109,7 +109,7 @@ public class Esp32S3BlockTests
         aes.Key = aesKey;
         byte[] c = aes.EncryptCbc(plain, iv, PaddingMode.None);
 
-        var efuse = new Efuse(Mac);
+        var efuse = new Efuse(Mac, EfuseResetValues.Esp32S3);
         efuse.BurnKey(1, hmacKey, Hmac.PurposeDownDigitalSignature);
         var hmac = new Hmac(efuse);
         var ds = new DigitalSignature(hmac);
@@ -392,6 +392,26 @@ public class Esp32S3MoreBlockTests
         Assert.Equal(0x12000u, BitConverter.ToUInt32(memory, 0x11C)); // C.LUI
         Assert.Equal(0x1EE8u, BitConverter.ToUInt32(memory, 0x120)); // C.ADDI16SP and C.ADDI4SPN
         Assert.Equal(1u << 25, rtc.Read(0x104) & (1u << 25));
+    }
+
+    [Fact(DisplayName = "Espressif chips: the eFuse controllers and the ESP32-S3's RTC I2C controller start with the chips' values, and READ_DONE interrupts")]
+    public void ControllersAfterPowerOn()
+    {
+        byte[] mac = [2, 0, 0, 0, 0, 1];
+        var c3 = new UBoardSim.Esp32.C3.Esp32C3Peripherals(mac);
+        var c6 = new UBoardSim.Esp32.C6.Esp32C6Peripherals(mac);
+        // From CLK (0x1C8) to DATE (0x1FC), as a XIAO ESP32C3 and an ESP32-C6 printed them.
+        uint[] printedC3 = [2, 0, 0x191, 0, 1, 0, 0, 0, 0x1FE28, 0x12000000, 0x288000, 0x190, 0, 0x2006300];
+        uint[] printedC6 = [2, 0, 0x191, 0, 1, 0, 0, 0, 0x1FE1C, 0x12010201, 0x1300001, 0xC80190, 0x2000, 0x2206300];
+        Assert.Equal(printedC3, Enumerable.Range(0, 14).Select(n => c3.Read32(0x6000_89C8 + 4 * (uint)n)));
+        Assert.Equal(printedC6, Enumerable.Range(0, 14).Select(n => c6.Read32(0x600B_09C8 + 4 * (uint)n)));
+        var s3 = new UBoardSim.Esp32.Esp32S3Peripherals(mac);
+        Assert.Equal([0x903u, 0x1901u, 0x902u, 0x101u], Enumerable.Range(0, 4).Select(n => s3.Read32(0x6000_8C38 + 4 * (uint)n)));
+        Assert.Equal(0ul, s3.Efuse.InterruptSources);
+        s3.Write32(0x6000_71E0, 1);
+        Assert.Equal(1ul, s3.Efuse.InterruptSources);
+        s3.Write32(0x6000_71E4, 1);
+        Assert.Equal(0ul, s3.Efuse.InterruptSources);
     }
 
     [Fact(DisplayName = "ESP32-S3: the RTC I2C controller reads a register a byte at a time, as ulp_riscv_i2c does")]

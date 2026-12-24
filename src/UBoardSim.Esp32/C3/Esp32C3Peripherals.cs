@@ -47,7 +47,7 @@ public sealed class Esp32C3Peripherals
 
     // Interrupt sources, numbered by the order of the INTERRUPT_CORE0 map registers (Table 8.3-1).
     public const int SourceGpio = 16, SourceSpi2 = 19, SourceUart0 = 21, SourceUart1 = 22, SourceLedc = 23,
-        SourceTwai = 25, SourceUsbSerialJtag = 26, SourceRtcCore = 27, SourceRmt = 28, SourceI2c0 = 29, SourceTg0T0 = 32, SourceTg0Wdt = 33,
+        SourceEfuse = 24, SourceTwai = 25, SourceUsbSerialJtag = 26, SourceRtcCore = 27, SourceRmt = 28, SourceI2c0 = 29, SourceTg0T0 = 32, SourceTg0Wdt = 33,
         SourceTg1T0 = 34, SourceTg1Wdt = 35, SourceSystimerT0 = 37, SourceAdc = 43, SourceDma0 = 44, SourceRsa = 47, SourceAes = 48, SourceSha = 49,
         SourceFromCpu0 = 50;
 
@@ -290,7 +290,7 @@ public sealed class Esp32C3Peripherals
             new(0xC2, "INTERRUPT", Interrupts, []),
             new(0x04, "GPIO", Gpio, [SourceGpio]),
             new(LowPowerBlock, "RTC_CNTL", new OffsetMappedDevice(Rtc, RtcOffset), [SourceRtcCore], 0, 0x7FF),
-            new(LowPowerBlock, "EFUSE", new OffsetMappedDevice(Efuse, offset => offset - 0x800), [], 0x800, 0xFFF),
+            new(LowPowerBlock, "EFUSE", new OffsetMappedDevice(Efuse, offset => offset - 0x800), [SourceEfuse], 0x800, 0xFFF),
             new(0xC0, "SYSTEM", System, [SourceFromCpu0, SourceFromCpu0 + 1, SourceFromCpu0 + 2, SourceFromCpu0 + 3]),
             new(0xC4, "EXTMEM", Extmem, []),
             new(0x26, "SYSCON", Syscon, []),
@@ -373,7 +373,7 @@ public sealed class Esp32C3Peripherals
     /// </summary>
     static Efuse NewEfuse(byte[] mac)
     {
-        var efuse = new Efuse(mac);
+        var efuse = new Efuse(mac, EfuseResetValues.Esp32C3);
         efuse.SetFactoryWord(1, 1, (uint)(mac[0] << 8 | mac[1]));
         efuse.SetFactoryWord(1, 3, 4u << 18 | 3u << 24);
         AdcCalibration.Esp32C3.Burn(efuse);

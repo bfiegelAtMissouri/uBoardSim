@@ -18,17 +18,20 @@ public sealed class Efuse : EspDevice
     readonly uint[][] blocks = Enumerable.Range(0, 11).Select(b => new uint[2 > b ? 6 : 8]).ToArray();
     readonly uint[][] loaded = Enumerable.Range(0, 11).Select(b => new uint[2 > b ? 6 : 8]).ToArray();
     readonly uint[] programData = new uint[8];
-    uint interruptRaw;
+    // The fuses are read at power-on, which leaves READ_DONE.
+    uint interruptRaw = 1;
 
     // The read registers of each block.
     static readonly uint[] BlockRead = [0x2C, 0x44, 0x5C, 0x7C, 0x9C, 0xBC, 0xDC, 0xFC, 0x11C, 0x13C, 0x15C];
 
-    public Efuse(byte[] mac)
+    /// <param name="mac">The MAC address in block 1.</param>
+    /// <param name="registers">The control registers' values after power-on.</param>
+    public Efuse(byte[] mac, (uint Offset, uint Value)[] registers)
     {
         blocks[1][0] = (uint)(mac[2] << 24 | mac[3] << 16 | mac[4] << 8 | mac[5]);
         blocks[1][1] = (uint)(mac[0] << 8 | mac[1]);
         blocks[2][4] = 1;
-        Ram.Set(0x1CC, 0x8C);
+        foreach (var (offset, value) in registers) Ram.Set(offset, value);
         Load();
     }
 
@@ -78,13 +81,15 @@ public sealed class Efuse : EspDevice
         if (0x20 > offset) return programData[offset / 4];
         return offset switch
         {
-            0x1D0 => 1,                        // STATUS: idle
+            0x1D0 => 0x191,                    // STATUS: idle, as an ESP32-C3's and an ESP32-C6's reads
             0x1D4 => 0,                        // CMD: done
             0x1D8 => interruptRaw,
             0x1DC => interruptRaw & Ram.Read(0x1E0),
             _ => Ram.Read(offset),
         };
     }
+
+    public override ulong InterruptSources => 0 != (interruptRaw & Ram.Read(0x1E0)) ? 1ul : 0ul;
 
     public override WriteEffect Write(uint offset, uint value)
     {

@@ -24,7 +24,7 @@ public sealed class Esp32S3Peripherals
 
     // Interrupt sources (ESP-IDF soc/interrupts.h).
     public const int SourceUhci0 = 14, SourceRtcCore = 39, SourceGpio = 16, SourceSpi2 = 21, SourceSpi3 = 22, SourceLcdCam = 24, SourceI2s0 = 25, SourceI2s1 = 26,
-        SourceUart0 = 27, SourceUart1 = 28, SourceUart2 = 29, SourceSdHost = 30, SourcePwm0 = 31, SourcePwm1 = 32, SourceLedc = 35, SourceTwai = 37,
+        SourceEfuse = 36, SourceUart0 = 27, SourceUart1 = 28, SourceUart2 = 29, SourceSdHost = 30, SourcePwm0 = 31, SourcePwm1 = 32, SourceLedc = 35, SourceTwai = 37,
         SourceUsbOtg = 38, SourceRmt = 40, SourcePcnt = 41, SourceI2c0 = 42, SourceI2c1 = 43, SourceTg0T0 = 50,
         SourceTg0T1 = 51, SourceTg0Wdt = 52, SourceTg1T0 = 53, SourceTg1T1 = 54, SourceTg1Wdt = 55,
         SourceSystimerT0 = 57, SourceAdc = 65, SourceDmaIn0 = 66, SourceDmaOut0 = 71, SourceRsa = 76, SourceAes = 77, SourceSha = 78,
@@ -203,7 +203,7 @@ public sealed class Esp32S3Peripherals
     public Esp32S3Peripherals(byte[] mac, UsbOtg? usbOtg = null, RtcControl? rtc = null, Efuse? efuse = null)
     {
         // eFuses keep what was burned across resets.
-        Efuse = efuse ?? new Efuse(mac);
+        Efuse = efuse ?? new Efuse(mac, EfuseResetValues.Esp32S3);
         if (null == efuse)
         {
             // As in a Feather's ESP32-S3FN4R2: WAFER_VERSION_MINOR 2, BLK_VERSION_MINOR 4, FLASH_CAP 2 (4 MB), FLASH_TEMP 1;
@@ -217,7 +217,7 @@ public sealed class Esp32S3Peripherals
         Rtc = rtc!;
         if (null == rtc)
         {
-            Rtc = new RtcControl { ResetStateFlags = 0xF000, ResetValues = Esp32S3ResetValues.Rtc };
+            Rtc = new RtcControl { ResetStateFlags = 0xF000, ResetValues = [.. Esp32S3ResetValues.Rtc, .. Esp32S3ResetValues.RtcI2c] };
             Rtc.ModuleReset();
             Rtc.ChipReset(RtcControl.ResetPowerOn);
         }
@@ -229,6 +229,9 @@ public sealed class Esp32S3Peripherals
             group.ApbHz = () => System.ApbHz;
         }
         foreach (var (offset, value) in Esp32S3ResetValues.Syscon) Generic(0x26).Set(offset, value);
+        // USB_WRAP's OTG_CONF and DATE.
+        Generic(0x39).Set(0, 0x1C_0000);
+        Generic(0x39).Set(0x3FC, 0x210_2010);
         for (int signal = 0; Gpio.FunctionInSelect.Length > signal; ++signal) Gpio.FunctionInSelect[signal] = Esp32S3ResetValues.InputSelect(signal);
         // GPIO_FUNC49_OUT_SEL_CFG to GPIO_FUNC53_OUT_SEL_CFG, of pins that the chip does not have, and GPIO_CLOCK_GATE.
         for (uint offset = 0x618; 0x628 >= offset; offset += 4) Gpio.Write(offset, Gpio.Matrix.SimpleOutput);
@@ -314,7 +317,7 @@ public sealed class Esp32S3Peripherals
             new(0x04, "GPIO_SD", SigmaDelta, [], 0xF00, 0xFFF),
             new(0x04, "GPIO", Gpio, [SourceGpio, SourceGpio + 1]),
             new(0x08, "RTC", Rtc, [SourceRtcCore]),
-            new(0x07, "EFUSE", Efuse, []),
+            new(0x07, "EFUSE", Efuse, [SourceEfuse]),
             new(0xC0, "SYSTEM", System, [SourceFromCpu0, SourceFromCpu0 + 1, SourceFromCpu0 + 2, SourceFromCpu0 + 3]),
             new(0xC4, "EXTMEM", Extmem, [SourceCacheIllegal, SourceCacheCore0, SourceCacheCore0 + 1]),
             new(0x09, "IO_MUX", IoMux, []),

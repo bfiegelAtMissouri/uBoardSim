@@ -27,7 +27,7 @@ public sealed class Esp32S2Peripherals
 
     // Interrupt sources (ESP-IDF soc/esp32s2/include/soc/interrupts.h).
     public const int SourceTg0T0 = 15, SourceTg0T1 = 16, SourceTg0Wdt = 17, SourceTg1T0 = 19, SourceTg1T1 = 20,
-        SourceTg1Wdt = 21, SourceGpio = 23, SourceFromCpu0 = 28, SourceSpi2 = 33, SourceSpi3 = 34, SourceI2s0 = 35, SourceUart0 = 37, SourceUart1 = 38, SourceLedc = 45, SourceUsb = 48,
+        SourceEfuse = 46, SourceTg1Wdt = 21, SourceGpio = 23, SourceFromCpu0 = 28, SourceSpi2 = 33, SourceSpi3 = 34, SourceI2s0 = 35, SourceUart0 = 37, SourceUart1 = 38, SourceLedc = 45, SourceUsb = 48,
         SourceRtcCore = 49, SourceRmt = 50, SourceI2c0 = 52, SourceI2c1 = 53, SourceRsa = 54, SourceSha = 55, SourceAes = 56, SourceSystimerT0 = 71;
     public const int Sources = 95;
 
@@ -137,7 +137,7 @@ public sealed class Esp32S2Peripherals
     {
         if (null == efuse)
         {
-            efuse = new Efuse(mac);
+            efuse = new Efuse(mac, EfuseResetValues.Esp32S2);
             // BLOCK2 word 4: BLK_VERSION_MINOR (bits 132 to 134) 2, ADC calibration version 2, with every calibration
             // field 0 (esp_efuse_table.csv); ADC_CALIB (bits 128 to 131) and TEMP_CALIB (bits 135 to 143) 0.
             efuse.SetFactoryWord(2, 4, 2u << 4);
@@ -162,7 +162,7 @@ public sealed class Esp32S2Peripherals
             new(0xC2, "INTERRUPT", InterruptMatrix, []),
             new(0x04, "GPIO", Gpio, [SourceGpio]),
             new(0x08, "RTC", new OffsetMappedDevice(Rtc, RtcOffset), [SourceRtcCore]),
-            new(0x1A, "EFUSE", Efuse, []),
+            new(0x1A, "EFUSE", Efuse, [SourceEfuse]),
             new(0xC0, "SYSTEM", System, [SourceFromCpu0, SourceFromCpu0 + 1, SourceFromCpu0 + 2, SourceFromCpu0 + 3]),
             new(0x09, "IO_MUX", IoMux, []),
             new(0x02, "SPI1", Spi1, []),

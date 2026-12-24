@@ -48,7 +48,7 @@ public sealed class Esp32C6Peripherals
     public const int SourceCount = 77;
 
     // Interrupt sources, numbered by the order of the INTMTX_CORE0 map registers.
-    public const int SourcePmu = 13, SourceLpWdt = 18, SourceFromCpu0 = 22, SourceGpio = 30, SourceUart0 = 43, SourceUart1 = 44,
+    public const int SourcePmu = 13, SourceEfuse = 14, SourceLpWdt = 18, SourceFromCpu0 = 22, SourceGpio = 30, SourceUart0 = 43, SourceUart1 = 44,
         SourceLedc = 45, SourceTwai0 = 46, SourceUsbSerialJtag = 48, SourceRmt = 49, SourceI2c0 = 50, SourceTg0T0 = 51, SourceTg0Wdt = 53,
         SourceTg1T0 = 54, SourceTg1Wdt = 56, SourceSystimerT0 = 57, SourceAdc = 60, SourcePwm = 61, SourcePcnt = 62, SourceDmaIn0 = 66, SourceDmaOut0 = 69,
         SourceSpi2 = 72, SourceAes = 73, SourceSha = 74, SourceRsa = 75, SourceEcc = 76;
@@ -254,7 +254,7 @@ public sealed class Esp32C6Peripherals
             new(0x96, "PCR", Clocks, []),
             new(0xAF, "I2C_ANA_MST", new OffsetMappedDevice(AnalogMaster, offset => offset - 0x800), [], 0x800, 0xFFF),
             new(LowPowerBlock0, "LP_BLOCK0", LowPower, [SourceLpWdt, SourcePmu], 0, 0x7FF),
-            new(LowPowerBlock0, "EFUSE", new OffsetMappedDevice(Efuse, offset => offset - 0x800), [], 0x800, 0xBFF),
+            new(LowPowerBlock0, "EFUSE", new OffsetMappedDevice(Efuse, offset => offset - 0x800), [SourceEfuse], 0x800, 0xBFF),
             new(LowPowerBlock0, "RTC_TIMER", LowPower, [], 0xC00, 0xFFF),
             new(0xB1, "LP_BLOCK1", new OffsetMappedDevice(LowPower, offset => offset + 0x1000), []),
             new(0xB2, "LP_BLOCK2", new OffsetMappedDevice(LowPower, offset => offset + 0x2000), []),
@@ -407,7 +407,7 @@ public sealed class Esp32C6Peripherals
     /// </summary>
     static Efuse NewEfuse(byte[] mac)
     {
-        var efuse = new Efuse(mac);
+        var efuse = new Efuse(mac, EfuseResetValues.Esp32C6);
         efuse.SetFactoryWord(1, 1, (uint)(mac[0] << 8 | mac[1]));
         efuse.SetFactoryWord(1, 3, 1u << 18 | 3u << 27);
         AdcCalibration.Esp32C6.Burn(efuse);

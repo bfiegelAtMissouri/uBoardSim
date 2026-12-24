@@ -871,7 +871,7 @@ measurement; the others follow from the manual and the headers.
   the three UARTs, the SD/MMC host, MCPWM0, MCPWM1, LEDC, TWAI, USB-OTG, RTC_CORE, RMT, PCNT, I2C0, I2C1, the timer
   groups' timers and watchdogs, the system timer's three targets, the ten GDMA channel halves, the cache's three, RSA, AES, SHA, the four
   FROM_CPU interrupts, and USB Serial/JTAG. The other sources in ESP-IDF's `interrupts.h` never rise: the radios',
-  I2C_MASTER, and SDIO's (0 to 13), UHCI1 (15), GPIO_NMI and the second GPIO pair (17 to 19), SPI1 (20), EFUSE (36),
+  I2C_MASTER, and SDIO's (0 to 13), UHCI1 (15), GPIO_NMI and the second GPIO pair (17 to 19), SPI1 (20),
   SPI2_DMA and SPI3_DMA (44 and 45), WDT (47), TIMER1 and TIMER2 (48 and 49), SPI_MEM_REJECT_CACHE and
   the cache preload and sync sources (60 to 64), ASSIST_DEBUG (83), the permission
   sources (84 to 93), PERI_BACKUP (97), and DMA_EXTMEM_REJECT (98). Each map register reads 6 until a
@@ -1056,20 +1056,16 @@ measurement; the others follow from the manual and the headers.
 - **S3-22. eFuse.** The write-disable and read-disable bits and the Reed-Solomon check values are not enforced, a
   program command burns at once, and the timing registers are not read. The factory values are the model's, not a
   module's: the MAC address 7C:DF:A1:00:00:01 unless the board gives one, a Feather's chip revision (0.2), flash,
-  and PSRAM, and fixed calibration fields. EFUSE_CLK, DAC_CONF, RD_TIM_CONF, WR_TIM_CONF1, WR_TIM_CONF2, and DATE read 0 at reset where the
-  header's values are not, CONF reads 0x8C and STATUS 1 where the header gives 0, and the EFUSE interrupt source never
-  rises (S3-8).
+  and PSRAM, and fixed calibration fields. The control registers start at the header's
+  values, but for STATUS and READ_DONE, which are a XIAO ESP32C3's and an ESP32-C6's (their controllers start as read from the chips).
 - **S3-23. ULP coprocessors and the RTC I2C controller.** The ULP-FSM's instruction times follow ESP-IDF's guide, its
   ADC, temperature sensor, and I2C instructions take fixed times, and the ULP-RISC-V's times are fitted to two
   measurements (the reference). The RTC fast clock is a fixed 17.5 MHz, whatever RTC_CNTL's RC_FAST_CLK tuning.
-  The RTC I2C controller's SCL timing registers and its command registers CMD0 to CMD13 read 0 at reset where
-  the header's values are not (CMD0 0x903, for example); 21 of its registers in all.
 - **S3-24. Blocks with no model.** The Wi-Fi radio answers only what ESP-IDF's driver waits for at start-up (the
   reference's Wi-Fi entry), and Bluetooth is modeled at the controller's functions (S3-26), not its radio. These blocks are register memory: the SDIO slave (HINF at 0x6000B000,
   SLC at 0x60018000, and SLCHOST at 0x60015000), APB_CTRL (SYSCON, 0x60026000: the flash and SRAM access attributes,
   CLK_OUT_EN, SPI_MEM_ECC_CTRL, and the retention controls), PERI_BACKUP (0x6002A000, which saves peripheral registers in light sleep), and Assist Debug (0x600CE000: the
-  stack pointer and memory region monitors and PC logging). USB_WRAP (0x60039000) acts only through OTG_CONF's PHY_SEL,
-  and OTG_CONF reads 0 at reset where the header gives 0x1C0000. The USB-OTG controller has no host mode. Table 4.3-3 lists the RTC slow memory at 0x60021000 to
+  stack pointer and memory region monitors and PC logging). USB_WRAP (0x60039000) acts only through OTG_CONF's PHY_SEL. The USB-OTG controller has no host mode. Table 4.3-3 lists the RTC slow memory at 0x60021000 to
   0x60022FFF as well as at 0x50000000; here 0x60021000 to 0x60022FFF is register memory, separate from the memory at
   0x50000000, that takes only 32-bit accesses.
 - **S3-25. Arduino Nano ESP32.** `ArduinoNanoEsp32` takes its pin map from the arduino-esp32 core's variant (3.3.12:
@@ -1429,7 +1425,7 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   19 to 21), GPIO (23), FROM_CPU 0 to 3 (28 to 31), UART0 and UART1 (37 and 38), RTC_CORE (49), RSA, SHA, and AES (54 to
   56), and the system timer's three targets (71 to 73). The other sources in ESP-IDF's `interrupts.h` never rise, among
   them the Wi-Fi sources, GPIO_NMI and the second GPIO pair (24 to 26), DEDICATED_GPIO (27), the SPI, I2S, UHCI, LEDC,
-  EFUSE, TWAI, USB (48), RMT, PCNT, and I2C sources, the LACT and edge sources (S2-6), CACHE_IA (70), the permission
+  TWAI, USB (48), RMT, PCNT, and I2C sources, the LACT and edge sources (S2-6), CACHE_IA (70), the permission
   control sources (75 to 82), SPI_MEM_REJECT_CACHE (83), the cache preload and sync sources (87 to 94), the copy DMA,
   and APB_ADC. INTERRUPT_CLOCK_GATE reads 0 where the header gives 1.
 - **S2-11. Cache, MMU, PSRAM, and the SPI memory controllers.** As S3-9 and S3-10: the MMU reads the flash and PSRAM
@@ -1452,8 +1448,7 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   storage, and nothing runs the AES model's DMA blocks, so an AES operation in DMA mode never finishes.
 - **S2-14. Random number generator and eFuse.** As S3-21: WDEV_RND (0x60035110) returns a xorshift sequence that starts
   from another state at every run and reset. As S3-22 for eFuse, with the MAC address 7C:DF:A1:00:00:02 unless the program's board gives
-  one; EFUSE_CLK, DAC_CONF, RD_TIM_CONF, and WR_TIM_CONF0 to 2 read 0 at reset where the header's values are not, and
-  CONF reads 0x8C and STATUS 1 where the header gives 0.
+  one.
 - **S2-15. Wi-Fi.** The Wi-Fi bridge serves the ESP32-S3 and the classic ESP32 only (docs/reference), and the S2's Wi-Fi MAC is
   storage, so a program's Wi-Fi driver gets no answer from the MAC; what `esp_wifi_start` does then is unverified.
 - **S2-16. RMT.** `OlderRmt.ForEsp32S2` transmits: CircuitPython for the ESP32-S2-DevKitC-1 lights its status NeoPixel
