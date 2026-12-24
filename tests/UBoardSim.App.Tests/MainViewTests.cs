@@ -532,10 +532,61 @@ public class MainViewTests
         Assert.True(One().IsPressed && Two().IsPressed);
         window.MouseUp(Middle("pb2"), MouseButton.Left);
         Assert.True(One().IsPressed && !Two().IsPressed);
+        Gui.Screenshot(window, "pressed-pushbutton");
         Click("pb1");
         Assert.False(One().IsPressed);
         view.Stop();
     });
+
+    [Fact(DisplayName = "App: Shift and a click keeps the Feather's BOOT button down, on GPIO0 and in the drawing, until a click without Shift")]
+    public void FeatherButtonStaysDown()
+    {
+        string? romPath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF"), imagePath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_CIRCUITPYTHON");
+        Assert.SkipUnless(File.Exists(romPath) && File.Exists(imagePath), "UBOARDSIM_ESP32S3_ROM_ELF and UBOARDSIM_ESP32S3_CIRCUITPYTHON do not name the mask ROM and CircuitPython.");
+        string folder = Directory.CreateTempSubdirectory("uboardsim-boot").FullName;
+        try
+        {
+            var layout = UBoardSim.Circuit.Boards.EspParts.FeatherLayout(UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft)!;
+            File.Copy(romPath!, Path.Combine(folder, UBoardSim.Esp32.Firmware.FirmwareStore.Esp32S3Rom.Name));
+            File.Copy(imagePath!, Path.Combine(folder, UBoardSim.Circuit.Simulation.CircuitSimulation.CircuitPythonFor(layout).Name));
+            string code = Path.Combine(folder, "code.py");
+            File.WriteAllText(code, "print('boot')\n");
+            Gui.Run(window =>
+            {
+                var view = window.View;
+                view.Firmware = new(folder);
+                var project = Project.FromJson("""
+                    { "format": 1, "parts": [ { "id": "feather", "type": "adafruit-feather-esp32s3-tft", "x": 5, "y": 5 } ], "wires": [] }
+                    """);
+                view.Show(project, "boot.ubsim", null);
+                view.SetEspProgram(project.Part("feather"), "code.py", code);
+                view.Board.FitToView();
+                Gui.Settle();
+                view.Run();
+                Assert.NotNull(view.Runner);
+                var board = view.Runner!.Simulation.Feathers["feather"].Board;
+                var boot = layout.Buttons[0];
+                var at = PartArt.FeatherButton("adafruit-feather-esp32s3-tft", 0).Center + new Vector(5, 5);
+                void Click(RawInputModifiers keys)
+                {
+                    window.MouseDown(WindowPoint(window, at), MouseButton.Left, keys);
+                    window.MouseUp(WindowPoint(window, at), MouseButton.Left, keys);
+                }
+                byte free = Gui.GreenAt(window, WindowPoint(window, at));
+                Click(RawInputModifiers.Shift);
+                Assert.True(board.IsPressed(boot));
+                Gui.Screenshot(window, "pressed-boot");
+                Assert.InRange(free - Gui.GreenAt(window, WindowPoint(window, at)), 60, 255); // orange, where it was white
+                Click(RawInputModifiers.None);
+                Assert.False(board.IsPressed(boot));
+                view.Stop();
+            });
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
 
     [Fact(DisplayName = "App: an Arduino Nano Every on the breadboard runs an assembled program, lights an LED, and starts again at a click on its RESET button")]
     public void NanoEveryOnBreadboard() => Gui.Run(window =>

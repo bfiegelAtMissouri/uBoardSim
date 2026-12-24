@@ -173,7 +173,14 @@ public static partial class PartArt
                 double horz = Value(0), vert = Value(1);
                 bool pressed = 0.5 <= Value(2);
                 var stick = new Point(center.X + 1.4 * (horz - 0.5) * 2, center.Y - 1.4 * (vert - 0.5) * 2);
-                context.DrawEllipse(pressed ? Brushes.Gray : Brushes.Silver, Outline, stick, 1.1, 1.1);
+                if (pressed)
+                {
+                    DrawPressed(context, stick, 1.0);
+                }
+                else
+                {
+                    context.DrawEllipse(Brushes.Silver, Outline, stick, 1.1, 1.1);
+                }
                 PinNames(context, definition, Brushes.White);
                 return;
             }
@@ -222,7 +229,14 @@ public static partial class PartArt
                 var center = new Point(2, -3.2);
                 var encoder = run?.Part<RotaryEncoder>(part.Id);
                 bool pressed = encoder?.Pressed ?? false;
-                context.DrawEllipse(pressed ? Brushes.DimGray : Brushes.Black, Outline, center, 1.8, 1.8);
+                if (pressed)
+                {
+                    DrawPressed(context, center, 1.6);
+                }
+                else
+                {
+                    context.DrawEllipse(Brushes.Black, Outline, center, 1.8, 1.8);
+                }
                 // The knob's mark turns 18° a detent (20 detents a turn).
                 double angle = (encoder?.Position ?? 0) * Math.PI / 10 - Math.PI / 2;
                 context.DrawLine(new Pen(Brushes.White, 0.2, lineCap: PenLineCap.Round), center,

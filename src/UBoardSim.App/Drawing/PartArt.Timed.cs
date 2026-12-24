@@ -155,8 +155,14 @@ public static partial class PartArt
                 {
                     var key = RemoteButton(i);
                     bool held = 0.5 <= (run?.Controls(part.Id)?.Get(i) ?? 0);
-                    context.DrawRectangle(held ? Brushes.Orange : 0 == i ? Brushes.IndianRed : Brushes.Silver, null,
-                        key, 0.5, 0.5);
+                    if (held)
+                    {
+                        DrawPressed(context, key, 0.5);
+                    }
+                    else
+                    {
+                        context.DrawRectangle(0 == i ? Brushes.IndianRed : Brushes.Silver, null, key, 0.5, 0.5);
+                    }
                     var text = new FormattedText(buttons[i].Label, CultureInfo.InvariantCulture,
                         FlowDirection.LeftToRight, Sans, 0.5, Brushes.Black);
                     context.DrawText(text, new Point(key.Center.X - text.Width / 2, key.Center.Y - text.Height / 2));

@@ -387,7 +387,7 @@ records the program file's path, relative to the project file, and loads it when
 builds the circuit from the nets and powers the board on; the design runs at real time while the computer keeps up
 (the status bar shows the speed). While it runs, LEDs light, the 7-segment digit and the screen show what the
 circuit drives, a click on a keypad key or a pushbutton holds it down until the mouse button is released (with Shift, until the next click on it, so
-that several can be down at once), the board's reset button works, and the status bar gives the voltage of the pin under the mouse. The Serial Monitor shows what the board sends
+that several can be down at once) and draws it in orange, the board's reset button works, and the status bar gives the voltage of the pin under the mouse. The Serial Monitor shows what the board sends
 and sends a line to it, with the line ending and baud rate chosen below it. A bare chip gets a Serial Monitor from its
 properties: Serial Monitor TX is the chip pin the program's serial output leaves on (software serial on any pin, or
 the USART's TXD), Serial Monitor RX the pin it drives (through 1 kΩ, as the Uno's adapter does), and Baud its rate.

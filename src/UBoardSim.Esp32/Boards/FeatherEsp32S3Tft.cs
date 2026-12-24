@@ -314,10 +314,16 @@ public sealed class FeatherEsp32S3Tft
     /// at its level; released, the pin's pulls and output decide it again.</summary>
     public void SetButton(FeatherButton button, bool pressed)
     {
+        if (pressed) pressedButtons.Add(button);
+        else pressedButtons.Remove(button);
         if (pressed) Chip.Bus.Peripherals.Gpio.SetInput(button.Gpio, button.PressedHigh);
         else Chip.Bus.Peripherals.Gpio.ReleaseInput(button.Gpio);
         Chip.Bus.InterruptsDirty = true;
     }
+
+    readonly HashSet<FeatherButton> pressedButtons = [];
+
+    public bool IsPressed(FeatherButton button) => pressedButtons.Contains(button);
 
     /// <summary>The fraction of time a pin drives high, from 0 to 1: the duty cycle of its PWM, or 1 or 0 for a plain
     /// output; 0 when it is not an output. The red LED is GPIO13.</summary>

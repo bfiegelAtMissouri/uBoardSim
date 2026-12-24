@@ -81,7 +81,14 @@ public static partial class PartArt
         for (int index = 0; layout.Buttons.Count > index; ++index)
         {
             var place = FeatherButton(definition.Type, index);
-            context.DrawRectangle(Brushes.WhiteSmoke, Outline, place, 0.15, 0.15);
+            if (true == session?.Board.IsPressed(layout.Buttons[index]))
+            {
+                DrawPressed(context, place, 0.15);
+            }
+            else
+            {
+                context.DrawRectangle(Brushes.WhiteSmoke, Outline, place, 0.15, 0.15);
+            }
             Label(context, layout.Buttons[index].Label, place.TopRight + new Vector(0.1, 0.15), 0.35, Brushes.White);
         }
         Label(context, EspParts.FeatherS3ReverseTft == definition.Type ? "Feather S3 Reverse TFT" : "Feather S3 TFT",
@@ -93,7 +100,7 @@ public static partial class PartArt
             string name = "3V_2" == pin.Name ? "3V" : pin.Name;
             // The names outside the board, clear of the display.
             bool lower = 0 < pin.Y;
-            Vertical(context, name, new Point(pin.X - 0.2, lower ? pin.Y + 0.5 : pin.Y - 0.5), 0.34, lower);
+            Vertical(context, name, new Point(pin.X - 0.2, lower ? pin.Y + 0.7 : pin.Y - 0.7), 0.42, lower, Brushes.Black);
         }
     }
 }

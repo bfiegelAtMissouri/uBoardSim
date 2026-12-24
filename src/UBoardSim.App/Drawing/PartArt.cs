@@ -28,6 +28,23 @@ public static partial class PartArt
     private static readonly IBrush SegmentOff = new SolidColorBrush(Color.FromRgb(0x4A, 0x2A, 0x2A));
     private static readonly IBrush SegmentOn = new SolidColorBrush(Color.FromRgb(0xFF, 0x30, 0x20));
     private static readonly IPen Outline = new Pen(Brushes.Black, 0.06);
+
+    /// <summary>A button, key, or knob that is held down: orange, with a glowing ring around it, so that one that Shift and a click
+    /// left down stands out.</summary>
+    private static readonly IBrush PressedBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x90, 0x10));
+
+    private static readonly IPen PressedRing = new Pen(PressedBrush, 0.18), PressedGlow = new Pen(new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xB0, 0x30)), 0.5);
+
+    private static void DrawPressed(DrawingContext context, Rect button, double radius)
+    {
+        context.DrawRectangle(null, PressedGlow, button.Inflate(0.35), radius + 0.35, radius + 0.35);
+        context.DrawRectangle(null, PressedRing, button.Inflate(0.18), radius + 0.18, radius + 0.18);
+        context.DrawRectangle(PressedBrush, Outline, button, radius, radius);
+    }
+
+    private static void DrawPressed(DrawingContext context, Point center, double radius) =>
+        DrawPressed(context, new Rect(center.X - radius, center.Y - radius, 2 * radius, 2 * radius), radius);
+
     private static readonly IPen LeadPen = new Pen(LegBrush, 0.12, lineCap: PenLineCap.Round);
     private static readonly IPen RedRail = new Pen(Brushes.Red, 0.08);
     private static readonly IPen BlueRail = new Pen(Brushes.RoyalBlue, 0.08);
@@ -353,11 +370,16 @@ public static partial class PartArt
             {
                 char face = KeypadFaces[row][column];
                 bool pressed = null != keypad && keypad.IsPressed(keypad.Layout[row, column]);
-                IBrush brush = char.IsDigit(face)
-                    ? new SolidColorBrush(pressed ? Color.FromRgb(0x10, 0x40, 0x90) : Color.FromRgb(0x20, 0x60, 0xC0))
-                    : new SolidColorBrush(pressed ? Color.FromRgb(0x90, 0x10, 0x10) : Color.FromRgb(0xD0, 0x30, 0x30));
                 var key = KeypadKey(row, column);
-                context.DrawRectangle(brush, Outline, key, 0.5, 0.5);
+                if (pressed)
+                {
+                    DrawPressed(context, key, 0.5);
+                }
+                else
+                {
+                    var color = char.IsDigit(face) ? Color.FromRgb(0x20, 0x60, 0xC0) : Color.FromRgb(0xD0, 0x30, 0x30);
+                    context.DrawRectangle(new SolidColorBrush(color), Outline, key, 0.5, 0.5);
+                }
                 Label(context, face.ToString(), new Point(key.X + 1.9, key.Y + 1.1), 2.4, Brushes.White);
             }
         }
@@ -490,7 +512,7 @@ public static partial class PartArt
         _ => $"{ohms:0}",
     };
 
-    /// <summary>A tactile pushbutton: a black square body with a round cap, darker while pressed.</summary>
+    /// <summary>A tactile pushbutton: a black square body with a round cap.</summary>
     private static void DrawPushbutton(DrawingContext context, PartInstance part, PartDefinition definition,
         RunState? run)
     {
@@ -498,7 +520,15 @@ public static partial class PartArt
         context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x30, 0x30, 0x30)), Outline,
             new Rect(new Point(-0.5, -0.3), new Point(2.5, 3.3)), 0.15, 0.15);
         bool pressed = run?.Pushbutton(part.Id)?.IsPressed ?? false;
-        context.DrawEllipse(pressed ? Brushes.DimGray : Brushes.Silver, Outline, new Point(1, 1.5), 0.9, 0.9);
+        var cap = new Point(1, 1.5);
+        if (pressed)
+        {
+            DrawPressed(context, cap, 0.8);
+        }
+        else
+        {
+            context.DrawEllipse(Brushes.Silver, Outline, cap, 0.9, 0.9);
+        }
     }
 
     private static void DrawLegs(DrawingContext context, PartDefinition definition)
@@ -758,10 +788,10 @@ public static partial class PartArt
     }
 
     /// <summary>Text running up the page (or down, below a header), as pin names are printed.</summary>
-    private static void Vertical(DrawingContext context, string text, Point origin, double size, bool downward)
+    private static void Vertical(DrawingContext context, string text, Point origin, double size, bool downward, IBrush? brush = null)
     {
         var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Sans, size,
-            Brushes.White);
+            brush ?? Brushes.White);
         var turn = downward
             ? Matrix.CreateRotation(Math.PI / 2) * Matrix.CreateTranslation(origin.X + 0.6, origin.Y)
             : Matrix.CreateRotation(-Math.PI / 2) * Matrix.CreateTranslation(origin.X, origin.Y);
