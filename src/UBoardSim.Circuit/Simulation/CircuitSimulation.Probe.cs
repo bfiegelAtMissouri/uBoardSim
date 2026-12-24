@@ -73,6 +73,11 @@ public sealed partial class CircuitSimulation
         return new Multimeter(element.Amps, () => Time, () => IsUnknown(first) || IsUnknown(second), changed => [Watch(first, changed), Watch(second, changed)]);
     }
 
+    /// <summary>The resistance between two pins as an ohmmeter reads it with the circuit's power off and its switches as they are
+    /// now: through resistors, potentiometers, closed switches, and coils, but not through LEDs, chips' pins, or supplies.
+    /// Infinity when nothing joins them.</summary>
+    public double Ohms(PinRef first, PinRef second) => ElectricalNetwork.Resistance(NodeOf(first), NodeOf(second), OpenOhms);
+
     /// <summary>The parts whose current a meter reads (<see cref="CreateAmmeter"/>), in the project's order.</summary>
     public IReadOnlyList<string> CurrentParts => currentElements.Keys.ToArray();
 

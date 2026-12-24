@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Rendering;
 using UBoardSim.Circuit;
+using UBoardSim.Circuit.Boards;
 using UBoardSim.Circuit.Modules;
 using UBoardSim.Circuit.Simulation;
 using UBoardSim.Components;
@@ -50,6 +51,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private PinRef? heldPin;
     private readonly HashSet<PinRef> touchedPins = [];
     private (UBoardSim.Esp32.Boards.FeatherEsp32S3Tft Board, UBoardSim.Esp32.Boards.FeatherButton Button)? heldFeatherButton;
+    private PicoBoard? heldBootsel;
     private PinRef? hoverPin;
     private Netlist? netlist;
     private bool moved;
@@ -838,7 +840,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     /// </summary>
     private void KeepPressed()
     {
-        if (null == pressedKey && null == pressedButton && null == heldControl && null == heldFeatherButton && null == heldPin)
+        if (null == pressedKey && null == pressedButton && null == heldControl && null == heldFeatherButton && null == heldBootsel && null == heldPin)
         {
             return;
         }
@@ -846,6 +848,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         pressedButton = null;
         heldControl = null;
         heldFeatherButton = null;
+        heldBootsel = null;
         heldPin = null;
         Status?.Invoke("Held down. Click it without Shift to let it go.");
     }
@@ -884,6 +887,12 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             heldFeatherButton.Value.Board.SetButton(heldFeatherButton.Value.Button, false);
             heldFeatherButton = null;
+        }
+        if (null != heldBootsel)
+        {
+            heldBootsel.Bootsel = false;
+            heldBootsel = null;
+            InvalidateVisual();
         }
         gesture = Gesture.None;
         wireStart = null;
@@ -1145,6 +1154,14 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                     return true;
                 }
             }
+        }
+        if (Run?.Part<PicoBoard>(part.Id) is { } pico && PartArt.PicoBootsel.Contains(local))
+        {
+            pico.Bootsel = true;
+            heldBootsel = pico;
+            gesture = Gesture.PressKey;
+            InvalidateVisual();
+            return true;
         }
         if (Run?.Part<UBoardSim.Esp32.Boards.ArduinoNanoEsp32>(part.Id) is { } nano && PartArt.NanoEsp32Reset.Contains(local))
         {

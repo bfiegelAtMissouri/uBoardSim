@@ -118,4 +118,32 @@ public class CortexM0PlusTests
         core.Step();                            // UDF in HardFault
         Assert.True(core.LockedUp);
     }
+
+    [Theory(DisplayName = "Cortex-M0+: SysTick's handler starts 15 cycles after the timer reaches 0, whatever instruction it interrupts, as on a Pico")]
+    [InlineData("00BF")]                        // nop
+    [InlineData("2368")]                        // ldr r3, [r4]
+    [InlineData("2360")]                        // str r3, [r4]
+    [InlineData("FFE7")]                        // b to the next instruction
+    [InlineData("0FCC103C")]                    // ldm r4!, {r0-r3}; subs r4, #16
+    public void SysTickEntry(string instructions)
+    {
+        for (uint reload = 40; 48 > reload; ++reload)
+        {
+            var bus = new ArmTestBus();
+            bus.Write32(0x2000_0000, 0x2000_8000);
+            bus.Write32(0x2000_0004, 0x2000_0101);
+            bus.Write32(0x2000_003C, 0x2000_0081);
+            byte[] row = Convert.FromHexString(instructions);
+            for (int at = 0x100; 0x300 > at; at += row.Length) row.CopyTo(bus.Ram, at);
+            var core = new CortexM0Plus(bus);
+            core.Reset(ArmTestBus.RamBase);
+            core.SetRegister(4, 0x2000_1000);
+            core.WriteSystemRegister(0xE000_E014, reload);
+            core.WriteSystemRegister(0xE000_E018, 0);
+            core.WriteSystemRegister(0xE000_E010, 7);
+            for (int steps = 0; 100 > steps && 0 == core.Ipsr; ++steps) core.Step();
+            Assert.Equal(CortexM0Plus.ExceptionSysTick, core.Ipsr);
+            Assert.Equal(15u, reload + 1 - core.ReadSystemRegister(0xE000_E018));
+        }
+    }
 }

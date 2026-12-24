@@ -18,13 +18,13 @@ namespace UBoardSim.App;
 /// clamp meter does). The reading is
 /// the average over the simulation's time since the last reading, three readings a second, so a PWM output reads
 /// as its average as on a real meter; below it are the value now and the least and greatest values since the leads
-/// were placed.
+/// were placed. Resistance is read as with the design's power off (<see cref="CircuitSimulation.Ohms"/>).
 /// </summary>
 public sealed class MeterView : UserControl
 {
     private readonly Func<CircuitSimulation?> source;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(333) };
-    private readonly ComboBox modeBox = new() { ItemsSource = new[] { "DC volts", "DC current" }, SelectedIndex = 0, MinWidth = 120 };
+    private readonly ComboBox modeBox = new() { ItemsSource = new[] { "DC volts", "DC current", "Resistance" }, SelectedIndex = 0, MinWidth = 120 };
     private readonly AutoCompleteBox redBox = new() { PlaceholderText = "Red lead: a pin, such as uno.D13", MinWidth = 220, FilterMode = AutoCompleteFilterMode.Contains };
     private readonly AutoCompleteBox blackBox = new() { PlaceholderText = "Black lead: a pin, such as uno.GND1", MinWidth = 220, FilterMode = AutoCompleteFilterMode.Contains };
     private readonly ComboBox partBox = new() { MinWidth = 160 };
@@ -74,7 +74,14 @@ public sealed class MeterView : UserControl
         set => modeBox.SelectedIndex = value ? 1 : 0;
     }
 
-    /// <summary>The leads' pins as "part.pin", for volts.</summary>
+    /// <summary>Whether the meter reads resistance.</summary>
+    public bool Resistance
+    {
+        get => 2 == modeBox.SelectedIndex;
+        set => modeBox.SelectedIndex = value ? 2 : 0;
+    }
+
+    /// <summary>The leads' pins as "part.pin", for volts and resistance.</summary>
     public string Red
     {
         get => redBox.Text ?? "";
@@ -137,6 +144,17 @@ public sealed class MeterView : UserControl
             detailText.Text = "Run the design to measure it.";
             return;
         }
+        if (Resistance)
+        {
+            Disconnect();
+            bool placed = Parse(Red, simulation) is not null && Parse(Black, simulation) is not null;
+            double ohms = placed ? simulation.Ohms(Parse(Red, simulation)!.Value, Parse(Black, simulation)!.Value) : 0;
+            readingText.Text = !placed ? "----" : MostOhms < ohms ? "OL" : FormatOhms(ohms);
+            detailText.Text = !placed ? "Type or choose a pin for each lead."
+                : MostOhms < ohms ? "Open: no resistor, coil, or closed switch joins these pins."
+                : "As with the power off: every path through resistors, coils, and closed switches counts, LEDs and chips do not.";
+            return;
+        }
         string key = Current ? $"A {Part}" : $"V {Red} {Black}";
         if (key != meterKey)
         {
@@ -169,6 +187,16 @@ public sealed class MeterView : UserControl
         var (minimum, maximum) = meter.Range;
         readingText.Text = Format(average, unit);
         detailText.Text = $"Now {Format(meter.Instant, unit)}   least {Format(minimum, unit)}   greatest {Format(maximum, unit)}";
+    }
+
+    /// <summary>The most a meter's highest range reads, 40 MΩ; above it the meter shows OL.</summary>
+    private const double MostOhms = 40e6;
+
+    /// <summary>A resistance in Ω, kΩ, or MΩ.</summary>
+    public static string FormatOhms(double ohms)
+    {
+        var (scale, unit, decimals) = 999.95 > ohms ? (1.0, " Ω", "0.0") : 999_950 > ohms ? (1e3, " kΩ", "0.000") : (1e6, " MΩ", "0.000");
+        return (ohms / scale).ToString(decimals, CultureInfo.InvariantCulture) + unit;
     }
 
     /// <summary>A reading with three decimals in V or A, or in mV or mA below 1.</summary>

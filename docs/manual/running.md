@@ -7,7 +7,7 @@ not rewire them. **Reset** presses the board's reset button.
 
 | Part | What to do |
 |:--|:--|
-| Pushbutton, keypad key, a board's own buttons | Hold the mouse button down on it |
+| Pushbutton, keypad key, a board's own buttons (BOOTSEL, BOOT) | Hold the mouse button down on it |
 | Two buttons at once | **Shift+click** the first. It stays down until you click it again |
 | Slide switch, DIP switch | Click it |
 | Rotary encoder | Click its left or right half to turn it, and its center to press it |

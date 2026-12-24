@@ -409,8 +409,12 @@ and RP-1, RP-3, RP-4, RP-6, RP-8, RP-9, and RP-13 by a second program (tools/mea
   settings of each, with its blend and clamp modes (tools/measurements/rp2350_sio); the RP2040 shifts where the RP2350
   rotates, by the data sheet. GPIO_HI_OUT and GPIO_HI_OE do not drive the QSPI pins. Reading an empty FIFO gives the old
   word in the place read next, and the FIFO holds 8 words, as measured. Exceptions take 15 cycles to enter, 9 to return,
-  and 0 from a return to the next entry, fitted to a Pico with core 1 disturbing it by a cycle or two; a GPIO's edge
-  raises its interrupt 2 cycles later than here. GPIO_IN's synchronizer is in RP-9.
+  and 0 from a return to the next entry, as measured. SysTick's handler starts 15 cycles after the timer reaches 0 whatever
+  instruction it interrupts (an LDM of 4 words too), because the entry overlaps the instruction's last cycles; here
+  other interrupts wait for the instruction to end, and an LDM the entry cuts short is not run again after the return, as
+  the core's manual says it is. A Pico takes 2 cycles more than the simulator for a DSB and an ISB that follow the store that
+  makes an interrupt pending (unexplained), and a GPIO's edge raises its interrupt 2 cycles later than here. GPIO_IN's
+  synchronizer is in RP-9.
 - **RP-9. GPIO, pads, and IO_QSPI.** SIO's GPIO_IN and the PIO blocks (RP-17) read each GPIO input through a 2-cycle
   synchronizer, which SYSCFG PROC_IN_SYNC_BYPASS bypasses for GPIO_IN. Measured on a Raspberry Pi Pico, with GPIO 6 an
   SIO output, code in SRAM, and interrupts off: a store to GPIO_OUT_SET, then n NOPs, then a load of GPIO_IN, reads bit
@@ -1594,8 +1598,7 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
 - **B3. The RP2350's pads use the RP2040's values.** The input thresholds, pull resistors, and output resistance of
   the Pico 2's header pins are the RP2040 datasheet's, not checked against the RP2350 datasheet or a Pico 2.
 - **B4. The Pico boards' power and buttons.** The boards are always powered from USB: VBUS, VSYS, and 3V3 are fixed,
-  so a supply wired to VSYS is reported as a short, and 3V3_EN held low does not turn off 3V3. BOOTSEL cannot be
-  pressed on the breadboard (the Pico window has it). The Pico W and Pico 2 W are not offered.
+  so a supply wired to VSYS is reported as a short, and 3V3_EN held low does not turn off 3V3. The Pico W and Pico 2 W are not offered.
 
 ## Parts planned but not built
 
@@ -1777,8 +1780,7 @@ accuracy or appearance.
 What the simulator's own code still needs, first to last:
 
 1. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
-2. The RP2040: its exception and shared-SRAM times compared with the Pico's (tools/measurements/rp_core/measured_rp2040.txt), then
-   what is left of the other RP entries.
+2. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
 3. The ESP32-S3: the TWAI, the LCD and camera controller, the SD/MMC host, then the other S3 entries.
 4. The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
 5. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (TWAI on its pads, the ULP, the

@@ -528,6 +528,55 @@ public sealed class ElectricalNetwork
         islands = null;
     }
 
+    /// <summary>The resistance from <paramref name="a"/> to <paramref name="b"/> through the conductances alone, with every supply,
+    /// output, and semiconductor disconnected, as an ohmmeter reads a circuit whose power is off; infinity when no path joins
+    /// them. A conductance above <paramref name="openOhms"/> is an open switch.</summary>
+    public static double Resistance(Node a, Node b, double openOhms)
+    {
+        if (a == b) return 0;
+        var position = new Dictionary<Node, int> { [a] = 0 };
+        var reached = new List<Node> { a };
+        for (int i = 0; reached.Count > i; ++i)
+        {
+            foreach (var element in reached[i].Elements)
+            {
+                if (element is not Conductance path || openOhms <= path.Ohms) continue;
+                var other = path.A == reached[i] ? path.B : path.A;
+                if (position.TryAdd(other, reached.Count)) reached.Add(other);
+            }
+        }
+        if (!position.TryGetValue(b, out int end)) return double.PositiveInfinity;
+
+        // 1 A into a and out of b, with b at 0 V: a's voltage is the resistance. The nodes' equations, b's left out.
+        int count = reached.Count;
+        var equations = new double[count, count + 1];
+        for (int row = 0; count > row; ++row)
+        {
+            foreach (var element in reached[row].Elements)
+            {
+                if (element is not Conductance path || openOhms <= path.Ohms || path.A == path.B) continue;
+                equations[row, row] += 1 / path.Ohms;
+                equations[row, position[path.A == reached[row] ? path.B : path.A]] -= 1 / path.Ohms;
+            }
+        }
+        for (int column = 0; count >= column; ++column) equations[end, column] = end == column ? 1 : 0;
+        for (int row = 0; count > row; ++row)
+            if (end != row) equations[row, end] = 0;
+        equations[0, count] = 1;
+        // Node a's equation is solved last, so its voltage is the first the elimination leaves.
+        for (int pivot = count - 1; 0 < pivot; --pivot)
+        {
+            for (int row = 0; pivot > row; ++row)
+            {
+                double share = equations[row, pivot] / equations[pivot, pivot];
+                if (0 == share) continue;
+                for (int column = 0; pivot >= column; ++column) equations[row, column] -= share * equations[pivot, column];
+                equations[row, count] -= share * equations[pivot, count];
+            }
+        }
+        return equations[0, count] / equations[0, 0];
+    }
+
     private void BuildIslands()
     {
         islands = [];

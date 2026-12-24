@@ -67,7 +67,8 @@ default console), and sends to both; Run > Press Reset resets the chip. The boar
 (64 cycles of each core, or every core asleep until its next event) in turns with the design's other
 microcontrollers and parts, so its pins change on the round boundaries, within about half a microsecond. GP23 to GP25
 and GP29 are the board's own (the regulator's mode, VBUS sense, the LED, and VSYS / 3), and the LED on GP25 lights on
-the drawing.
+the drawing. BOOTSEL is held while the mouse button is down on it, or, with Shift, until the next click; programs can read it, but
+holding it through a reset does not give the board its USB drive.
 
 ### Seeed XIAO ESP32C3
 

@@ -174,7 +174,9 @@ current through a resistor (from lead 1 to lead 2), an LED or diode (from A to K
 opening the circuit, as a clamp meter does. Three times a second it shows the average over the simulation's time since the last reading, so a PWM
 output reads as its average, as on a real meter, with the value now and the least and greatest values since the leads
 were placed. It shows "unknown" on a net where the solver found no voltage (GAPS.md, N1), as the status bar does under the mouse.
-Resistance is not measured.
+Resistance reads the ohms between the two leads as a real meter does on a circuit whose power is off: every path through
+resistors, potentiometers, coils, and switches that are closed now, but none through LEDs, other semiconductors, chips' pins, or the
+supplies. Above 40 MΩ it shows OL.
 
 ## The browser version
 

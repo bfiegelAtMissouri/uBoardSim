@@ -12,7 +12,10 @@ The **Meter** tab at the bottom is a multimeter.
 - **DC current** reads the current through a resistor, an LED, a diode, or a transistor. You do not have to open the circuit, as
   you would on a real bench.
 
-The large number is an average, as on a real meter, so a PWM output reads between 0 and the supply. The value now, the least, and the greatest are
+- **Resistance** reads the ohms between two pins, as with the power off. Everything that joins the pins counts, so a resistor with
+  another path around it reads less than its own value, as on a bench. **OL** means nothing joins them, a good way to find a missing wire.
+
+For volts and current, the large number is an average, as on a real meter, so a PWM output reads between 0 and the supply. The value now, the least, and the greatest are
 beside it.
 
 ![The meter reading the current through a resistor that a PWM output drives](images/meter.png)

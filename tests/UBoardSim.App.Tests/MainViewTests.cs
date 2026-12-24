@@ -381,6 +381,12 @@ public class MainViewTests
         Assert.True(sawOn && sawOff);
         Gui.Settle();
         Gui.Screenshot(window, "pico-breadboard");
+        var pico = view.Runner.Simulation.Part<UBoardSim.Circuit.Boards.PicoBoard>("pico");
+        var bootsel = WindowPoint(window, PartArt.PicoBootsel.Center + new Vector(10, 2));
+        window.MouseDown(bootsel, MouseButton.Left);
+        Assert.True(pico.Bootsel);
+        window.MouseUp(bootsel, MouseButton.Left);
+        Assert.False(pico.Bootsel);
         view.Stop();
     });
 
@@ -1912,6 +1918,15 @@ public class MainViewTests
         Assert.StartsWith("4.", meter.Reading);
         Assert.EndsWith(" mA", meter.Reading);
         Gui.Screenshot(window, "meter");
+        meter.Resistance = true;
+        meter.Red = "r1.1";
+        meter.Black = "r1.2";
+        meter.Refresh();
+        Assert.EndsWith("0.0 Ω", meter.Reading);
+        meter.Black = "uno.GND3";
+        meter.Red = "uno.5V";
+        meter.Refresh();
+        Assert.Equal("OL", meter.Reading);
         view.Stop();
         analyzer.Poll();
         Assert.Same(capture, analyzer.Capture);

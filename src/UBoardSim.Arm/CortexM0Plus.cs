@@ -38,6 +38,10 @@ public sealed partial class CortexM0Plus
     /// <summary>Whether the last instruction returned from an exception, or stored to NVIC_ISPR.</summary>
     bool justReturned, justPended;
 
+    /// <summary>The cycles the last instruction, without its bus waits, went on after SysTick raised its interrupt. The entry overlaps
+    /// them, so a handler starts at the same time whatever instruction SysTick interrupts (tools/measurements/rp_core).</summary>
+    int cyclesSinceSysTick;
+
     readonly IArmBus bus;
     readonly uint[] r = new uint[16];
     uint msp, psp;
@@ -305,15 +309,21 @@ public sealed partial class CortexM0Plus
         if (0 != exception)
         {
             int cycles = EnterException(exception, r[15]);
-            if (!LockedUp) cycles = justReturned ? 0 : cycles + (slept ? 1 : 0) - (justPended ? 1 : 0);
+            int overlap = justPended ? 1 : ExceptionSysTick == exception ? Math.Min(cyclesSinceSysTick, EntryCycles - 1) : 0;
+            if (!LockedUp) cycles = justReturned ? 0 : cycles + (slept ? 1 : 0) - overlap;
             justReturned = justPended = false;
+            cyclesSinceSysTick = 0;
             return Tick(cycles + bus.TakeWaitCycles());
         }
         justReturned = justPended = false;
+        cyclesSinceSysTick = 0;
         uint pc = r[15];
         try
         {
-            return Tick(Execute() + bus.TakeWaitCycles());
+            int cycles = Execute();
+            int total = Tick(cycles + bus.TakeWaitCycles());
+            cyclesSinceSysTick = Math.Min(cyclesSinceSysTick, cycles - 1);
+            return total;
         }
         catch (ArmBusException)
         {
@@ -376,7 +386,11 @@ public sealed partial class CortexM0Plus
             {
                 // COUNTFLAG, and the interrupt with TICKINT.
                 sysTickControl |= 1u << 16;
-                if (0 != (sysTickControl & 2)) SetPending(ExceptionSysTick);
+                if (0 != (sysTickControl & 2))
+                {
+                    SetPending(ExceptionSysTick);
+                    cyclesSinceSysTick = (int)Math.Min(ticks, int.MaxValue);
+                }
             }
         }
     }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.Circuit;
+using UBoardSim.Circuit.Electrical;
 using UBoardSim.Circuit.Simulation;
 
 namespace UBoardSim.Tests;
@@ -414,6 +415,32 @@ public class CircuitSimulationTests
         Assert.Empty(capture.EdgesOf(1));
         Assert.False(capture.StartLevels[1]);
         Assert.Equal(1.0 / 1000 + capture.StartSeconds, capture.EndSeconds, 6);
+    }
+
+    [Fact(DisplayName = "Circuit: an ohmmeter reads series, parallel, and bridge resistances through closed switches only, and an open circuit as infinite")]
+    public void Resistances()
+    {
+        var network = new ElectricalNetwork();
+        var nodes = Enumerable.Range(0, 5).Select(i => network.AddNode($"n{i}")).ToArray();
+        double Ohms(int a, int b) => ElectricalNetwork.Resistance(nodes[a], nodes[b], CircuitSimulation.OpenOhms);
+        network.Fix(nodes[3], 5);
+        network.Add(new Conductance(nodes[0], nodes[1], 1000));
+        network.Add(new Conductance(nodes[1], nodes[3], 3000));
+        Assert.Equal(4000, Ohms(0, 3), 6);
+        network.Add(new Conductance(nodes[0], nodes[2], 2000));
+        network.Add(new Conductance(nodes[2], nodes[3], 1000));
+        Assert.Equal(1 / (1 / 4000.0 + 1 / 3000.0), Ohms(0, 3), 6);
+        // The bridge's switch closed: 1000 and 2000 in parallel, then 3000 and 1000.
+        var bridge = network.Add(new Conductance(nodes[1], nodes[2], CircuitSimulation.OpenOhms));
+        Assert.Equal(1 / (1 / 4000.0 + 1 / 3000.0), Ohms(3, 0), 6);
+        bridge.SetOhms(1e-3);
+        Assert.Equal(2000 / 3.0 + 750, Ohms(3, 0), 2);
+        Assert.Equal(double.PositiveInfinity, Ohms(0, 4));
+        Assert.Equal(0, Ohms(2, 2));
+
+        var simulation = Run(LedOnD13, "loop:\nrjmp loop\n");
+        Assert.True(double.IsInfinity(simulation.Ohms(new("led1", "A"), new("led1", "K"))));
+        Assert.Equal(330, simulation.Ohms(new("r1", "1"), new("r1", "2")), 6);
     }
 
     [Fact(DisplayName = "Circuit: a voltmeter on a pin toggled at 50% reads half its high level on average, and an ammeter on the resistor half its current")]

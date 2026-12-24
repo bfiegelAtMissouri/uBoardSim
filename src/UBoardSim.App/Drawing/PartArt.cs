@@ -299,6 +299,9 @@ public static partial class PartArt
     /// USB end) to x = 19, in rows at y = 0 and y = 7.</summary>
     private static readonly Rect PicoBody = new(new Point(-1.5, -0.65), new Point(20.5, 7.65));
 
+    /// <summary>A Pico's BOOTSEL button.</summary>
+    public static readonly Rect PicoBootsel = new(3.0, 4.3, 1.4, 1.2);
+
     private static readonly IBrush PicoBrush = new SolidColorBrush(Color.FromRgb(0x1E, 0x6B, 0x35));
 
     private static void DrawPico(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
@@ -310,7 +313,14 @@ public static partial class PartArt
         Label(context, pico2 ? "RP2350" : "RP2040", new Point(8.75, 3.15), 0.5, Brushes.LightGray);
         Label(context, pico2 ? "Pico 2" : "Pico", new Point(13.2, 3.0), 1.0, Brushes.White);
         // BOOTSEL, and the LED on GP25.
-        context.DrawRectangle(Brushes.WhiteSmoke, Outline, new Rect(3.0, 4.3, 1.4, 1.2), 0.15, 0.15);
+        if (true == run?.Part<PicoBoard>(part.Id)?.Bootsel)
+        {
+            DrawPressed(context, PicoBootsel, 0.15);
+        }
+        else
+        {
+            context.DrawRectangle(Brushes.WhiteSmoke, Outline, PicoBootsel, 0.15, 0.15);
+        }
         Label(context, "BOOTSEL", new Point(2.6, 5.6), 0.35, Brushes.White);
         double brightness = run?.Part<PicoBoard>(part.Id)?.LedBrightness ?? 0;
         var ledColor = Color.FromRgb((byte)(0x30 + 0xCF * brightness), (byte)(0x60 + 0x9F * brightness), 0x30);
