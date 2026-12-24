@@ -322,6 +322,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 | `DebugSetupTests` | The menu command that sets up debugging in the editors: `launch.json` and `debug_custom.json` with the newest installed GDB, in the sketch's folder and not the export's; a second use changing only its own entries and keeping comments; an AVR board with and without avr-gdb; and what it says when it cannot |
 | `ProgramEditorTests` | Edit program: the editor it starts on Windows, macOS, and Linux, with and without VS Code; and the button for programs that are text |
 | `ManualTests` | The manual's first circuit, wired as its page says and running the page's program, lights its LED while the button is down; `blink.S` inverts pin 13 every half second; and every link in the README, the manual, and the reference leads to a file and a heading that exist |
+| `UcsimManualTests` | Each program on the manual's uCSim pages assembles without a message and does what its page says, and the exercise page's file passes the 68HC11 page's program |
 | `SpeedMeterTests`, `TerminalFilterTests` | The status line's time, and its speed only while a run cannot keep up, steady when the speed swings; the terminal control sequences left out of the Serial Monitor |
 | `SimulationRunnerTests` | A debugger stepping many times within a tick of the window's loop, and a halted design standing still; a simulation behind real time running nearly all the time, with the window's input between its turns |
 

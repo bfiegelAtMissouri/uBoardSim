@@ -38,28 +38,25 @@ SUM     RMB   1
 3. Press **Back** (Shift+F11) to undo a step.
 4. Press **Run** (F5) to go to the end. SUM is $2A in the Variable Watch.
 
-**Explain** opens the help page of the next instruction. Double-click a line in the List View to stop there.
+Nothing you do here can break anything. Change the numbers, assemble again, and see what moves.
 
-## The panels
+## Where to go next
 
-Click a panel's title to fold or open it, and use the arrows in the title to move it.
-
-| Panel | Shows |
+| Page | What it covers |
 |:--|:--|
-| CPU | Registers and flags, which you can change |
-| Variable Watch, Stack, Memory | What the program stores, with the last change in red |
-| I/O Registers | Every port and peripheral, with LEDs; click an input to change its level |
-| Serial Port | What the program sends, and a box to send to it (ATmega328P and ESP32-C3) |
-| Pin Scope | Pins as waveforms, with frequency and duty cycle |
-| Memory Map | Where code, data, and empty space are |
-| Number Converter | One number in hex, decimal, binary, and ASCII |
+| [Writing and running programs](ucsim-programs.md) | The editor's colors, error messages, stepping, breakpoints, and what the panels tell you |
+| [The 68HC11](ucsim-68hc11.md) | Addressing modes, tables, subroutines, the stack, the display and keypad, and interrupts |
+| [The ATmega328P, ESP32-C3, and RP2040](ucsim-gnu.md) | The same program on each, subroutines, pins, timers, and the serial port |
+| [Exercises](ucsim-exercises.md) | Checking your program, and writing exercises for others |
 
-![Stepping through a RISC-V program](images/ucsim-riscv.png)
+The **Help** tab in the app has every instruction of the chosen processor, with its forms, bytes, cycles, and flags. The
+[reference](../reference/ucsim.md) has the full details, with the places where uCSim differs from Wookie.
 
-## Mistakes a real chip does not show
+## Opening and saving
 
-uCSim stops with a message when a program reads memory it never wrote, runs past its end, or lets the stack run into its
-variables. On a chip these only show up later, as odd behavior.
+Programs are plain text files, `.asm` for the 68HC11 and `.S` for the others. **Save** (Ctrl+S) keeps the program, and **Save LST** the
+listing, which any editor can print. In the browser version, Chrome and Edge ask where to save; on an iPad, copy the text out of the editor
+instead.
 
 ## Shortcuts
 
@@ -70,14 +67,6 @@ variables. On a chip these only show up later, as odd behavior.
 | F11 or Space | Step (Space when the cursor is not in a text box) |
 | Shift+F11 | Step back |
 | F1, F2 | Smaller, larger code |
-| Ctrl+S | Save |
+| Ctrl+N, Ctrl+L, Ctrl+S | New, open, save |
 
-## Checking an exercise
-
-If your instructor gave you an exercise file, open it in the **Check Exercise** tab and press **Check**. Each check that did not pass comes with a
-hint. Passing all of them does not mean that the exercise is complete, and the report says what it did not look at.
-
-## More
-
-The **Help** tab holds a longer guide and every instruction. The [reference](../reference/ucsim.md) has the full details, with the
-places where uCSim differs from Wookie.
+On a Mac, Cmd works in place of Ctrl.

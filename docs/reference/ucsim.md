@@ -1,6 +1,6 @@
 # uCSim
 
-Every function of the assembly app, and where its behavior comes from. The [manual](../manual/ucsim.md) has a shorter introduction.
+Every function of the assembly app, and where its behavior comes from. The [manual](../manual/ucsim.md) teaches how to use it, with programs to try (`UcsimManualTests` runs them).
 
 uCSim is a second app in this repository, for assembly programming without a board: an assembler and simulator of the
 68HC11 (see [The 68HC11 core](processor-cores.md#the-68hc11-core)), of the ATmega328P (see [The ATmega328P](#the-atmega328p)), of the
@@ -134,8 +134,7 @@ dotnet run --project src/UBoardSim.Ucsim.Cli -- --processor hc11 run tests/Hc11P
 dotnet run --project src/UBoardSim.Ucsim.Cli -- --processor hc11 asm myprog.asm --strict               # writes myprog.lst and myprog.s19
 ```
 
-`--processor` (or `-p`) names the processor; `hc11`, the 68HC11, is the default and for now the only one (a
-processor the selector lists as not yet available, such as `avr`, is refused). `--mode`
+`--processor` (or `-p`) names the processor; `hc11` (the 68HC11, the default), `avr`, `rv32imc`, or `cortex-m0plus`. `--mode`
 picks the processor mode as Settings does in the app: `expanded` (Rug Warrior Expanded, the default), `bootstrap`
 (Rug Warrior Bootstrap), `briefcase`, or `full` (Full Memory); both commands warn about code or data where the mode
 has no memory. `--strict` turns on strict Motorola syntax. `--wookie` gives Wookie's results where Wookie and the
@@ -168,7 +167,7 @@ the ATmega328P, the ESP32-C3, or the RP2040. The window title names the chosen p
 (68HC11) ..."), as do About and the CPU panel's title. What belongs to a processor comes from it: the CPU panel's
 registers and flags, the processor modes and the processor's own choices in Settings, the Help tab's instructions,
 directives, and syntax, the Source editor's coloring and tips, the peripherals in the I/O Registers panel, and the
-Serial Port panel (for the ATmega328P and the ESP32-C3). The rest of the window stays as it is.
+Serial Port panel (for all but the 68HC11). The rest of the window stays as it is.
 
 **Settings** holds the choices that are usually set once: the processor mode (Full Memory, Briefcase, Rug Warrior
 Bootstrap, or Rug Warrior Expanded, the default), the Run speed, **Strict Motorola syntax**, **STOP ends the program**

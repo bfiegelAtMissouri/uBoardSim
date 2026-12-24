@@ -26,7 +26,11 @@ New here? Read [Install](install.md) and [Quick start](quick-start.md). Ten minu
 
 | Page | What it covers |
 |:--|:--|
-| [uCSim](ucsim.md) | Assembly language on the 68HC11, ATmega328P, ESP32-C3, and RP2040 |
+| [uCSim](ucsim.md) | A first program, step by step |
+| [Writing and running programs](ucsim-programs.md) | The editor, error messages, stepping, breakpoints, and the panels |
+| [The 68HC11](ucsim-68hc11.md) | Addressing modes, tables, subroutines, the display, and interrupts |
+| [The ATmega328P, ESP32-C3, and RP2040](ucsim-gnu.md) | One program on each, subroutines, timers, pins, and the serial port |
+| [Exercises](ucsim-exercises.md) | Checking a program, and writing exercises |
 
 ## Looking deeper
 
