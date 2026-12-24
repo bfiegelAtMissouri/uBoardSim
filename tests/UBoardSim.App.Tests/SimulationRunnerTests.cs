@@ -100,7 +100,7 @@ public class SimulationRunnerTests
         Dispatcher.UIThread.Post(() => { }); // the timers are looked at when a job runs
         Gui.Settle();
         loop.Stop();
-        Assert.InRange(turns, 1, 10);
+        Assert.InRange(turns, 1, Gui.SettleTurns);
     });
 
     [Fact(DisplayName = "Runner: a simulation that is behind real time runs nearly all the time, draws less often, and leaves the window its input")]
@@ -122,17 +122,9 @@ public class SimulationRunnerTests
             frame.Continue = Milliseconds > from;
             return true;
         }, () => ++draws);
-        RunLoop.PostsTurns = true;
-        try
-        {
-            loop.Start();
-            Dispatcher.UIThread.PushFrame(frame);
-        }
-        finally
-        {
-            loop.Stop();
-            RunLoop.PostsTurns = false;
-        }
+        loop.Start();
+        Dispatcher.UIThread.PushFrame(frame);
+        loop.Stop();
         double total = wall.Elapsed.TotalMilliseconds;
         Assert.InRange(ran / total, 0.6, 1); // 0.31 with a turn at each tick of the timer
         Assert.InRange(draws, 1, total / RunLoop.BehindDrawMilliseconds + 1);

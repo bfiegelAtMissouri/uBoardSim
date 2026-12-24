@@ -22,10 +22,10 @@ public sealed class RunLoop
     /// made up in its waits.</summary>
     public const double LongestCatchUpMilliseconds = 1000;
 
-    /// <summary>Whether a simulation that is behind runs its next turn at once rather than at the timer's next tick. A browser draws
-    /// the page only between the program's turns, which its own timer keeps apart. Tests that run all the jobs that wait
-    /// (Dispatcher.RunJobs) turn it off: as the window draws, the next turn is posted, and the jobs never come to an end.</summary>
-    public static bool PostsTurns { get; set; } = !OperatingSystem.IsBrowser();
+    /// <summary>How many more turns the simulations may take, or null for no limit. Tests that run all the jobs that wait
+    /// (Dispatcher.RunJobs) set it: a simulation that cannot keep up always has its next turn waiting, and the jobs would never come
+    /// to an end.</summary>
+    public static int? TurnsLeft { get; set; }
 
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     readonly Func<bool> run;
@@ -57,14 +57,16 @@ public sealed class RunLoop
 
     void Turn()
     {
-        if (!timer.IsEnabled) return;
+        if (!timer.IsEnabled || TurnsLeft is <= 0) return;
+        --TurnsLeft;
         bool behind = run();
         if (!behind || BehindDrawMilliseconds <= sinceDrawn.Elapsed.TotalMilliseconds)
         {
             sinceDrawn.Restart();
             draw();
         }
-        if (!behind || !timer.IsEnabled || !PostsTurns) return;
+        // A browser draws the page only between the program's turns, which its own timer keeps apart.
+        if (!behind || !timer.IsEnabled || OperatingSystem.IsBrowser()) return;
         turnPosted = true;
         // Posted from another thread, after this turn's job has ended.
         ThreadPool.QueueUserWorkItem(_ => Dispatcher.UIThread.Post(() =>

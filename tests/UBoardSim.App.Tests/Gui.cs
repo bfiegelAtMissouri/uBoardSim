@@ -14,11 +14,7 @@ namespace UBoardSim.App.Tests;
 public static class Gui
 {
     private static readonly Lazy<HeadlessUnitTestSession> Session =
-        new(() =>
-        {
-            RunLoop.PostsTurns = false; // Settle would not come to an end while a design cannot keep up
-            return HeadlessUnitTestSession.StartNew(typeof(Gui));
-        });
+        new(() => HeadlessUnitTestSession.StartNew(typeof(Gui)));
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<UBoardSim.App.App>()
         .UseSkia()
@@ -171,14 +167,26 @@ public static class Gui
             }
         }, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
-    /// <summary>Runs queued work (layout, posted calls) and renders a frame.</summary>
+    /// <summary>The most turns that running designs take in one <see cref="Settle"/>.</summary>
+    public const int SettleTurns = 4;
+
+    /// <summary>Runs queued work (layout, posted calls) and renders a frame. A running design takes a few turns at most, so that the
+    /// work comes to an end on a computer that cannot keep up with it.</summary>
     public static void Settle()
     {
-        Dispatcher.UIThread.RunJobs();
-        for (int frame = 0; 3 > frame; ++frame)
+        RunLoop.TurnsLeft = SettleTurns;
+        try
         {
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             Dispatcher.UIThread.RunJobs();
+            for (int frame = 0; 3 > frame; ++frame)
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+            }
+        }
+        finally
+        {
+            RunLoop.TurnsLeft = null;
         }
     }
 
