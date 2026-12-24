@@ -307,7 +307,8 @@ public sealed class Uart : IRpDevice, IRpReadEffects
                 raw &= ~value;
                 return;
             default:
-                registers[offset] = value;
+                // UARTIBRD has 16 bits and UARTFBRD 6.
+                registers[offset] = offset switch { 0x24 => value & 0xFFFF, 0x28 => value & 0x3F, _ => value };
                 if (0x30 == offset && null == shifting) StartNext(clock + StartLatencyTicks * TickTime);
                 return;
         }

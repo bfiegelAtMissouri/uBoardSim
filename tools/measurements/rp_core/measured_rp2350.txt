@@ -1,0 +1,60 @@
+Raspberry Pi Pico 2 W (RP2350 A2), pico-sdk 2.3.1, rp_core.bin loaded with picotool, one repetition of the output:
+
+RP core, clk_sys 150000000 Hz
+pend: one, barrier: 17 30 45
+pend: one, nops: 17 30 70
+pend: two, barrier: 17 30 42 55 70
+pend: two, nops: 17 30 42 55 95
+pend: one, barrier, floating point: 17 30 45
+pend: one, nops, floating point: 17 30 70
+pend: two, barrier, floating point: 17 30 42 55 70
+pend: two, nops, floating point: 17 30 42 55 95
+pend: GPIO 6's edge, nops: 21 37 74
+pend: GPIO 6's edge again, nops: 21 37 74
+span: nothing: 1
+span: 8 nops: 5
+span: 4 ldr SYST_CVR: 5
+span: ldr SYST_CVR, str it: 5
+span: 4 str SRAM: 7
+span: 4 str a clear NVIC_ISPR: 5
+span: dsb: 3
+span: isb: 3
+span: dsb, isb: 5
+span: str SRAM, dsb, isb: 8
+span: str NVIC_ISPR, dsb, isb: 7
+span: blx the handler: 23, in the handler 13
+span: svc the handler: 42, in the handler 13
+span: svc the handler, 8 nops: 46, in the handler 13
+systick: nop: 14 14 14 14 14 14
+systick: adds: 14 14 14 14 14 14
+systick: ldr: 14 14 14 14 14 15
+systick: str: 14 14 14 14 14 15
+systick: ldm of 4, subs: 15 15 15 15 15 15
+systick: b: 14 14 14 14 14 14
+systick: wfi: 20 20 20 20 20 20
+gpio: synchronized, after 0 to 7 nops: 0 0 0 0 1 1 1 1
+gpio: bypassed, after 0 to 7 nops: 1 1 1 1 1 1 1 1
+gpio: coprocessor, synchronized, after 0 to 7 nops: 0 0 0 1 1 1 1 1
+gpio: coprocessor, bypassed, after 0 to 7 nops: 1 1 1 1 1 1 1 1
+fifo: status before, an empty read, status after, status cleared: 0x2 0x1 0xa 0x2
+fifo: words until full, status: 4 0x0 0x4
+shared: SRAM bank 0, core 1 idle: 75 75 75 75
+shared: SRAM bank 0, core 1 the same bank: 142 147 144 143
+shared: SRAM bank 0, core 1 bank 1: 83 84 83 84
+shared: SYSCFG, core 1 idle: 195 195 195 195
+shared: SYSCFG, core 1 the same: 383 385 382 383
+shared: PIO0 FSTAT, core 1 the same: 126 126 126 126
+shared: SIO GPIO_IN, core 1 the same: 67 67 67 67
+narrow: WATCHDOG SCRATCH2, byte 0x5A at +0 and +1, halfword 0x1234 at +0 and +2: 0x5a5a5a5a 0x5a5a5a5a 0x12341234 0x12341234
+narrow: PWM slice 7's CC, byte 0x5A at +0 and +1, halfword 0x1234 at +0 and +2: 0x5a5a5a5a 0x5a5a5a5a 0x12341234 0x12341234
+narrow: DMA channel 11's READ_ADDR, byte 0x5A at +0 and +1, halfword 0x1234 at +0 and +2: 0x5a5a5a5a 0x5a5a5a5a 0x12341234 0x12341234
+narrow: PIO0 SM3 PINCTRL, byte 0x5A at +0 and +1, halfword 0x1234 at +0 and +2: 0x5a5a5a5a 0x5a5a5a5a 0x12341234 0x12341234
+narrow: UART1 IBRD, byte 0x5A at +0 and +1, halfword 0x1234 at +0 and +2: 0x5a5a 0x5a5a 0x1234 0x1234
+narrow: I2C1 SAR, byte 0x5A at +0 and +1, halfword 0x1234 at +0 and +2: 0x25a 0x25a 0x234 0x234
+narrow: SIO INTERP1 BASE0, byte 0x5A at +0 and +1, halfword 0x1234 at +0 and +2: 0x5a5a5a5a 0x5a5a5a5a 0x12341234 0x12341234
+flash: command 0x90's manufacturer and device: 0xef 0x15
+probe: ROM at 0x3FFC, 0x4000, 0x7FFC, 0x8000, 0x10000: 0xe74e001a 0x4a1a4b19 0xe000ed08 0xdeadfa17 0xdeadfa17
+register: GITREF_RP2350 0x5a09d5a2
+register: DWT_CTRL 0x40000000
+locked: DBGPAUSE, PAUSE, SOURCE, INTF, INTE after writes of 0, 1, 1, 1, 1: 0x0 0x1 0x1 0x1 0x1, LOCKED after 0 0x1
+== end

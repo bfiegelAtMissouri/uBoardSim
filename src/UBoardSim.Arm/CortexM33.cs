@@ -55,7 +55,13 @@ public sealed partial class CortexM33
         FaultPreciseBus = 1u << 9, FaultBusAddressValid = 1u << 15;
 
     const uint ScsLow = 0xE000_E000, ScsHigh = 0xE000_F000, DwtLow = 0xE000_1000, DwtHigh = 0xE000_2000;
-    const int EntryCycles = 12, ReturnCycles = 12;
+    /// <summary>The cycles of an exception's entry and return, of an entry right after a return, and those that a sleeping
+    /// core's entry and SVC's take besides; as a Pico 2 W takes them from SRAM (tools/measurements/rp_core).</summary>
+    const int EntryCycles = 14, ReturnCycles = 6, TailChainedEntryCycles = 1, WakeCycles = 6, SupervisorCallCycles = 3;
+
+    /// <summary>Whether the last instruction returned from an exception, or made an interrupt pending by a store, whose last
+    /// cycle the entry overlaps. Both set <see cref="mayHavePending"/>.</summary>
+    bool justReturned, justPended;
 
     readonly IArmBus bus;
     readonly uint[] r = new uint[16];
@@ -412,7 +418,8 @@ public sealed partial class CortexM33
     public int Step()
     {
         if (LockedUp) return Tick(1);
-        if (Sleeping)
+        bool slept = Sleeping;
+        if (slept)
         {
             if (Wakes) WakeFromEvent();
             else return Tick(1);
@@ -424,8 +431,13 @@ public sealed partial class CortexM33
             if (0 != exception && GroupPriorityOf(exception) < ExecutionPriority)
             {
                 ForgetPairing();
-                return Tick(EnterException(exception, r[15]));
+                int cycles = EnterException(exception, r[15]);
+                if (!LockedUp)
+                    cycles += justReturned ? TailChainedEntryCycles - EntryCycles : (slept ? WakeCycles : 0) - (justPended ? 1 : 0);
+                justReturned = justPended = false;
+                return Tick(cycles);
             }
+            justReturned = justPended = false;
         }
         uint pc = r[15];
         fetchCycles = 0;
@@ -574,11 +586,11 @@ public sealed partial class CortexM33
         cycleCountOrigin = Cycles;
     }
 
-    /// <summary>DWT_CTRL (the written value; its read-only fields read 0) and CYCCNT; the other DWT registers read 0.
+    /// <summary>DWT_CTRL (the written value, and NUMCOMP 4, as a Pico 2 W reads) and CYCCNT; the other DWT registers read 0.
     /// </summary>
     uint ReadDwt(uint offset) => offset switch
     {
-        0x000 => dwtControl,
+        0x000 => dwtControl | 4u << 28,
         0x004 => CycleCounting ? cycleCountBase + (uint)(Cycles - cycleCountOrigin) : cycleCountBase,
         _ => 0,
     };
@@ -872,6 +884,7 @@ public sealed partial class CortexM33
                     if (set) SetPending(e);
                     else pending[e] = false;
                 }
+                justPended = set;
                 mayHavePending = true;
                 break;
             }

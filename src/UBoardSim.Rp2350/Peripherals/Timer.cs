@@ -115,7 +115,7 @@ public sealed class Timer : IRpDevice
                 armed |= 1u << (int)((offset - 0x10) / 4);
                 break;
             case 0x20: armed &= ~(value & 0xF); break;
-            case 0x2C: debugPause = 1 | (value & 6); break;
+            case 0x2C: debugPause = value & 7; break;
             case 0x30: paused = 0 != (value & 1); break;
             case 0x34: locked |= 0 != (value & 1); break;
             case 0x38: source = value & 1; break;

@@ -226,7 +226,11 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
             ConsoleWritten?.Invoke(b);
         };
         Bus.Map(0x4000_0000, new Sysinfo(qfn60));
-        Bus.Map(0x4000_8000, new RegisterBlock(RegisterTables.Syscfg));
+        var syscfg = new RegisterBlock(RegisterTables.Syscfg);
+        Bus.Map(0x4000_8000, syscfg);
+        const uint inputBypass = 0x4, inputBypassHigh = 0x8;
+        Gpio.SynchronizerBypass = () => syscfg.Read(inputBypass) | (ulong)syscfg.Read(inputBypassHigh) << 32;
+        Bus.RegisterAccess = SynchronizeRegisters;
         Bus.Map(0x4001_0000, Clocks);
         core1Held = false;
         Bus.Map(0x4001_8000, new Psm { Core1Held = HoldCore1 });
@@ -313,7 +317,11 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
                 systemResetRequested = true;
                 resetRequested = true;
             };
-            core.Coprocessors[0] = new GpioCoprocessor(Gpio, QspiBank) { Reachable = () => core.NonSecure ? Bus.AccessControl.NonSecureGpios : ulong.MaxValue };
+            core.Coprocessors[0] = new GpioCoprocessor(Gpio, QspiBank) 
+            {
+                Reachable = () => core.NonSecure ? Bus.AccessControl.NonSecureGpios : ulong.MaxValue,
+                Accessing = write => SynchronizeRegisters(SioGpioOutput, write),
+            };
             core.Coprocessors[4] = new DoubleCoprocessor();
             core.Coprocessors[5] = new DoubleCoprocessor();
             core.Coprocessors[7] = Redundancy[c];
@@ -510,6 +518,45 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         }
     }
 
+    /// <summary>SIO's GPIO_OUT, at whose place the GPIO coprocessor's transfers are taken to happen.</summary>
+    const uint SioGpioOutput = 0xD000_0010;
+
+    /// <summary>A core is running an instruction that started <see cref="turnCycles"/> into its turn.</summary>
+    bool stepping;
+
+    /// <summary>Has the GPIOs date what a core's access to SIO or a peripheral register changes, or GPIO_IN's read, with the
+    /// cycle the access takes effect in: a read of SIO samples in its cycle, a write takes effect in the next, and a store to
+    /// the APB after its 4 cycles (GPIO_IN as measured on a Pico 2 W, tools/measurements/rp_core). For a write that the PIO
+    /// blocks can see (to a PIO block, to SIO's GPIO output registers, or to IO_BANK0 or PADS_BANK0) while a state machine
+    /// runs, or that can start one, it first runs the peripherals up to that cycle.</summary>
+    void SynchronizeRegisters(uint address, bool write)
+    {
+        if (!stepping) return;
+        if (Peripherals.Dma.AccessCycle is ulong dmaCycle)
+        {
+            if (Gpio.CycleCount < dmaCycle) Gpio.CycleCount = dmaCycle;
+            return;
+        }
+        const uint ioBank0 = 0x4002_8000, padsBank0 = 0x4003_8000, block = 0xFFFF_8000;
+        bool sio = 0xD000_0000 == (address & 0xF000_0000);
+        ulong cycle = SystemCycles + (ulong)turnCycles + (!write ? 0UL : 0x4 == address >> 28 ? 4UL : 1UL);
+        bool pio = 0x5020_0000 <= address && 0x5050_0000 > address;
+        bool pins = sio ? 0x10 <= (address & 0xFFF) && 0x4C >= (address & 0xFFF)
+            : ioBank0 == (address & block) || padsBank0 == (address & block);
+        bool run = write && pio;
+        if (write && pins)
+            foreach (var machines in Peripherals.Pio)
+                if (machines.Active) run = true;
+        if (run)
+        {
+            // The DMA's accesses while the peripherals run are not the core's.
+            stepping = false;
+            Peripherals.RunTo(SystemCycles, cycle, Math.Max(1, Clocks.SystemHz), Clocks.PeripheralHz, Clocks.AdcHz, Resets.InReset);
+            stepping = true;
+        }
+        if (Gpio.CycleCount < cycle) Gpio.CycleCount = cycle;
+    }
+
     bool fifoEventsConnected;
 
     /// <summary>Runs each core for one turn (or, with both asleep, skips ahead) and advances time. Returns the
@@ -571,7 +618,9 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
                     }
                     if (debugging && Execution.HaltBefore(c, core.Pc)) break;
                     turnCycles = used;
+                    stepping = true;
                     used += core.Step();
+                    stepping = false;
                     if (core.LockedUp) break;
                     if (!debugging) continue;
                     Execution.AfterStep(c);
@@ -616,7 +665,9 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
             }
             if (debugging && Execution.HaltBefore(c, core.Pc)) break;
             turnCycles = used;
+            stepping = true;
             used += core.Step();
+            stepping = false;
             if (!debugging) continue;
             Execution.AfterStep(c);
             if (Execution.Halted) break;

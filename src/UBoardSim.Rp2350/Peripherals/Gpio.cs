@@ -255,6 +255,22 @@ public sealed class Gpio : IPinBank
 
     public Action? CountedPinsChanged { get; set; }
 
+    /// <summary>The inputs as a core reads them in cycle <see cref="CycleCount"/>, by SIO or the GPIO coprocessor: through the
+    /// 2-cycle input synchronizer, except for the pins of <see cref="SynchronizerBypass"/>.</summary>
+    public ulong SynchronizedInputBits
+    {
+        get
+        {
+            ulong current = InputBits;
+            if (history.LastChange + 2 <= CycleCount) return current;
+            ulong delayed = history.At(2 <= CycleCount ? CycleCount - 2 : 0, current), bypass = SynchronizerBypass?.Invoke() ?? 0;
+            return (current & bypass) | (delayed & ~bypass);
+        }
+    }
+
+    /// <summary>The pins of SYSCFG's PROC_IN_SYNC_BYPASS and PROC_IN_SYNC_BYPASS_HI.</summary>
+    public Func<ulong>? SynchronizerBypass { get; set; }
+
     public ulong InputBits
     {
         get

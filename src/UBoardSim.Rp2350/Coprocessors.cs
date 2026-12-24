@@ -25,7 +25,10 @@ public sealed class GpioCoprocessor(Gpio gpio, QspiBank qspi) : IArmCoprocessor
 
     const ulong LowMask = 0xFFFF_FFFF, HighMask = Gpio.SioPins & ~LowMask;
 
-    ulong Inputs => (gpio.InputBits | (ulong)qspi.InputBits << 32) & Reached;
+    /// <summary>Called before a transfer, with whether it writes, so that the GPIOs date it as they do SIO's.</summary>
+    public Action<bool>? Accessing { get; init; }
+
+    ulong Inputs => (gpio.SynchronizedInputBits | (ulong)qspi.InputBits << 32) & Reached;
 
     void Update()
     {
@@ -52,6 +55,7 @@ public sealed class GpioCoprocessor(Gpio gpio, QspiBank qspi) : IArmCoprocessor
 
     public void Write(int opc1, int crn, int crm, int opc2, uint value)
     {
+        Accessing?.Invoke(true);
         ref ulong target = ref Target(crm, out bool high);
         if (4 > opc1)
         {
@@ -69,7 +73,13 @@ public sealed class GpioCoprocessor(Gpio gpio, QspiBank qspi) : IArmCoprocessor
 
     static bool IsPin(uint number) => 64 > number && 0 != (Gpio.SioPins >> (int)number & 1);
 
-    public uint Read(int opc1, int crn, int crm, int opc2, bool alternate) => crm switch
+    public uint Read(int opc1, int crn, int crm, int opc2, bool alternate)
+    {
+        Accessing?.Invoke(false);
+        return ReadWord(crm);
+    }
+
+    uint ReadWord(int crm) => crm switch
     {
         0 => (uint)(gpio.SioOut & Reached),
         1 => (uint)((gpio.SioOut & Reached) >> 32),
@@ -82,6 +92,7 @@ public sealed class GpioCoprocessor(Gpio gpio, QspiBank qspi) : IArmCoprocessor
 
     public void Write64(int opc1, int crm, uint low, uint high)
     {
+        Accessing?.Invoke(true);
         ref ulong target = ref Target(crm, out _);
         if (4 > opc1) target = Apply(target, (ulong)high << 32 | low, Gpio.SioPins, opc1);
         else if (8 > opc1)
@@ -104,7 +115,13 @@ public sealed class GpioCoprocessor(Gpio gpio, QspiBank qspi) : IArmCoprocessor
         Update();
     }
 
-    public (uint Low, uint High) Read64(int opc1, int crm, bool alternate) => crm switch
+    public (uint Low, uint High) Read64(int opc1, int crm, bool alternate)
+    {
+        Accessing?.Invoke(false);
+        return ReadPair(crm);
+    }
+
+    (uint Low, uint High) ReadPair(int crm) => crm switch
     {
         0 => ((uint)(gpio.SioOut & Reached), (uint)((gpio.SioOut & Reached) >> 32)),
         4 => ((uint)(gpio.SioOutputEnable & Reached), (uint)((gpio.SioOutputEnable & Reached) >> 32)),

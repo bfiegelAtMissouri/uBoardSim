@@ -30,7 +30,13 @@ public sealed partial class CortexM0Plus
     public const int ExternalInterrupts = 32;
     const int Exceptions = ExternalBase + ExternalInterrupts;
     const uint ScsLow = 0xE000_E000, ScsHigh = 0xE000_F000;
-    const int EntryCycles = 15, ReturnCycles = 10;
+    /// <summary>The cycles of an exception's entry and return as a Pico takes them from SRAM (tools/measurements/rp_core). An entry
+    /// right after a return takes none besides, one from sleep takes one more, and one after the store that made the interrupt
+    /// pending overlaps the store's last cycle.</summary>
+    const int EntryCycles = 15, ReturnCycles = 9;
+
+    /// <summary>Whether the last instruction returned from an exception, or stored to NVIC_ISPR.</summary>
+    bool justReturned, justPended;
 
     readonly IArmBus bus;
     readonly uint[] r = new uint[16];
@@ -289,13 +295,21 @@ public sealed partial class CortexM0Plus
     public int Step()
     {
         if (LockedUp) return Tick(1);
-        if (Sleeping)
+        bool slept = Sleeping;
+        if (slept)
         {
             if (Wakes) WakeFromEvent();
             else return Tick(1);
         }
         int exception = 0 != (pending.Bits & EnabledMask) ? PreemptingException() : 0;
-        if (0 != exception) return Tick(EnterException(exception, r[15]) + bus.TakeWaitCycles());
+        if (0 != exception)
+        {
+            int cycles = EnterException(exception, r[15]);
+            if (!LockedUp) cycles = justReturned ? 0 : cycles + (slept ? 1 : 0) - (justPended ? 1 : 0);
+            justReturned = justPended = false;
+            return Tick(cycles + bus.TakeWaitCycles());
+        }
+        justReturned = justPended = false;
         uint pc = r[15];
         try
         {
@@ -461,6 +475,7 @@ public sealed partial class CortexM0Plus
         // A level-sensitive line still asserted makes its interrupt pending again.
         SetInterruptLines(interruptLines);
         if (toThread && 0 != (scr & 2)) Sleeping = true;
+        justReturned = true;
         return ReturnCycles;
     }
 
@@ -602,6 +617,7 @@ public sealed partial class CortexM0Plus
             case 0x100: interruptEnable |= value; break;
             case 0x180: interruptEnable &= ~value; break;
             case 0x200:
+                justPended = true;
                 for (int i = 0; ExternalInterrupts > i; ++i)
                     if (0 != (value & (1u << i))) SetPending(ExternalBase + i);
                 break;

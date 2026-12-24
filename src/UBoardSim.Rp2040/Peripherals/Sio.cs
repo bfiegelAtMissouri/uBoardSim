@@ -12,7 +12,7 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// </summary>
 public sealed class Sio(Gpio gpio, IoQspi qspi)
 {
-    readonly Queue<uint>[] fifoTo = [new(), new()];
+    readonly CoreFifo[] fifoTo = [new(8), new(8)];
     readonly bool[] writeOverflow = new bool[2], readUnderflow = new bool[2];
     uint spinlocks;
     uint highOut, highOutputEnable;
@@ -57,7 +57,7 @@ public sealed class Sio(Gpio gpio, IoQspi qspi)
                 if (0 == fifoTo[core].Count)
                 {
                     readUnderflow[core] = true;
-                    return 0;
+                    return fifoTo[core].Next;
                 }
                 return fifoTo[core].Dequeue();
             case 0x05C: return spinlocks;

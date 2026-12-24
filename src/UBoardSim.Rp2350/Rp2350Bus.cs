@@ -53,6 +53,10 @@ public sealed class Rp2350Bus
     public ExternalPrivateBus[] PrivateBuses { get; } = [new(), new()];
     readonly Dictionary<uint, IRpDevice> devices = [];
 
+    /// <summary>Called with the address, and whether the access writes, before an access to SIO or to a peripheral's
+    /// registers.</summary>
+    public Action<uint, bool>? RegisterAccess { get; set; }
+
     /// <summary>A peripheral or SIO register was accessed since the chip last read the interrupt lines.</summary>
     public bool InterruptsDirty { get; set; } = true;
 
@@ -147,6 +151,7 @@ public sealed class Rp2350Bus
         {
             InterruptsDirty = true;
             var view = SioView(access, address, false);
+            RegisterAccess?.Invoke(address, false);
             return Sio.Read(view.Core, address & 0xFFF, view.NonSecure);
         }
         var memory = Memory(address, out int offset, out _);
@@ -165,6 +170,7 @@ public sealed class Rp2350Bus
         if (BootRamAlias(address, out int bootOffset, out _)) return BitConverter.ToUInt32(BootRam, bootOffset);
         if (Device(address, out uint deviceOffset, out _) is { } device)
         {
+            RegisterAccess?.Invoke(address, false);
             if (device is not IRpReadEffects effects || effects.ReadHasEffects(deviceOffset)) InterruptsDirty = true;
             if (device is ISecurityLevelDevice graded)
                 return graded.Refuses(deviceOffset, access.Level, false) ? throw new ArmBusException(address) : graded.Read(deviceOffset, access.Level);
@@ -183,6 +189,7 @@ public sealed class Rp2350Bus
         {
             InterruptsDirty = true;
             var view = SioView(access, address, true);
+            RegisterAccess?.Invoke(address, true);
             Sio.Write(view.Core, address & 0xFFF, value, view.NonSecure);
             return;
         }
@@ -210,6 +217,7 @@ public sealed class Rp2350Bus
         }
         if (Device(address, out uint deviceOffset, out int alias) is { } device)
         {
+            RegisterAccess?.Invoke(address, true);
             InterruptsDirty = true;
             if (device is ISecurityLevelDevice graded)
             {
@@ -301,6 +309,7 @@ public sealed class Rp2350Bus
     {
         if (IsSio(address) || Device(address, out uint offset, out int alias) is not IRpNarrowWriteDevice device
             || 0 != alias) return false;
+        RegisterAccess?.Invoke(address, true);
         InterruptsDirty = true;
         device.WriteNarrow(offset, value, size);
         return true;

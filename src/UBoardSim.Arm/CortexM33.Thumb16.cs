@@ -508,7 +508,11 @@ public sealed partial class CortexM33
     int SupervisorCall(uint address)
     {
         int index = ExceptionIndex(ExceptionSvCall, nonSecure);
-        if (GroupPriorityOf(index) < ExecutionPriority) return EnterException(index, address + 2);
+        if (GroupPriorityOf(index) < ExecutionPriority)
+        {
+            int cycles = EnterException(index, address + 2);
+            return LockedUp ? cycles : cycles + SupervisorCallCycles;
+        }
         r[15] = address;
         hfsr |= HardFaultForced;
         return Fault(ExceptionHardFault, 0);

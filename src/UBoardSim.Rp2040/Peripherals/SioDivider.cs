@@ -10,9 +10,9 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// that owns the divider, counted from the cycle of the write: a read <c>k</c> cycles after the write's cycle, minus
 /// one, sees <c>k</c> of the 8 steps done. Each step settles 4 bits of the quotient. Until the last step DIV_CSR.READY
 /// reads 0 and QUOTIENT and REMAINDER read the divider's 64-bit shift register, which starts as {0, |dividend|} and has
-/// been shifted 4k + 1 places with 4k quotient bits in its low end: QUOTIENT is the low half (measured on a Raspberry
-/// Pi Pico) and REMAINDER the high half (unmeasured). Signed calculations are taken to show the same register for the
-/// magnitudes (unmeasured).
+/// been shifted 4k + 1 places with 4k quotient bits in its low end: QUOTIENT is the low half and REMAINDER the high half less
+/// that one place. A signed calculation shows the register for the magnitudes, QUOTIENT negated for operands of unlike signs
+/// and REMAINDER for a negative dividend. All as measured on a Raspberry Pi Pico (rp_audit2, rp_core).
 /// </summary>
 public sealed class SioDivider
 {
@@ -24,7 +24,7 @@ public sealed class SioDivider
     readonly Func<ulong?> now;
     uint quotient, remainder, magnitudeQuotient, magnitudeDividend, magnitudeDivisor;
     ulong startCycle;
-    bool running;
+    bool running, negativeQuotient, negativeRemainder;
 
     public SioDivider(Func<ulong?> now) => this.now = now;
 
@@ -59,7 +59,8 @@ public sealed class SioDivider
         {
             int steps = Steps;
             if (Cycles == steps) return quotient;
-            return (uint)((ulong)magnitudeDividend << (4 * steps + 1)) | QuotientBits(steps);
+            uint shown = (uint)((ulong)magnitudeDividend << (4 * steps + 1)) | QuotientBits(steps);
+            return negativeQuotient ? 0 - shown : shown;
         }
     }
 
@@ -69,11 +70,10 @@ public sealed class SioDivider
         {
             int steps = Steps;
             if (Cycles == steps) return remainder;
-            // The partial remainder of the first 4k bits, shifted once more with the next dividend bit.
+            // The partial remainder of the first 4k bits.
             int done = 4 * steps;
-            ulong partial = 0 == done ? 0 : (magnitudeDividend >> (32 - done)) - (ulong)QuotientBits(steps) * magnitudeDivisor;
-            ulong nextBit = (magnitudeDividend >> (31 - done)) & 1;
-            return (uint)((partial << 1) | nextBit);
+            uint partial = 0 == done ? 0 : (magnitudeDividend >> (32 - done)) - QuotientBits(steps) * magnitudeDivisor;
+            return negativeRemainder ? 0 - partial : partial;
         }
     }
 
@@ -138,6 +138,8 @@ public sealed class SioDivider
         int dividend = (int)Dividend, divisor = (int)Divisor;
         magnitudeDividend = signed ? (uint)Math.Abs((long)dividend) : Dividend;
         magnitudeDivisor = signed ? (uint)Math.Abs((long)divisor) : Divisor;
+        negativeRemainder = signed && 0 > dividend;
+        negativeQuotient = signed && 0 > (dividend ^ divisor);
         magnitudeQuotient = 0 == magnitudeDivisor ? 0xFFFF_FFFF : magnitudeDividend / magnitudeDivisor;
         if (0 == Divisor)
         {

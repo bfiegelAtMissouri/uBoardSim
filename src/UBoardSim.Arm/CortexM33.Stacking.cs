@@ -403,7 +403,7 @@ public sealed partial class CortexM33
     {
         // Exception return, like entry, clears the local exclusive monitor.
         exclusiveSet = false;
-        mayHavePending = true;
+        mayHavePending = justReturned = true;
         bool fromNonSecure = nonSecure;
         bool invalid = fromNonSecure && ReturnDefaultRegisters != (excReturn & (ReturnExceptionSecure | ReturnDefaultRegisters));
         if (fromNonSecure) excReturn &= ~ReturnExceptionSecure;

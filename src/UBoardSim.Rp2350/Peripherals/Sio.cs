@@ -23,7 +23,7 @@ public sealed class Sio(Gpio gpio, QspiBank qspi)
     /// <summary>What each security state has its own copy of.</summary>
     sealed class Bank
     {
-        public readonly Queue<uint>[] FifoTo = [new(), new()];
+        public readonly CoreFifo[] FifoTo = [new(FifoDepth), new(FifoDepth)];
         public readonly bool[] WriteOverflow = new bool[2], ReadUnderflow = new bool[2];
         public readonly uint[] Doorbells = new uint[2];
         public uint Spinlocks;
@@ -132,8 +132,8 @@ public sealed class Sio(Gpio gpio, QspiBank qspi)
         switch (offset)
         {
             case 0x000: return (uint)core;
-            case 0x004: return (uint)(gpio.InputBits & reached);
-            case 0x008: return ((uint)(gpio.InputBits >> 32) | qspi.InputBits) & (uint)(reached >> 32);
+            case 0x004: return (uint)(gpio.SynchronizedInputBits & reached);
+            case 0x008: return ((uint)(gpio.SynchronizedInputBits >> 32) | qspi.InputBits) & (uint)(reached >> 32);
             case 0x010: return (uint)(gpio.SioOut & reached);
             case 0x014: return (uint)((gpio.SioOut & reached) >> 32);
             case 0x030: return (uint)(gpio.SioOutputEnable & reached);
@@ -148,7 +148,7 @@ public sealed class Sio(Gpio gpio, QspiBank qspi)
                 if (0 == bank.FifoTo[core].Count)
                 {
                     bank.ReadUnderflow[core] = true;
-                    return 0;
+                    return bank.FifoTo[core].Next;
                 }
                 return bank.FifoTo[core].Dequeue();
             case 0x05C: return bank.Spinlocks;
