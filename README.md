@@ -1,10 +1,10 @@
 # uBoardSim
 
-A cross-platform simulator of microcontroller boards and the parts wired to them, for teaching. Written in C#
-(.NET 10). The boards are the Arduino Uno R3, the Arduino Mega 2560 R3, the Arduino Nano (classic), and the Arduino
-Fio; the AVR core is a C# port of
-[avr8js](https://github.com/wokwi/avr8js), the AVR simulator library behind Wokwi. The parts (keypads, logic chips,
-displays) work on any board; see [Boards and parts](#boards-and-parts). The "u" stands for μ (micro).
+A cross-platform simulator of microcontroller boards and the parts wired to them, for teaching. Written in C# (.NET 10).
+The boards are the Arduino Uno R3, the Arduino Mega 2560 R3, the Arduino Nano (classic), the Arduino Nano Every, and the
+Arduino Fio; the AVR core is a C# port of [avr8js](https://github.com/wokwi/avr8js), the AVR simulator library behind
+Wokwi. The parts (keypads, logic chips, displays) work on any board; see [Boards and parts](#boards-and-parts). The "u"
+stands for μ (micro).
 
 The repository also holds uCSim, an app for assembly programming without a board, built on the same processor cores;
 it runs the 68HC11, the ATmega328P, the ESP32-C3, and the RP2040 (see [uCSim](#ucsim)).
@@ -427,11 +427,18 @@ opens the example, `?project=URL` opens a project file, `?hex=URL` loads the boa
 assembly), and `&run=1` starts it; URLs may be relative to the page. For example,
 `index.html?example=tic-tac-toe&hex=sketch.hex&run=1`.
 
-**Boards.** The boards are the Uno R3, the Mega 2560 R3, the Nano, the Raspberry Pi Pico, the Raspberry Pi Pico 2, the Arduino Nano ESP32,
-the Seeed XIAO ESP32C3, and the Adafruit Feather ESP32-S3 TFT and Reverse TFT.
-The Mega's headers are in the Uno's places, with the communication header, A8 to A15, and the double header (D22 to
-D53) added; its SPI is on D50 to D53. The Nano has 30 legs 0.6 in apart and sits across the breadboard's center gap;
-A6 and A7 are analog inputs only. The Fio is simulated but not yet in the parts list.
+**Boards.** The boards are the Uno R3, the Mega 2560 R3, the Nano, the Nano Every, the Raspberry Pi Pico, the Raspberry
+Pi Pico 2, the Arduino Nano ESP32, the Seeed XIAO ESP32C3, and the Adafruit Feather ESP32-S3 TFT and Reverse TFT. The
+Mega's headers are in the Uno's places, with the communication header, A8 to A15, and the double header (D22 to D53)
+added; its SPI is on D50 to D53. The Nano has 30 legs 0.6 in apart and sits across the breadboard's center gap; A6 and
+A7 are analog inputs only. The Fio is simulated but not yet in the parts list.
+
+The Arduino Nano Every (ATmega4809) has the Nano's 30 legs in the same places. Program > Load program gives it a HEX
+file built for it with the Arduino IDE (the "Arduino megaAVR Boards" platform) or an assembly program with
+avr/iom4809.h's names (`PORTB_DIR`, `VPORTA_IN`, `TCA0_SINGLE_PER`). A4 and A5 are each on two of the chip's pins, as
+on the board, one for the ADC and one for the TWI, and A6, A7, and AREF are digital pins too. D13 carries the board's
+LED and its 330 Ω. The Serial Monitor is the USB port, a sketch's Serial; Serial1 is on D0 and D1. The board keeps its
+EEPROM from one run to the next, and avr-gdb can debug it. GAPS.md, "ATmega4809", lists what no chip has confirmed.
 
 The Pico (RP2040) and Pico 2 (RP2350A, its Arm or RISC-V cores) have 40 legs in two rows 0.7 in apart, named as the boards'
 pinouts name them (GP0 to GP22, GP26 to GP28, RUN, ADC_VREF, 3V3, 3V3_EN, VSYS, VBUS, AGND, and the GND pins, which
@@ -1779,12 +1786,13 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 |:--|:--|
 | `src/UBoardSim.Avr/` | The AVR core: the CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), interrupt entry (`AvrInterrupt`), the assembler (`AvrAssembler`) with its expression evaluator and instruction set, the disassembler (`AvrDisassembler`), and the Intel HEX reader and writer (`IntelHex`). It knows no chip and no board |
 | `src/UBoardSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the analog comparator (`AvrAnalogComparator`), the TWI (`AvrTwi`), sleep and PRR (`AvrPowerManagement`), MCUCR
+| `src/UBoardSim.Core/Peripherals/Xt/` | The peripherals of the chips with the AVRxt core (megaAVR 0-series), each a class placed at a base address: what they share (`XtSystem`, `XtDataSpace`, `XtProtection`, `XtInterrupts`, `XtClock`, `XtEvents`), pins and their routes (`XtPort`, `XtPin`, `XtSignal`), timers (`XtTca`, `XtTcb`, `XtRtc`, `XtWatchdog`), serial interfaces (`XtUsart`, `XtSpi`, `XtTwi`), analog (`XtAdc`, `XtComparator`, `XtVref`, `XtBod`), logic (`XtCcl`), and memories (`XtNvm`, `XtFuses`, `XtCrc`) |
 (`AvrMcuControl`), self-programming (`AvrSelfProgramming`), the fuses (`AvrFuses`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
 | `src/UBoardSim.Core/Devices/` | Each AVR chip's register, bit, and interrupt vector names, from avr-libc's headers (`tools/gen_avr_device_names.py`), which `AvrChipConfig.DeviceNames` reads |
-| `src/UBoardSim.Core/Boards/` | The board base class (`AvrBoard`: the chip with its peripherals, reset, the brown-out detector, and the run loop), the chip descriptions (`AvrChipConfig`, with the ATmega328P and ATmega2560 in `AvrChipConfigs`), the Arduino Uno (`ArduinoUno`), Mega 2560 (`ArduinoMega2560`), Nano (`ArduinoNano`), and Fio (`ArduinoFio`) with their pin maps, the bare ATmega328P (`Atmega328pChip`), and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
+| `src/UBoardSim.Core/Boards/` | The board base class (`AvrBoard`: the chip with its peripherals, reset, the brown-out detector, and the run loop), the chip descriptions (`AvrChipConfig`, with the ATmega328P and ATmega2560 in `AvrChipConfigs`), the Arduino Uno (`ArduinoUno`), Mega 2560 (`ArduinoMega2560`), Nano (`ArduinoNano`), and Fio (`ArduinoFio`) with their pin maps, the bare ATmega328P (`Atmega328pChip`), and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`); the chips with the AVRxt core (`XtChip`, `Atmega4809`), and the Arduino Nano Every (`ArduinoNanoEvery`, with its header pins in `XtBoardPin`) |
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
 | `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal` and `ByteSerialConnection` (a USB serial port's whole bytes), both `ISerialConnection` for the Serial Monitor, `SpiMaster`, `I2cMaster`, `Stk500v2Programmer`, `StaticRam`, `Vl53l1x`, `Lsm6dsox`, `Bme280`, `Max17048`, and `Drv2605` |
-| `src/UBoardSim.Circuit/Boards/` | The Raspberry Pi Pico and Pico 2 around their chips (`PicoBoard`: the LED, BOOTSEL, USB, UART0's console, the pads' drive and the pins driven from outside), shared by the Pico window and the breadboard, and the part types of the Raspberry Pi and ESP32 boards (`PicoParts`, `EspParts`) |
+| `src/UBoardSim.Circuit/Boards/` | The Raspberry Pi Pico and Pico 2 around their chips (`PicoBoard`: the LED, BOOTSEL, USB, UART0's console, the pads' drive and the pins driven from outside), shared by the Pico window and the breadboard, and the part types of the Raspberry Pi and ESP32 boards (`PicoParts`, `EspParts`); the Nano Every's part (`XtParts`) |
 | `src/UBoardSim.Circuit/Analog/` | The analog IC catalog (`AnalogCatalog`: timers, comparators, op-amps, Darlington arrays, regulators); `CircuitSimulation.Analog.cs` builds them in the circuit |
 | `src/UBoardSim.Circuit/Chips/` | The logic chip catalog (`ChipCatalog`: each chip's pins, family, and behavior) and the behaviors (`LogicChip`, with gates, flip-flops, counters, decoders, selectors, buffers, registers, and switches in `Behaviors.cs`); `ChipBinding` connects a chip's pins to the circuit |
 | `src/UBoardSim.Circuit/` | The design side of the app: a project file of parts and wires (`Project`), the kinds of parts with their pins (`PartDefinition`, with the breadboards and the Tic-Tac-Toe build's parts in `PartLibrary`), the nets a design makes (`Netlist`: breadboard strips, legs in holes, and wires), and the boards a design can hold (`BoardKinds`), a design running (`CircuitSimulation`: each net a node of a nodal-analysis network (`ElectricalNetwork`) of board pins, chip outputs, resistors, LEDs, keys, capacitors (stepped through time), and op-amp outputs; each input reads its node through its logic family's thresholds) |
@@ -2685,26 +2693,30 @@ The test suite (`tests/UBoardSim.Tests`) is a standard xUnit project, so Visual 
 dotnet test --project tests/UBoardSim.Tests
 ```
 
-The tests in `TicTacToeSketchTests` run the tic-tac-toe reference sketch, built with the Arduino core and its
-libraries. Its HEX file contains Arduino core code (LGPL), so it is not in this repository: build it with
-`tools/build_arduino_sketch.sh` from the sources that `tools/fetch_arduino_sources.sh` checks out, and set the environment variable
-`UBOARDSIM_TICTACTOE_HEX` to its path. Without it, those tests are skipped. The tests in `MegaSketchTests` run
-`tests/Sketches/MegaCheck` on the Mega in the same way: build it with `BOARD=mega tools/build_arduino_sketch.sh` (the
-command is in `MegaSketchTests.cs`) and set `UBOARDSIM_MEGA_SKETCH_HEX`. The test `I2cModuleTests.Drv2605AdafruitSketch`
-runs `tests/Sketches/HapticCheck` (an Uno with Adafruit_DRV2605 1.2.4 and Adafruit BusIO) the same way: build it with
+The tests in `TicTacToeSketchTests` run the tic-tac-toe reference sketch, built with the Arduino core and its libraries.
+Its HEX file contains Arduino core code (LGPL), so it is not in this repository: build it with
+`tools/build_arduino_sketch.sh` from the sources that `tools/fetch_arduino_sources.sh` checks out, and set the
+environment variable `UBOARDSIM_TICTACTOE_HEX` to its path. Without it, those tests are skipped. The tests in
+`MegaSketchTests` run `tests/Sketches/MegaCheck` on the Mega in the same way: build it with `BOARD=mega
+tools/build_arduino_sketch.sh` (the command is in `MegaSketchTests.cs`) and set `UBOARDSIM_MEGA_SKETCH_HEX`. The sketch
+tests in `ArduinoNanoEveryTests` and `NanoEveryCircuitTests` run `tests/Sketches/NanoEveryCheck`, built with
+`BOARD=nano-every tools/build_arduino_sketch.sh ArduinoCore-megaavr` (with the `api` folder of ArduinoCore-API copied
+into its `cores/arduino`), from `UBOARDSIM_NANO_EVERY_SKETCH_HEX`. The test `I2cModuleTests.Drv2605AdafruitSketch` runs
+`tests/Sketches/HapticCheck` (an Uno with Adafruit_DRV2605 1.2.4 and Adafruit BusIO) the same way: build it with
 `tools/build_arduino_sketch.sh ArduinoCore-avr ../tests/Sketches/HapticCheck/HapticCheck.ino build
 Adafruit_DRV2605_Library Adafruit_BusIO` (with a checkout of github.com/adafruit/Adafruit_DRV2605_Library) and set
-`UBOARDSIM_HAPTIC_HEX`. The same sketch runs on the bench board, so its Serial Monitor output can be compared. The tests in `MegaBootloaderTests` that
-need the Mega's boot loader (GPL) load the Arduino AVR core's `bootloaders/stk500v2/stk500boot_v2_mega2560.hex`
-from `UBOARDSIM_MEGA_BOOTLOADER_HEX` if it is set. Otherwise they download it on first use from the bfiegelAtMissouri
-fork of the core at the commit of release 1.8.6, check its SHA-256 digest, and keep it in a `uBoardSim/test-files`
-folder in the local application data. If neither works, those tests are skipped. The sketch tests in `NanoAndFioTests` run
-`tests/Sketches/AnalogAndTimeCheck`, built with `BOARD=nano` and `BOARD=fio`, from `UBOARDSIM_NANO_SKETCH_HEX` and
-`UBOARDSIM_FIO_SKETCH_HEX`. `tests/Sketches/Dlc32I2s` drives the MKS DLC32's 74HC595 through ESP-IDF's I2S driver
-(Arduino-ESP32 2.x or 3.x, board ESP32 Dev Module) in the Philips and MSB-aligned formats; its serial output says
-what the model predicts in each phase, for comparison with a real board. Built with Arduino-ESP32 3.3.12 (ESP-IDF
-5.5.5), a DLC32 beeped in phases 2 and 3 only, as predicted. `Esp32ClassicTests` runs that build's
-`Dlc32I2s.ino.merged.bin` (from Export Compiled Binary) when `UBOARDSIM_DLC32_I2S_SKETCH` names it.
+`UBOARDSIM_HAPTIC_HEX`. The same sketch runs on the bench board, so its Serial Monitor output can be compared. The tests
+in `MegaBootloaderTests` that need the Mega's boot loader (GPL) load the Arduino AVR core's
+`bootloaders/stk500v2/stk500boot_v2_mega2560.hex` from `UBOARDSIM_MEGA_BOOTLOADER_HEX` if it is set. Otherwise they
+download it on first use from the bfiegelAtMissouri fork of the core at the commit of release 1.8.6, check its SHA-256
+digest, and keep it in a `uBoardSim/test-files` folder in the local application data. If neither works, those tests are
+skipped. The sketch tests in `NanoAndFioTests` run `tests/Sketches/AnalogAndTimeCheck`, built with `BOARD=nano` and
+`BOARD=fio`, from `UBOARDSIM_NANO_SKETCH_HEX` and `UBOARDSIM_FIO_SKETCH_HEX`. `tests/Sketches/Dlc32I2s` drives the MKS
+DLC32's 74HC595 through ESP-IDF's I2S driver (Arduino-ESP32 2.x or 3.x, board ESP32 Dev Module) in the Philips and
+MSB-aligned formats; its serial output says what the model predicts in each phase, for comparison with a real board.
+Built with Arduino-ESP32 3.3.12 (ESP-IDF 5.5.5), a DLC32 beeped in phases 2 and 3 only, as predicted.
+`Esp32ClassicTests` runs that build's `Dlc32I2s.ino.merged.bin` (from Export Compiled Binary) when
+`UBOARDSIM_DLC32_I2S_SKETCH` names it.
 
 | Tests | What they check |
 |:--|:--|
@@ -2911,6 +2923,10 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `SensorPartsTests` | The VL53L1X, LSM6DSOX, and BME280 through their registers: identification, reset, full-scale ranges, ranging with data ready and interrupt clear, BME280 readings checked against the datasheet's compensation formulas; the BME280's filter and resolution; the DS1307's square waves; the SSD1306's scrolling and display offset; and the MAX17048's readings and its reset command's NACK |
 | `Drv2605Tests` | The DRV2605L through its registers with a hand-set clock: reset values, DEVICE_ID, and DEV_RESET; the writes of Adafruit_DRV2605's begin(), selectLibrary(1), setMode(INTTRIG), setWaveform(0, 1), setWaveform(1, 0), and go(), with the motor driven during the click and GO cleared after it; a sequence of effects and a wait at their strengths, and the empty library; real-time playback, signed and unsigned; standby stopping the drive and ignoring GO; the edge and level triggers on IN/TRIG; auto-calibration clearing GO; the effects' strengths, and their times in each library against a real breakout's |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
+| `AvrxtCoreTests` | The AVRxt core: cycle times, the data space with the flash and EEPROM in it, CCP protection, interrupt levels, round robin, and compact vectors, reset causes, clock, ports, sleep, and NVM commands |
+| `XtTimerTests`, `XtSerialTests`, `XtAnalogLogicTests` | The ATmega4809's timers, RTC, PIT, and watchdog; its USART, SPI, and TWI on their pins; and its ADC, comparator, brown-out detector, CCL, event system, and CRC |
+| `ArduinoNanoEveryTests` | The Nano Every's header against Arduino's schematic, its fuses, joined pins, and RESET; and, with `UBOARDSIM_NANO_EVERY_SKETCH_HEX`, a sketch built with Arduino's core: Serial, Serial1, millis, micros, delay, analogRead, analogWrite, attachInterrupt, EEPROM, tone, and SPI |
+| `NanoEveryCircuitTests` | The Nano Every in a design: a pushbutton and an LED, its LED's load on D13, RESET, EEPROM between runs, an Uno beside it, a breakpoint, an ST7789 screen on its SPI wires, and, with the sketch, the Serial Monitor, a potentiometer, and a BME280 |
 
 The app's tests (`tests/UBoardSim.App.Tests`) run its user interface without a screen and click and drag with a
 simulated mouse:

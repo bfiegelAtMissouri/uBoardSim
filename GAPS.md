@@ -240,6 +240,47 @@ G14 covers the ATmega2560's JTAG.
 
 - **T313-8. Pin numbering.** The Arduino pin numbers must be checked against ATTinyCore's x313 variant.
 
+## ATmega4809
+
+The ATmega4809 and the Arduino Nano Every follow the data sheet (DS40002173C), the instruction set manual, and
+Arduino's schematic (NANOEveryV3.0). No chip has been measured. Each entry says what the simulator does where the
+documents leave a question open.
+
+- **M4809-1. Core, memories, and resets.** Addresses with nothing behind them read 0, and reserved fuse bytes 0xFF.
+  Reserved opcodes run as NOP, and instructions the core lacks stop it. SPM takes 4 cycles, and loads and stores of
+  the NVM 1 more than SRAM's. SRAM and the general registers are 0 at power-on. A write error clears the page
+  buffer. BOOTLOCK does not block instruction fetches. CRCSCAN has its result at once, and the CPU halts 3 cycles a
+  word. The signature row holds a made-up serial number and calibration values without error, and REVID is 0. The
+  chip loses its state below 1.2 V and starts again above 1.6 V.
+- **M4809-2. Clocks and sleep.** CAL20M changes the frequency 0.75 % a step. A change of source takes the new source's
+  start-up time and nothing more. An external clock that appears after its selection is not noticed. CLKOUT does not
+  drive PA7. Waking takes 5 cycles more than an interrupt; the sleep chapter says 6.
+- **M4809-3. Pins and events.** IN and the port interrupts follow a pin by 2 cycles, and the event synchronizer takes
+  2 (the data sheet: 2 to 3). Of two peripherals on one pin, the first to take it keeps it. A signal routed to no pin
+  reads high. TOUTDIS's time-out is not modeled.
+- **M4809-4. Timers.** TCA's flags and outputs change on the tick after the match. TCB's periodic interrupt comes on
+  the tick that leaves TOP, its single-shot pulse is CCMP ticks long and starts 2 cycles after the event, and its
+  time-out mode waits for a first edge. In 8-bit PWM mode CCMP and CNT are read and written as 16-bit registers, as
+  the errata are remembered to say. The RTC's registers take effect at the second edge of CLK_RTC, its correction is
+  spread evenly, and the PIT interrupts at the rising edge of its prescaler bit. Watchdog writes and WDR take effect
+  at the third edge of its 1.024 kHz clock, and its first period has no closed window.
+- **M4809-5. Serial interfaces.** The USART ignores a TXDATA write while DREIF is 0, starts a frame a cycle after the
+  write, rounds bit times to cycles, takes 12 bit times as a break, and keeps the main clock running in Standby while
+  it waits for a start bit. The SPI ignores a byte written during a transfer. The TWI sends MADDR again at REPSTART,
+  waits when MADDR is written with the bus state unknown, holds SCL before the ACK of its address as a client, and
+  finds only the simple bus errors. Rise times and SDAHOLD are not modeled.
+- **M4809-6. Analog.** The ADC is ideal, without noise or the source's settling. INITDLY applies after enabling and
+  after a change to the internal reference. The references are ideal, and no higher than the supply. The brown-out
+  levels are 1.8, 2.6, and 4.3 V, with the reserved ones between them, and ENWAKE acts as continuous. The comparator
+  answers in 50 or 150 ns after a start-up of 1.3 µs.
+- **M4809-7. CCL.** A clock faster than CLK_PER counts at most once a cycle. A table's registers are locked by its own
+  ENABLE; the errata, as remembered, may need CCL's too.
+- **M4809-8. The Nano Every board.** 5V is 5.0 V; on the board it comes from USB through a Schottky diode and is
+  lower. The capacitors on RESET (100 nF, which delay the start after the button) and AREF (4.8 µF) are left out, VIN
+  is not driven, and the yellow LED's drop is taken as 2.0 V. The USB chip (ATSAMD11) is not simulated: the Serial
+  Monitor is on its lines at the Serial Monitor's baud rate. The boot loader is not included, and the DBGRUN bits do
+  nothing, since a debugger stops all of the design's time.
+
 ## RP2040
 
 The RP2040 entries were found as the AVR entries were, with pico-sdk's RP2040 register headers
@@ -1535,11 +1576,11 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
 
 ## Parts planned but not built
 
-- **P4. Newer AVR chips.** The tinyAVR 0/1/2-series, the megaAVR 0-series (the ATmega4809 of the Arduino Nano Every),
-  and the AVR DA/DB/DD families are not simulated. They are programmed and debugged through UPDI, have Configurable
-  Custom Logic (CCL) and an event system, and use a different register model (`PORTA.DIR`, `TCA0.SINGLE.CTRLA`), so each
-  family is new peripheral work on the existing CPU core. The ATmega4809 comes first, from its data sheet and then
-  checked on an Arduino Nano Every, which programs its chip over its own USB port.
+- **P4. Newer AVR chips.** The ATmega4809 and the Arduino Nano Every are built from Microchip's data sheet (section
+  "ATmega4809"). The tinyAVR 0/1/2-series and the AVR DA/DB/DD families are not. The ATmega4809's core and
+  peripherals (`Peripherals/Xt`) are classes placed at base addresses, which those families can use: an ATtiny3227
+  needs its memory map, pins, TCD0 or second TCA, 12-bit ADC, and event numbers, and an AVR128DB48 also its op-amps,
+  MVIO, DAC, zero-cross detectors, and 24-bit flash addresses.
 - **P6. SAMD21.** Microchip's ATSAMD21 (Cortex-M0+), here the ATSAMD21E18 of Adafruit's QT Py; the Arduino Zero, the MKR
   boards, and Adafruit's M0 boards use the family. The RP2040's Cortex-M0+ core serves it; the chip's peripherals
   (SERCOM, TC, TCC, the generic clocks, EIC, the event system, DMAC, ADC, DAC, and USB) are new work, from the data sheet
@@ -1713,7 +1754,7 @@ What the simulator's own code still needs, first to last:
 6. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
 7. Small leftovers: D4, D6 on the Xtensa chips, G24, M4, what is left of B1, and the circuit's N1 to N3 and MC3 when a lab
    circuit or another board family meets them.
-8. The newer AVR chips (P4), the ATmega4809 first.
+8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227.
 9. The SAMD21 (P6), checked on the QT Py boards.
 10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 

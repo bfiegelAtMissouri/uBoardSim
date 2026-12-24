@@ -213,7 +213,7 @@ public class InstructionTests
         SetData(0x2c, 0b11111111);
         AvrInstruction.Execute(cpu);
         Assert.Equal(1, cpu.PC);
-        Assert.Equal(1, cpu.Cycles);
+        Assert.Equal(2, cpu.Cycles);
         Assert.Equal(0b11011111, cpu.Data[0x2c]);
     }
 

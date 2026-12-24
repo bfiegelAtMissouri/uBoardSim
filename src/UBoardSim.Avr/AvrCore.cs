@@ -43,7 +43,7 @@ public sealed record AvrCore
 
     public required int PushCycles { get; init; }
 
-    /// <summary>SBI's cycles.</summary>
+    /// <summary>SBI's and CBI's cycles.</summary>
     public required int SetBitCycles { get; init; }
 
     public required int CallCycles { get; init; }

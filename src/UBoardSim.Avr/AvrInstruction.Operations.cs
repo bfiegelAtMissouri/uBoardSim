@@ -181,6 +181,7 @@ public static partial class AvrInstruction
         int mask = 1 << (opcode & 7);
         int R = cpu.ReadData(target);
         cpu.WriteData(target, (byte)(R & ~mask), (byte)mask);
+        cpu.Cycles += cpu.Core.SetBitCycles - 1;
     }
 
     /* COM, 1001 010d dddd 0000 */
