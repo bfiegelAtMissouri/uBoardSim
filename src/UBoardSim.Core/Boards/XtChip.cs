@@ -3,6 +3,7 @@
 // Reference: ATmega4808/4809 data sheet (Microchip document DS40002173C), "RSTCTRL - Reset Controller" and "Wake-Up Time".
 
 using UBoardSim.Avr;
+using UBoardSim.Components;
 using UBoardSim.Core.Peripherals;
 using UBoardSim.Core.Peripherals.Xt;
 using UBoardSim.Debug;
@@ -13,7 +14,7 @@ namespace UBoardSim.Core.Boards;
 /// A chip with the AVRxt core: the core, the peripherals that every family has, its power and resets, and running it. A family
 /// adds its ports and its other peripherals.
 /// </summary>
-public abstract class XtChip : IAvrDebugTarget
+public abstract class XtChip : IAvrDebugTarget, IBoardTime
 {
     /// <summary>The time from the release of a reset to the first instruction, without the SUT fuse's.</summary>
     private const double ResetNanos = 200_000;
@@ -22,6 +23,7 @@ public abstract class XtChip : IAvrDebugTarget
     private const double PowerLostVolts = 1.2, PowerBackVolts = 1.6;
 
     private readonly IEepromBackend eeprom;
+    private readonly XtOutsideTimers outsideTimers;
     private bool powered, resetPinLow, powerLost;
 
     /// <param name="map">Where the memories are.</param>
@@ -43,6 +45,7 @@ public abstract class XtChip : IAvrDebugTarget
         Execution = new CoreExecutionControl(1, address => IAvrDebugTarget.BreakOpcode == Cpu.ProgramWord((int)(address >> 1)),
             resumesPastBreak: true);
         Cpu.Execution = Execution;
+        outsideTimers = new XtOutsideTimers(Cpu, Clock);
     }
 
     /// <summary>The reset that something in the chip asked for during the current step, which ends with it.</summary>
@@ -83,7 +86,7 @@ public abstract class XtChip : IAvrDebugTarget
                 powerLost = !powerLost;
                 if (powerLost)
                 {
-                    System.Reset();
+                    ResetSystem();
                 }
                 else
                 {
@@ -130,7 +133,7 @@ public abstract class XtChip : IAvrDebugTarget
         powered = true;
         powerLost = PowerBackVolts > SupplyVolts;
         Begin();
-        Clock.RestartTime();
+        outsideTimers.RestartTime();
     }
 
     private void Begin()
@@ -143,8 +146,14 @@ public abstract class XtChip : IAvrDebugTarget
     /// <summary>Turns the power off: the pins go to high impedance.</summary>
     public void PowerOff()
     {
-        System.Reset();
+        ResetSystem();
         powered = false;
+    }
+
+    private void ResetSystem()
+    {
+        System.Reset();
+        outsideTimers.SetAlarm();
     }
 
     /// <summary>Presses (true) or releases the reset button. The chip starts at the release. Without RSTPINCFG the pin is an
@@ -168,16 +177,15 @@ public abstract class XtChip : IAvrDebugTarget
         pendingReset = null;
         ResetControl.Note(cause);
         LoadFuses();
-        System.Reset();
+        ResetSystem();
         bool supply = XtResetCause.PowerOn == cause || XtResetCause.BrownOut == cause;
         double nanos = ResetNanos + (supply ? Fuses.StartupMilliseconds * 1e6 : 0);
         Cpu.StalledUntil = Cpu.Cycles + (long)Math.Ceiling(nanos * Clock.Frequency / 1e9);
         HasReset?.Invoke(cause);
     }
 
-    /// <summary>Does <paramref name="action"/> after a time that the chip's clock settings do not change.</summary>
-    public void Schedule(double delaySeconds, Action action) =>
-        new XtAlarm(Cpu, Clock, action).Set(Clock.TimeNanos + delaySeconds * 1e9);
+    /// <summary>Does <paramref name="action"/> after a time that the chip's clock settings and resets do not change.</summary>
+    public void Schedule(double delaySeconds, Action action) => outsideTimers.Add(delaySeconds * 1e9, action);
 
     /// <summary>Whether the CPU cannot run now.</summary>
     private bool Halted => HeldInReset || Cpu.Cycles < Cpu.StalledUntil || null != Cpu.Unsupported;
@@ -234,9 +242,13 @@ public abstract class XtChip : IAvrDebugTarget
     {
         while (Clock.TimeNanos < nanos && !Execution.Halted)
         {
-            Step(Cpu.Cycles + Math.Max(1, (long)Math.Ceiling((nanos - Clock.TimeNanos) * Clock.Frequency / 1e9)));
+            StepTowards(nanos);
         }
     }
+
+    /// <summary>Does one <see cref="Step"/>, but does not go past a time while the CPU halts or sleeps.</summary>
+    public void StepTowards(double nanos) =>
+        Step(Cpu.Cycles + Math.Max(1, (long)Math.Ceiling((nanos - Clock.TimeNanos) * Clock.Frequency / 1e9)));
 
     public void RunMilliseconds(double milliseconds) => RunUntil(Clock.TimeNanos + milliseconds * 1e6);
 

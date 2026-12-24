@@ -16,7 +16,7 @@ public enum SerialParity { None, Even, Odd }
 /// </summary>
 public sealed class SerialTerminal : ISerialConnection
 {
-    private readonly IBoard board;
+    private readonly IBoardTime board;
     private readonly IDigitalPin boardTx;
     private readonly IDigitalPin boardRx;
     private readonly StringBuilder line = new();
@@ -30,7 +30,7 @@ public sealed class SerialTerminal : ISerialConnection
     /// <param name="board">The board, for its time.</param>
     /// <param name="boardTx">The board's TX pin, which the terminal reads (D1 on an Uno).</param>
     /// <param name="boardRx">The board's RX pin, which the terminal drives (D0 on an Uno).</param>
-    public SerialTerminal(IBoard board, IDigitalPin boardTx, IDigitalPin boardRx, int baud = 9600, int dataBits = 8,
+    public SerialTerminal(IBoardTime board, IDigitalPin boardTx, IDigitalPin boardRx, int baud = 9600, int dataBits = 8,
         SerialParity parity = SerialParity.None, int stopBits = 1)
     {
         if (5 > dataBits || 8 < dataBits)

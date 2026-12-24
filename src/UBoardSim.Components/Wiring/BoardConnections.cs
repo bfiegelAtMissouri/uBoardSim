@@ -144,12 +144,26 @@ public interface II2cBus
     void RemoveDevice(II2cDevice device);
 }
 
+/// <summary>A board's time, for what is connected to it.</summary>
+public interface IBoardTime
+{
+    /// <summary>The simulated time since power-on, in seconds.</summary>
+    double TimeSeconds { get; }
+
+    /// <summary>
+    /// Runs <paramref name="action"/> when <paramref name="delaySeconds"/> more seconds of simulated time have passed,
+    /// for parts that change their outputs over time (a serial line, a switch that bounces). The board rounds the
+    /// delay to its clock, at least one clock cycle.
+    /// </summary>
+    void Schedule(double delaySeconds, Action action);
+}
+
 /// <summary>
 /// What a board offers the parts wired to it: named header pins, the SPI and I2C buses, analog inputs, and the reset
 /// line. A part takes these, not the board, so the same part works on any board that provides them, whatever its
 /// microcontroller.
 /// </summary>
-public interface IBoard
+public interface IBoard : IBoardTime
 {
     /// <summary>The board's name, such as "Arduino Uno R3".</summary>
     string Name { get; }
@@ -175,16 +189,6 @@ public interface IBoard
     /// <summary>Sets the voltage on analog input <paramref name="name"/>.</summary>
     /// <exception cref="ArgumentException">The pin is not an analog input.</exception>
     void SetAnalogVoltage(string name, double volts);
-
-    /// <summary>The simulated time since power-on, in seconds.</summary>
-    double TimeSeconds { get; }
-
-    /// <summary>
-    /// Runs <paramref name="action"/> when <paramref name="delaySeconds"/> more seconds of simulated time have passed,
-    /// for parts that change their outputs over time (a serial line, a switch that bounces). The board rounds the
-    /// delay to its clock, at least one clock cycle.
-    /// </summary>
-    void Schedule(double delaySeconds, Action action);
 }
 
 /// <summary>Helpers for wiring parts to board pins.</summary>

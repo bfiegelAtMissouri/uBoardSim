@@ -14,15 +14,21 @@ public sealed class XtTestChip(XtFuses? fuses = null)
 
     public AvrCpu Cpu => Chip.Cpu;
 
-    /// <summary>Assembles a program, turns the power on, and lets the reset time pass.</summary>
-    public void Load(string source, bool powerOn = true)
+    /// <summary>Assembles a program into a chip's flash.</summary>
+    public static void Assemble(Atmega4809 chip, string source)
     {
         var result = AvrAssembler.Assemble(source, Atmega4809.FlashBytes);
         Assert.Empty(result.Errors);
         foreach (var block in result.Blocks)
         {
-            Cpu.LoadProgramBytes(block.Bytes, block.Address);
+            chip.Cpu.LoadProgramBytes(block.Bytes, block.Address);
         }
+    }
+
+    /// <summary>Assembles a program, turns the power on, and lets the reset time pass.</summary>
+    public void Load(string source, bool powerOn = true)
+    {
+        Assemble(Chip, source);
         if (powerOn)
         {
             Chip.PowerOn();
