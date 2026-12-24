@@ -185,10 +185,11 @@ which a simulator can provide in place of a hardware debugger.
   "Disassembler and debugger"), and the editors' debug adapters work with them. Left: the editors' windows were not
   tried; the command serves boards in a design, not the Pico, Feather, XIAO, and DLC32 windows; and an AVR board needs an
   avr-gdb that Arduino does not supply, and is not debugged by the Arduino IDE.
-- **D4. CircuitPython debugging.** VS Code steps through a Feather's `code.py` in a design (docs/reference, "Disassembler and
-  debugger"). Missing: the callers of the function that is stopped, stepping into the student's other modules and
-  Adafruit's libraries, changing a variable, expressions in Watch, variables from a block that has ended, conditional
-  breakpoints, and the Feather's own window.
+- **D4. CircuitPython debugging.** VS Code steps through a Feather's `code.py` and the modules beside it in a design
+  (docs/reference, "Disassembler and debugger"). Missing: the callers of the function that is stopped (Python on the board
+  has no way to ask for them), stepping into Adafruit's libraries and modules in folders, changing a function's own
+  variables, variables from a block that has ended, and the Feather's own window. Conditions, expressions in Watch, and
+  changed values were tried through a protocol client, not in VS Code itself.
 - **D6. Espressif chips while halted.** A halt stops the cores; the system timer's units stop too when the program has
   set their stall bits, as ESP-IDF does, the other peripherals run on, and the RISC-V chips' mpccr goes on, as measured
   on an ESP32-C3 and an ESP32-C6 over their USB JTAG (`tools/measurements/halted_chips`). An ESP32-S3's units stop the
@@ -1567,8 +1568,9 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     wired loopbacks and a BME280. Only the unwired case was measured on a Feather (tools/measurements/feather_bus).
   - The STEMMA QT socket is powered from 3V whatever TFT_I2C_POWER is; on the board that pin switches the socket's supply and the
     pull-ups (which are simulated).
-  - Of a CircuitPython program's folder, only settings.toml, boot.py, lib, and the modules the program imports go to the CIRCUITPY drive. Another
-    file (a picture or data beside code.py) does not, and what the program writes to its drive does not come back.
+  - Of a CircuitPython program's folder, only settings.toml, boot.py, lib, the modules and packages the program imports, and the files and folders that
+    its strings name go to the CIRCUITPY drive. A file whose name the program puts together from parts, with no string that names its folder,
+    does not, and what the program writes to its drive does not come back.
   - Wi-Fi joins at the driver's edge (S3-24). Three ESP32 boards and the simulator gave the same events and reasons at
     about the same times (tools/measurements/wifi_boards). Not simulated: ESP-NOW, promiscuous mode, a signal that
     weakens, and frames on the air (a beacon is not sent). A program asks its access point's driver, not
@@ -1597,8 +1599,7 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     (tools/measurements/xiao_bus); the wired line is not checked on a XIAO.
   - FUN_IE (IO_MUX bit 9) is storage: a pin with it clear still reads its level in GPIO_IN. GPIO0, 1, 11, 18, and
     19 start with it clear on the XIAO; what GPIO_IN reads on them is not measured.
-  - The board is always powered from USB. Which of its two buttons is RESET, and how BOOT pulls GPIO9 low (here straight to ground), were
-    not checked against a schematic.
+  - The board is always powered from USB. How BOOT pulls GPIO9 low (here straight to ground) was not checked against a schematic.
 - **B2. Speed.** In a Release build a sketch that polls in a loop without sleeping runs about 3 times slower than
   real time on the Pico and about 10 times slower on the Pico 2 (the chips' own speed: the breadboard adds 10 to 15%).
   A sketch that waits in delay() sleeps its cores, which the simulator skips ahead. The XIAO ESP32C3 ran its

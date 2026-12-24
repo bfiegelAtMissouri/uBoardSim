@@ -100,8 +100,7 @@ public sealed class ProgramWatch
             if (text != program.Text)
             {
                 program.Text = text;
-                changed.AddRange(simulation.PythonPrograms.TryGetValue(program.Id, out var debugged) ? debugged.Replace(text)
-                    : [("code.py", System.Text.Encoding.UTF8.GetBytes(text))]);
+                changed.Add(("code.py", System.Text.Encoding.UTF8.GetBytes(text)));
                 names.Add(Path.GetFileName(program.Path));
             }
         }
@@ -134,6 +133,26 @@ public sealed class ProgramWatch
         if (0 == names.Count)
         {
             return;
+        }
+        // With the debugger on, the student's own files are on the drive with its checks.
+        if (simulation.PythonPrograms.TryGetValue(program.Id, out var debugged) &&
+            changed.Select(file => file.Path).Concat(gone).Any(drive => drive.EndsWith(".py", StringComparison.Ordinal) && !drive.Contains('/')))
+        {
+            UBoardSim.Esp32.PythonDebug.PythonProgram prepared;
+            try
+            {
+                prepared = CircuitPythonFolder.Prepare(program.Path);
+            }
+            catch (Exception busy) when (busy is IOException or UnauthorizedAccessException)
+            {
+                program.Text = null; // an editor is writing one of the files: the next look sends them all
+                program.Saved = default;
+                throw;
+            }
+            debugged.Replace(prepared);
+            var files = prepared.DriveFiles;
+            changed.RemoveAll(file => files.Any(other => other.Path == file.Path));
+            changed.AddRange(files);
         }
         string what = 1 == names.Count ? names[0] : $"{names.Count} files of the program";
         program.Board.ChangeFiles(changed, gone, done =>

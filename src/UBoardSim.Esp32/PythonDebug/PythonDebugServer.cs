@@ -137,7 +137,7 @@ public sealed class PythonDebugServer : IDisposable
     // With no debugger, the program runs on.
     private void Release()
     {
-        program.SetBreakpoints([]);
+        program.ClearBreakpoints();
         program.Continue();
     }
 
@@ -157,6 +157,14 @@ public sealed class PythonDebugServer : IDisposable
         }
     }
 
+    private void AnswerLater(JsonObject request, PythonVariable? value, string? problem, string valueIs)
+    {
+        var response = new JsonObject { ["request_seq"] = (int)request["seq"]!, ["command"] = (string)request["command"]!, ["success"] = null != value };
+        if (null == value) response["message"] = problem;
+        else response["body"] = new JsonObject { [valueIs] = value.Value, ["type"] = value.Type, ["variablesReference"] = 0 };
+        Send("response", response);
+    }
+
     private bool Answer(JsonObject request)
     {
         string command = (string)request["command"]!;
@@ -167,20 +175,27 @@ public sealed class PythonDebugServer : IDisposable
         {
             case "initialize":
                 body["supportsConfigurationDoneRequest"] = true;
+                body["supportsConditionalBreakpoints"] = true;
+                body["supportsSetVariable"] = true;
+                body["supportsEvaluateForHovers"] = true;
                 break;
             case "attach" or "launch":
                 after = () => Send("event", new() { ["event"] = "initialized" });
                 break;
             case "setBreakpoints":
-                bool ours = (string?)arguments?["source"]?["path"] is { } path && Path.GetFileName(path).Equals(Path.GetFileName(program.Path), StringComparison.OrdinalIgnoreCase);
-                var asked = (arguments?["breakpoints"] as JsonArray ?? []).Select(breakpoint => (int)breakpoint!["line"]!).ToList();
+                var file = (string?)arguments?["source"]?["path"] is { } path ? program.Program.Find(path) : null;
+                var asked = (arguments?["breakpoints"] as JsonArray ?? []).Select(breakpoint => ((int)breakpoint!["line"]!, (string?)breakpoint["condition"])).ToList();
                 // A breakpoint on a line that has no statement goes to the next that does.
-                var set = asked.Select(line => ours ? program.Program.Lines.Where(candidate => candidate >= line).DefaultIfEmpty(0).Min() : 0).ToList();
-                if (ours) program.SetBreakpoints(set.Where(line => 0 < line));
-                body["breakpoints"] = new JsonArray([.. set.Select((line, i) => new JsonObject { ["verified"] = 0 < line, ["line"] = 0 < line ? line : asked[i] })]);
+                var set = asked.Select(wanted => file?.Code.Lines.Where(candidate => candidate >= wanted.Item1).DefaultIfEmpty(0).Min() ?? 0).ToList();
+                if (null != file)
+                {
+                    program.SetBreakpoints(file, set.Zip(asked).Where(pair => 0 < pair.First).GroupBy(pair => pair.First)
+                        .ToDictionary(same => same.Key, same => same.Any(pair => string.IsNullOrWhiteSpace(pair.Second.Item2)) ? null : same.First().Second.Item2!.Trim()));
+                }
+                body["breakpoints"] = new JsonArray([.. set.Select((line, i) => new JsonObject { ["verified"] = 0 < line, ["line"] = 0 < line ? line : asked[i].Item1 })]);
                 break;
             case "threads":
-                body["threads"] = new JsonArray(new JsonObject { ["id"] = 1, ["name"] = Path.GetFileName(program.Path) });
+                body["threads"] = new JsonArray(new JsonObject { ["id"] = 1, ["name"] = Path.GetFileName(program.Program.Sources[0].Local) });
                 break;
             case "stackTrace":
                 var frames = new JsonArray();
@@ -189,7 +204,7 @@ public sealed class PythonDebugServer : IDisposable
                     frames.Add(new JsonObject
                     {
                         ["id"] = 1, ["name"] = 0 == stop.Function.Length ? "<module>" : stop.Function, ["line"] = stop.Line, ["column"] = 1,
-                        ["source"] = new JsonObject { ["name"] = Path.GetFileName(program.Path), ["path"] = program.Path },
+                        ["source"] = new JsonObject { ["name"] = Path.GetFileName(stop.File.Local), ["path"] = stop.File.Local },
                     });
                 }
                 body["stackFrames"] = frames;
@@ -208,17 +223,30 @@ public sealed class PythonDebugServer : IDisposable
                     ["name"] = variable.Name, ["value"] = variable.Value, ["type"] = variable.Type, ["variablesReference"] = 0,
                 })]);
                 break;
-            case "evaluate": // the editor's hover and Watch: a variable by its name
+            case "evaluate": // the editor's hover, Watch, and Debug Console
                 string expression = ((string?)arguments?["expression"] ?? "").Trim();
-                if ((program.Stop?.Locals.Concat(program.Stop.Globals))?.FirstOrDefault(variable => variable.Name == expression) is not { } found)
+                if ((program.Stop?.Locals.Concat(program.Stop.Globals))?.FirstOrDefault(variable => variable.Name == expression) is { } found)
                 {
-                    Send("response", new() { ["request_seq"] = (int)request["seq"]!, ["command"] = command, ["success"] = false, ["message"] = "Only a variable's name can be looked at." });
+                    body["result"] = found.Value;
+                    body["type"] = found.Type;
+                    body["variablesReference"] = 0;
+                    break;
+                }
+                program.Ask(expression, null, (value, problem) => AnswerLater(request, value, problem, "result"));
+                return true;
+            case "setVariable":
+                string name = (string)arguments!["name"]!;
+                if (GlobalsReference != (int?)arguments["variablesReference"])
+                {
+                    AnswerLater(request, null, "Only a global variable's value can be changed.", "value");
                     return true;
                 }
-                body["result"] = found.Value;
-                body["type"] = found.Type;
-                body["variablesReference"] = 0;
-                break;
+                program.Ask((string)arguments["value"]!, name, (value, problem) =>
+                {
+                    if (null != value) program.NoteGlobal(value with { Name = name });
+                    AnswerLater(request, value, problem, "value");
+                });
+                return true;
             case "continue":
                 body["allThreadsContinued"] = true;
                 after = program.Continue;

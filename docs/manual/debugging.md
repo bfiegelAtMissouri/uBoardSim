@@ -18,9 +18,11 @@ Install it from the Extensions view (Ctrl+Shift+X).
 5. Open **Run and Debug** (Ctrl+Shift+D), choose the entry that starts with "uBoardSim", and press the green arrow (F5).
 
 The program stops at your line. F10 runs one line, F11 goes into a function, and F5 goes on. Point at a variable to see its value.
+Under **Watch**, add any expression, such as `count * 2`. To stop only sometimes, right-click the red dot, choose **Edit Breakpoint**,
+and type a condition, such as `count == 20`.
 A line that runs only once, at the start, has already gone by; press the board's RESET to reach it.
 
-Only your own file stops. Adafruit's libraries run through. To run at full speed again, turn off **Program > Pause CircuitPython
+Only your own files stop: `code.py` and the modules beside it. Adafruit's libraries run through. To run at full speed again, turn off **Program > Pause CircuitPython
 code at breakpoints**.
 
 ## Arduino sketches

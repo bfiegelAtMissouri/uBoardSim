@@ -130,15 +130,15 @@ public sealed partial class CircuitSimulation
             {
                 string path = ProgramPath(part.Program);
                 var files = DriveFiles(path);
-                var prepared = debugPython ? new PythonInstrumenter(File.ReadAllText(path)) : null;
+                var prepared = debugPython ? CircuitPythonFolder.Prepare(path) : null;
                 if (null != prepared)
                 {
-                    foreach (var (name, bytes) in PythonMailbox.Files(prepared)) files[name] = bytes;
+                    foreach (var (name, bytes) in prepared.DriveFiles) files[name] = bytes;
                 }
                 session = new CircuitPythonFeather(rom, image, files, null, layout, false, mac);
                 if (null != prepared)
                 {
-                    python = new PythonMailbox(session, prepared, Path.GetFullPath(path));
+                    python = new PythonMailbox(session, prepared);
                     pythonPrograms[part.Id] = python;
                 }
             }
@@ -213,7 +213,13 @@ public sealed partial class CircuitSimulation
     /// <summary>The CIRCUITPY drive's files for a CircuitPython program (see <see cref="CircuitPythonFolder"/>).</summary>
     private static Dictionary<string, byte[]> DriveFiles(string program)
     {
-        var files = CircuitPythonFolder.Files(program).ToDictionary(file => file.Drive, file => File.ReadAllBytes(file.Local));
+        var paths = CircuitPythonFolder.Files(program);
+        long size = paths.Sum(file => new FileInfo(file.Local).Length);
+        if (FeatherEsp32S3Tft.FlashSize < size)
+        {
+            throw new IOException($"the files it uses take {size / 1048576.0:0.0} MB, more than the board's drive holds.");
+        }
+        var files = paths.ToDictionary(file => file.Drive, file => File.ReadAllBytes(file.Local));
         files["code.py"] = File.ReadAllBytes(program);
         return files;
     }

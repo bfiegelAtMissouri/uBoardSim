@@ -562,6 +562,14 @@ public class LabExampleTests
             ((UBoardSim.Esp32.Boards.CircuitPythonFeather)simulation.Feathers["feather"]).ReadFile("unrelated.py", text => unrelated = text);
             for (int t = 0; 100 > t && "not asked" == unrelated; ++t) simulation.RunMilliseconds(20);
             Assert.Null(unrelated);
+
+            // A data file that the program names.
+            Save(Path.Combine(folder, "data", "note.txt"), "sixth");
+            Save(code, "import time\nwhile True:\n    with open('/data/note.txt') as note: print(note.read())\n    time.sleep(0.2)\n");
+            Until("sixth");
+            Save(Path.Combine(folder, "data", "note.txt"), "seventh");
+            Until("seventh");
+            Assert.Contains("data/note.txt was saved", told[^1]);
         }
         finally
         {

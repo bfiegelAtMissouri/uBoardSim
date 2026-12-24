@@ -171,10 +171,12 @@ public sealed class PythonDebugTests
             return Stopped();
         }
 
-        public int[] Break(string path, params int[] lines) => [.. Ask("setBreakpoints", new()
+        public int[] Break(string path, params int[] lines) => BreakWhen(path, [.. lines.Select(line => (line, (string?)null))]);
+
+        public int[] BreakWhen(string path, params (int Line, string? Condition)[] lines) => [.. Ask("setBreakpoints", new()
         {
             ["source"] = new JsonObject { ["path"] = path },
-            ["breakpoints"] = new JsonArray([.. lines.Select(line => new JsonObject { ["line"] = line })]),
+            ["breakpoints"] = new JsonArray([.. lines.Select(line => new JsonObject { ["line"] = line.Line, ["condition"] = line.Condition })]),
         })["breakpoints"]!.AsArray().Select(set => (bool)set!["verified"]! ? (int)set["line"]! : 0)];
 
         public string Variables(int scope) => string.Join(" ", Ask("variables", new() { ["variablesReference"] = scope })["variables"]!.AsArray()
@@ -190,7 +192,7 @@ public sealed class PythonDebugTests
         byte[] rom = File.ReadAllBytes(romPath), image = File.ReadAllBytes(imagePath);
         string folder = Directory.CreateTempSubdirectory("uboardsim-python").FullName, code = Path.Combine(folder, "code.py");
         const string Source = """
-            import time
+            import time, helper
 
             def down(n):
                 if n == 0:
@@ -202,13 +204,14 @@ public sealed class PythonDebugTests
             while True:
                 word = down(2)
                 count += 1
-                print("count", count, word)
+                print("count", count, word, helper.more(1))
                 time.sleep(0.05)
 
             """;
         try
         {
             File.WriteAllText(code, Source);
+            File.WriteAllText(Path.Combine(folder, "helper.py"), "TIMES = 3\ndef more(value):\n    result = value * TIMES\n    return result\n");
             var project = new Project();
             project.Parts.Add(new PartInstance { Id = "feather", Type = UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft, X = 0, Y = 0, Program = code });
             var simulation = new CircuitSimulation(project, PartLibrary.Builtin(), espFirmware: file => FirmwareStore.Esp32S3Rom == file ? rom : image, debugPython: true);
@@ -250,6 +253,30 @@ public sealed class PythonDebugTests
                 Assert.Equal("step 7 down", editor.Go("stepOut"));
                 Assert.Equal("n=1 deeper='end'", editor.Variables(1));
                 Assert.Equal("2", (string)editor.Ask("evaluate", new() { ["expression"] = "count" })["result"]!);
+                string Look(string expression) => editor.Ask("evaluate", new() { ["expression"] = expression }) is JsonObject value ? (string)value["result"]! : "failed";
+                Assert.Equal("11", Look("n * 3 + helper.more(1) + len(word)"));
+                Assert.Equal("failed", Look("missing + 1"));
+                Assert.Equal("failed", Look("1 +"));
+                Assert.Equal("n=1 deeper='end'", editor.Variables(1));
+                Assert.Equal("'ab'", (string)editor.Ask("setVariable", new() { ["variablesReference"] = 2, ["name"] = "word", ["value"] = "'a' + 'b'" })["value"]!);
+                Assert.Contains("word='ab'", editor.Variables(2));
+                Assert.Equal("Only a global variable's value can be changed.", (string)editor.Ask("setVariable", new() { ["variablesReference"] = 1, ["name"] = "n", ["value"] = "7" })!);
+                editor.Ask("setVariable", new() { ["variablesReference"] = 2, ["name"] = "count", ["value"] = "20" });
+                // A condition, and a module of the student's own.
+                editor.BreakWhen(code, (12, "count == 23"));
+                Assert.Equal("breakpoint 12 <module>", editor.Go("continue"));
+                Assert.Equal("count=23 word='endéé'", editor.Variables(2));
+                editor.Break(code);
+                string helper = Path.Combine(folder, "helper.py");
+                Assert.Equal([3], editor.Break(helper, 3));
+                Assert.Equal("breakpoint 3 more", editor.Go("continue"));
+                Assert.Equal("helper.py", (string)editor.Ask("stackTrace")["stackFrames"]![0]!["source"]!["name"]!);
+                Assert.Equal(("value=1", "TIMES=3"), (editor.Variables(1), editor.Variables(2)));
+                Assert.Equal("step 4 more", editor.Go("next"));
+                Assert.Equal("step 14 <module>", editor.Go("stepOut"));
+                editor.Break(helper);
+                editor.BreakWhen(code, (14, "1 / 0")); // a condition that fails stops
+                Assert.Equal("breakpoint 14 <module>", editor.Go("continue"));
                 editor.Break(code, 14); // long after the computer has opened the port
                 for (int i = 0; 60 > i && !said.ToString().Contains("count"); ++i) editor.Go("continue");
                 said.Clear();
@@ -259,7 +286,6 @@ public sealed class PythonDebugTests
                 Assert.Equal("step 14 <module>", editor.Go("next"));
                 Assert.Contains($"count {int.Parse(count[6..]) + 1} endéé", said.ToString());
                 editor.Break(code);
-                Assert.Contains("Only a variable's name", (string)editor.Ask("evaluate", new() { ["expression"] = "count + 1" })!);
 
                 editor.Ask("continue");
                 editor.Ask("pause");
@@ -274,7 +300,9 @@ public sealed class PythonDebugTests
                 // A saved change while it is stopped.
                 editor.Break(code, 10);
                 var board = (UBoardSim.Esp32.Boards.CircuitPythonFeather)simulation.Feathers["feather"];
-                board.SaveFiles(program.Replace("import time\n" + Source.Replace("count = 0", "count = 100")));
+                File.WriteAllText(code, "import time\n" + Source.Replace("count = 0", "count = 100"));
+                program.Replace(CircuitPythonFolder.Prepare(code));
+                board.SaveFiles(program.Program.DriveFiles);
                 Assert.Equal("breakpoint 10 <module>", editor.Stopped());
                 Assert.Equal("", editor.Variables(2));
                 Assert.Equal("step 11 <module>", editor.Go("next"));

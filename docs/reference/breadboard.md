@@ -121,7 +121,8 @@ The Feather ESP32-S3 TFT and Reverse TFT have Adafruit's Feather headers seen fr
 the long one RST, 3V (twice, joined), GND, A0 to A5 (GPIO18, 17, 16, 15, 14, and 8), SCK, MOSI, MISO, RX, TX, and DB
 (GPIO43, UART0's TX); the short one BAT, EN, USB, D13, D12, D11, D10, D9, D6, D5, SCL, and SDA. RX, TX, SCL, and SDA
 are GPIO2, 1, 41, and 42 on the TFT and GPIO38, 39, 4, and 3 on the Reverse TFT. Program > Load program gives one a
-CircuitPython file (`code.py`, copied to the CIRCUITPY drive with a `lib` folder beside it), which runs on
+CircuitPython file (`code.py`, copied to the CIRCUITPY drive with a `lib` folder beside it, settings.toml, boot.py, the modules and
+packages it imports, and the files and folders that its strings name: `CircuitPythonFolder`), which runs on
 CircuitPython 10.3.2 for the board, or a program compiled for it in the forms its window takes. Running the design
 downloads what is missing first: the ESP32-S3 mask ROM, and for the Reverse TFT its CircuitPython image (the TFT's
 ships with the app). The board is powered from USB: 3V is 3.3 V and USB 5 V. Its pins drive and read their nets as the

@@ -117,11 +117,13 @@ code:
 2. Run the design (stop it first if it is running).
 3. In VS Code, open the folder that holds `code.py`, click left of a line's number to set a breakpoint (a red dot; without the
    Python extension VS Code sets none in a .py file), and start "uBoardSim: NAME (CircuitPython)" in Run and Debug. Continue, Step Over, Step Into, Step Out, Pause, the Variables
-   panel, and a variable's value under the pointer work. To stop at a line that runs once at the start, press the board's
+   panel, a variable's value under the pointer, and any expression in Watch work. A breakpoint can have a condition (right-click
+   its red dot), and one whose condition fails with an error stops. The Variables panel changes a global variable's value. To stop at a line that runs once at the start, press the board's
    RESET after VS Code connects.
 
-While the program is stopped, the whole design waits. Saving `code.py` runs it anew, with the breakpoints where they were. The
-file is never changed: the board runs a copy of it with a check before each statement (`PythonInstrumenter`), and a small module on the
+The student's own modules beside `code.py` stop at breakpoints too. While the program is stopped, the whole design waits. Saving
+one of these files runs the program anew, with the breakpoints where they were. The
+files are never changed: the board runs copies of them with a check before each statement (`PythonInstrumenter`), and a small module on the
 CIRCUITPY drive that holds a flag for each line and reports the variables (`PythonMailbox`). It is all ordinary Python, so
 nothing depends on the CircuitPython release. A check takes about 2 µs, measured on a real Feather too: a loop of arithmetic takes 2.7
 times as long, which matters little to a program that mostly waits. With the menu item off, the program runs as it is.
@@ -129,11 +131,13 @@ times as long, which matters little to a program that mostly waits. With the men
 1.149.1 with the Python Debugger extension 2026.6.0 was run against the six-board example: a breakpoint, steps, the variables, and
 disconnecting. Limits:
 
-- Adafruit's libraries, and modules of the student's own beside `code.py`, run without stopping.
+- Adafruit's libraries, `boot.py`, and modules in folders run without stopping.
+- An expression in Watch or in a condition is worked out by the board's own Python, so one that calls a function does what the function
+  does.
 - The call stack shows the function that is stopped, not its callers: Python on the board has no way to ask for them.
 - In a function, a variable that first gets its value in an `if`, a loop, or another block is listed only within that
-  block, and one that a `del` or an `except ... as` names is not listed. Values cannot be changed, and Watch takes a
-  variable's name, not an expression.
+  block, and one that a `del` or an `except ... as` names is not listed. A function's own
+  variables cannot be changed.
 - The board's own window has no debugger; a design does.
 
 The Pico window has a GDB server too while its board runs: on port 3333, or the next free port when a running design has

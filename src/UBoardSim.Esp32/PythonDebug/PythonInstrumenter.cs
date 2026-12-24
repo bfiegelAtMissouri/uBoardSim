@@ -34,7 +34,7 @@ public sealed partial class PythonInstrumenter
 
     public int LineCount { get; }
 
-    /// <summary>The first line's flag; the flag of line n is n after it.</summary>
+    /// <summary>Line 0's flag; the flag of line n is n after it.</summary>
     public const int FlagsAt = 32;
 
     [GeneratedRegex(@"^[A-Za-z_]\w*")]
@@ -49,7 +49,9 @@ public sealed partial class PythonInstrumenter
     [GeneratedRegex(@"^(?:async\s+)?def\s+(\w+)\s*\((.*)\)[^)]*:", RegexOptions.Singleline)]
     private static partial Regex Definition();
 
-    public PythonInstrumenter(string source)
+    /// <param name="offset">The number of the file's line 0 among the lines of all the program's files (see <see cref="PythonProgram"/>).
+    /// </param>
+    public PythonInstrumenter(string source, int offset = 0)
     {
         var statements = Split(source, out int lineCount, out var emptyLines);
         LineCount = lineCount;
@@ -78,7 +80,7 @@ public sealed partial class PythonInstrumenter
             int function = blocks.FindLastIndex(candidate => candidate.IsFunction);
             string word = Word().Match(statement.Text).Value;
             int at = statement.Start;
-            string check = Check(statement.Line, function, blocks, removed);
+            string check = Check(offset + statement.Line, function, blocks, removed);
             switch (word)
             {
                 case "if" or "while" or "elif" when statement.Text.Contains(":="): // "or" cannot stand before an assignment
