@@ -76,7 +76,7 @@ public class NanoEveryCircuitTests
     {
         var definition = Library.Definition(XtParts.NanoEvery);
         var classic = Library.Definition("arduino-nano");
-        Assert.Equal("Boards", definition.Category);
+        Assert.Equal(PartLibrary.MicrocontrollerBoards, definition.Category);
         Assert.Equal(classic.Pins, definition.Pins);
         Assert.Equal(classic.InternalConnections, definition.InternalConnections);
         Assert.All(ArduinoNanoEvery.PinNames, name => definition.Pin(name));

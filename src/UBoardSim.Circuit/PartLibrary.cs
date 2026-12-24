@@ -12,6 +12,9 @@ public sealed class PartLibrary
 
     public IEnumerable<PartDefinition> Definitions => definitions.Values;
 
+    /// <summary>The parts list's groups of microcontrollers: on a board, and as a chip for the breadboard.</summary>
+    public const string MicrocontrollerBoards = "Microcontroller boards", MicrocontrollerChips = "Microcontroller chips";
+
     public void Add(PartDefinition definition) => definitions[definition.Type] = definition;
 
     public PartDefinition Definition(string type) => definitions.TryGetValue(type, out var definition)
@@ -52,14 +55,14 @@ public sealed class PartLibrary
                 new PinDefinition("3", 2, 0, PinContact.Leg), new PinDefinition("4", 2, 3, PinContact.Leg)],
             InternalConnections = [["1", "2"], ["3", "4"]],
         });
-        library.Add(Categorized(ArduinoUno(), "Boards"));
-        library.Add(Categorized(ArduinoMega2560(), "Boards"));
-        library.Add(Categorized(ArduinoNano("arduino-nano", "Arduino Nano"), "Boards"));
-        library.Add(Categorized(ArduinoNano(Boards.XtParts.NanoEvery, ArduinoNanoEvery.BoardName), "Boards"));
-        library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico, "Raspberry Pi Pico"), "Boards"));
-        library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico2, "Raspberry Pi Pico 2"), "Boards"));
-        library.Add(Categorized(ArduinoNanoEsp32(), "Boards"));
-        library.Add(Categorized(XiaoEsp32C3(), "Boards"));
+        library.Add(Categorized(ArduinoUno(), MicrocontrollerBoards));
+        library.Add(Categorized(ArduinoMega2560(), MicrocontrollerBoards));
+        library.Add(Categorized(ArduinoNano("arduino-nano", "Arduino Nano (ATmega328P)"), MicrocontrollerBoards));
+        library.Add(Categorized(ArduinoNano(Boards.XtParts.NanoEvery, $"{ArduinoNanoEvery.BoardName} (ATmega4809)"), MicrocontrollerBoards));
+        library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico, "Raspberry Pi Pico (RP2040)"), MicrocontrollerBoards));
+        library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico2, "Raspberry Pi Pico 2 (RP2350)"), MicrocontrollerBoards));
+        library.Add(Categorized(ArduinoNanoEsp32(), MicrocontrollerBoards));
+        library.Add(Categorized(XiaoEsp32C3(), MicrocontrollerBoards));
         library.Add(Feather(Boards.EspParts.FeatherS3Tft, "Adafruit Feather ESP32-S3 TFT"));
         library.Add(Feather(Boards.EspParts.FeatherS3ReverseTft, "Adafruit Feather ESP32-S3 Reverse TFT"));
         // The ATmega328P in its 28-pin DIP, pin 1 first (datasheet "Pin Configurations"). Its two GND pins (8 and 22)
@@ -72,7 +75,7 @@ public sealed class PartLibrary
             var atmega = Dip(type, $"{name} microcontroller", 3,
                 ["RESET", "PD0", "PD1", "PD2", "PD3", "PD4", "VCC", "GND", "XTAL1", "XTAL2", "PD5", "PD6", "PD7", "PB0",
                     "PB1", "PB2", "PB3", "PB4", "PB5", "AVCC", "AREF", "GND2", "PC0", "PC1", "PC2", "PC3", "PC4", "PC5"],
-                "Microcontrollers", marking);
+                MicrocontrollerChips, marking);
             library.Add(new PartDefinition
             {
                 Type = atmega.Type, Title = atmega.Title, Pins = atmega.Pins, Category = atmega.Category,
@@ -84,7 +87,7 @@ public sealed class PartLibrary
         foreach (var (type, name) in new[] { ("attiny85", "ATtiny85"), ("attiny45", "ATtiny45"), ("attiny25", "ATtiny25") })
         {
             library.Add(Dip(type, $"{name} microcontroller", 3,
-                ["RESET", "PB3", "PB4", "GND", "PB0", "PB1", "PB2", "VCC"], "Microcontrollers",
+                ["RESET", "PB3", "PB4", "GND", "PB0", "PB1", "PB2", "VCC"], MicrocontrollerChips,
                 name.ToUpperInvariant()));
         }
         // The ATtiny24, ATtiny44, and ATtiny84 in their 14-pin DIP, pin 1 first (datasheet "Pin Configurations"): pin 4
@@ -93,7 +96,7 @@ public sealed class PartLibrary
         {
             library.Add(Dip(type, $"{name} microcontroller", 3,
                 ["VCC", "PB0", "PB1", "RESET", "PB2", "PA7", "PA6", "PA5", "PA4", "PA3", "PA2", "PA1", "PA0", "GND"],
-                "Microcontrollers", name.ToUpperInvariant()));
+                MicrocontrollerChips, name.ToUpperInvariant()));
         }
         // The ATtiny4313 and ATtiny2313A in their 20-pin DIP, pin 1 first (datasheet "Pin Configurations"): pin 1 is
         // RESET (PA2).
@@ -103,7 +106,7 @@ public sealed class PartLibrary
             library.Add(Dip(type, $"{name} microcontroller", 3,
                 ["RESET", "PD0", "PD1", "PA1", "PA0", "PD2", "PD3", "PD4", "PD5", "GND", "PD6", "PB0", "PB1", "PB2",
                     "PB3", "PB4", "PB5", "PB6", "PB7", "VCC"],
-                "Microcontrollers", marking));
+                MicrocontrollerChips, marking));
         }
         library.Add(Categorized(Header("keypad-4x4", "4x4 keypad", ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]),
             "Displays and input"));
@@ -312,7 +315,7 @@ public sealed class PartLibrary
         return new PartDefinition
         {
             Type = "arduino-mega-2560",
-            Title = "Arduino Mega 2560 R3",
+            Title = "Arduino Mega 2560 R3 (ATmega2560)",
             Pins = pins,
             InternalConnections =
                 [["GND1", "GND2", "GND3", "GND4", "GND5"], ["5V", "5V2", "5V3"], ["SDA", "D20"], ["SCL", "D21"]],
@@ -370,7 +373,7 @@ public sealed class PartLibrary
     private static PartDefinition ArduinoNanoEsp32()
     {
         var digital = Esp32.Boards.ArduinoNanoEsp32.DigitalHeader.Select(pin => "GND" == pin.Label ? "GND2" : pin.Label);
-        var dip = Dip(Boards.EspParts.NanoEsp32, "Arduino Nano ESP32", 6,
+        var dip = Dip(Boards.EspParts.NanoEsp32, "Arduino Nano ESP32 (ESP32-S3)", 6,
             [.. Esp32.Boards.ArduinoNanoEsp32.AnalogHeader.Select(pin => pin.Label), .. digital.Reverse()]);
         return new PartDefinition
         {
@@ -382,7 +385,7 @@ public sealed class PartLibrary
     /// The Seeed Studio XIAO ESP32C3: two rows of seven pins 0.6 in apart, numbered around the board from D0 (the
     /// USB connector's end) as Seeed's pin map gives them.
     /// </summary>
-    private static PartDefinition XiaoEsp32C3() => Dip(Boards.EspParts.XiaoEsp32C3, "Seeed XIAO ESP32C3", 6,
+    private static PartDefinition XiaoEsp32C3() => Dip(Boards.EspParts.XiaoEsp32C3, "Seeed XIAO ESP32C3 (ESP32-C3)", 6,
         ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "3V3", "GND", "5V"]);
 
     /// <summary>
@@ -410,7 +413,7 @@ public sealed class PartLibrary
         }
         return new PartDefinition
         {
-            Type = type, Title = title, Pins = pins, Category = "Boards", InternalConnections = [["3V", "3V_2"]],
+            Type = type, Title = title, Pins = pins, Category = MicrocontrollerBoards, InternalConnections = [["3V", "3V_2"]],
             // At the USB end. (The Reverse TFT's is farther in, behind the display.)
             Sockets = [new CableSocket(CableSocket.Stemma, Boards.EspParts.FeatherS3ReverseTft == type ? 3 : 2, 4, ["GND", "3V", "SDA", "SCL"])],
         };
@@ -445,7 +448,7 @@ public sealed class PartLibrary
         return new PartDefinition
         {
             Type = "arduino-uno-r3",
-            Title = "Arduino Uno R3",
+            Title = "Arduino Uno R3 (ATmega328P)",
             Pins = pins,
             InternalConnections = [["GND1", "GND2", "GND3"], ["SDA", "A4"], ["SCL", "A5"]],
         };

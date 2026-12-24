@@ -32,7 +32,7 @@ public class NanoEsp32CircuitTests
     public void Pins()
     {
         var definition = Library.Definition(EspParts.NanoEsp32);
-        Assert.Equal("Boards", definition.Category);
+        Assert.Equal(PartLibrary.MicrocontrollerBoards, definition.Category);
         // Arduino's full pinout, from the USB connector's end.
         string[] left = ["D13", "3V3", "B0", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "VBUS", "B1", "GND", "VIN"];
         string[] right = ["D12", "D11", "D10", "D9", "D8", "D7", "D6", "D5", "D4", "D3", "D2", "GND2", "RST", "D0", "D1"];

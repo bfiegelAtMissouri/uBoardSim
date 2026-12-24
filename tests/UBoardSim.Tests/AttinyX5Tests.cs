@@ -577,7 +577,7 @@ public class AttinyX5Tests
     {
         var definition = Library.Definition(BoardKinds.Attiny85);
         Assert.Equal(8, definition.Pins.Count);
-        Assert.Equal("Microcontrollers", definition.Category);
+        Assert.Equal(PartLibrary.MicrocontrollerChips, definition.Category);
         Assert.Equal((0, 3), (definition.Pin("RESET").X, definition.Pin("RESET").Y));
         Assert.Equal((3, 3), (definition.Pin("GND").X, definition.Pin("GND").Y));
         Assert.Equal((3, 0), (definition.Pin("PB0").X, definition.Pin("PB0").Y));

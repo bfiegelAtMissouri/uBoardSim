@@ -43,7 +43,8 @@ for app in ${APPS:-uboardsim ucsim}; do
   cp -R "$WORK/$app/wwwroot" "$OUT/$app"
   links="$links
     $link"
-  favicon="<link rel=\"icon\" type=\"image/png\" href=\"$app/icon.png\">"
+  # The first app's icon is the page's.
+  favicon="${favicon:-<link rel=\"icon\" type=\"image/png\" href=\"$app/icon.png\">}"
 done
 
 # GitHub Pages runs Jekyll on a site published from a branch, which drops folders whose names start with an

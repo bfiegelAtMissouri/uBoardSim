@@ -23,7 +23,7 @@ public class PicoCircuitTests
     public void Pins(string type)
     {
         var definition = Library.Definition(type);
-        Assert.Equal("Boards", definition.Category);
+        Assert.Equal(PartLibrary.MicrocontrollerBoards, definition.Category);
         Assert.Equal(40, definition.Pins.Count);
         Assert.Equal((0, 7), (definition.Pin("GP0").X, definition.Pin("GP0").Y));
         Assert.Equal((19, 7), (definition.Pin("GP15").X, definition.Pin("GP15").Y));

@@ -1629,11 +1629,13 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   (MAX4466 and MAX9814). A touchscreen is there already: the 2.8 in ILI9341 with the FT6206.
 - **P8. Bare chips that are not DIPs.** A microcontroller in a surface-mount package (an RP2040, RP2350, ESP32-S3, ESP32-C3, ESP32-C6,
   or ATmega4809, among others) on a plain breakout board, for the breadboard: a "virtual DIP", with the package's pins split between
-  two sides. The chip then needs what its boards give it now: power on each supply pin, decoupling, a crystal, flash (the RP2040 and
+  two sides. Its name, its drawing, and its properties must say that no such DIP exists, and give the real package and each pin's number on
+  it. The chip then needs what its boards give it now: power on each supply pin, decoupling, a crystal, flash (the RP2040 and
   RP2350 have none inside), and pull-ups and buttons on its boot and reset pins. The chips' models are there; what a board
   class now does for the chip is not a circuit yet.
-- **P9. A part made from a design.** A design saved as a part of its own, with the header pins it shows to the outside, to place in other
-  designs. The example, for the manual's page on it: a Feather-shaped board of the user's own, drawn as a design first (it may need P8).
+- **P9. A development board as a packaged part.** A design can be saved as a part (docs/manual/sharing.md), but the part's pins are always one
+  row of header pins 0.1 in apart. A Feather, or a virtual DIP (P8), needs its pins in two rows at chosen places, and an outline. The example,
+  for a page of the manual: a Feather-shaped board of the user's own, drawn as a design and packaged.
 - **P5. DC motor.** Built, narrowed to what it leaves out: the `dc-motor` part (docs/reference, "DC motor") is the Mabuchi
   RF-300FA-12350 "solar motor" that the Lab 8 H-bridge drives, and the `lab8-h-bridge` example builds that H-bridge.
   Its figures are the datasheet's, at the nominal 3 V: no load, 3500 r/min at 0.022 A; stall, 2.51 mN·m at 0.39 A
@@ -1818,7 +1820,7 @@ What the simulator's own code still needs, first to last:
 9. The SAMD21 (P6), checked on the QT Py boards.
 10. A camera module and microphones (P7).
 11. Bare chips on breakout boards (P8).
-12. A part made from a design (P9), with the user's Feather-shaped board as the example.
+12. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
 13. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:

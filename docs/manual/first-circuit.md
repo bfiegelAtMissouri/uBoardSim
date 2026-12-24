@@ -63,7 +63,7 @@ missing wire shows there at once. **Messages** at the bottom lists what the simu
 
 ## The same idea without a Feather
 
-An Arduino Uno needs only a program file. Put an **Arduino Uno R3** on an empty design and load this assembly program, saved as
+An Arduino Uno needs only a program file. Put an **Arduino Uno R3 (ATmega328P)** on an empty design and load this assembly program, saved as
 `blink.S` (or [download it](files/blink.S)):
 
 ```asm

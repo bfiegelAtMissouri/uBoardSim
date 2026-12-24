@@ -24,7 +24,7 @@ public class FeatherCircuitTests
     public void Pins()
     {
         var tft = Library.Definition(EspParts.FeatherS3Tft);
-        Assert.Equal("Boards", tft.Category);
+        Assert.Equal(PartLibrary.MicrocontrollerBoards, tft.Category);
         Assert.Equal(28, tft.Pins.Count);
         Assert.Equal((0, 0), (tft.Pin("RST").X, tft.Pin("RST").Y));
         Assert.Equal((15, 0), (tft.Pin("DB").X, tft.Pin("DB").Y));

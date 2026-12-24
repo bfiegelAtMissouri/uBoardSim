@@ -21,7 +21,7 @@ public class XiaoCircuitTests
     public void Pins()
     {
         var definition = Library.Definition(EspParts.XiaoEsp32C3);
-        Assert.Equal("Boards", definition.Category);
+        Assert.Equal(PartLibrary.MicrocontrollerBoards, definition.Category);
         Assert.Equal(14, definition.Pins.Count);
         Assert.Equal((0, 6), (definition.Pin("D0").X, definition.Pin("D0").Y));
         Assert.Equal((6, 6), (definition.Pin("D6").X, definition.Pin("D6").Y));

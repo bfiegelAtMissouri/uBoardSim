@@ -57,7 +57,7 @@ public static partial class PartArt
 
     /// <summary>Whether a part is a chip in a DIP package: a logic chip, a linear IC, or a microcontroller.</summary>
     public static bool IsChip(PartDefinition definition) =>
-        definition.Category is "74LS TTL" or "74HC CMOS" or "CD4000 CMOS" or "Linear ICs" or "Microcontrollers";
+        definition.Category is "74LS TTL" or "74HC CMOS" or "CD4000 CMOS" or "Linear ICs" or PartLibrary.MicrocontrollerChips;
 
     /// <summary>Whether a part is a three-lead package in a row (a regulator or a transistor: TO-220, TO-92, or
     /// TO-18).</summary>

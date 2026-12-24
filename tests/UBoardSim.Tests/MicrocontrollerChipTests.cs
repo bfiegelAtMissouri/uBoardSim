@@ -56,7 +56,7 @@ public class MicrocontrollerChipTests
     {
         var definition = Library.Definition(BoardKinds.Atmega328p);
         Assert.Equal(28, definition.Pins.Count);
-        Assert.Equal("Microcontrollers", definition.Category);
+        Assert.Equal(PartLibrary.MicrocontrollerChips, definition.Category);
         // Pin 1 (RESET) at the lower left, pin 14 (PB0) at the lower right, pin 15 (PB1) above it, pin 28 (PC5) above pin 1.
         Assert.Equal((0, 3), (definition.Pin("RESET").X, definition.Pin("RESET").Y));
         Assert.Equal((13, 3), (definition.Pin("PB0").X, definition.Pin("PB0").Y));
