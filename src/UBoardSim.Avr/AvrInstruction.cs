@@ -3,7 +3,7 @@
 // Copyright (c) 2019-2025 Uri Shaked. C# port Copyright (c) 2026 Brian Fiegel.
 // Reference: AVR Instruction Set Manual (Atmel document 0856). Instruction timing follows the ATmega328P
 // (the Instruction Set Summary at the end of its datasheet). Where avr8js's SREG results differ from the manual,
-// this follows the manual (README, "Differences from avr8js").
+// this follows the manual (docs/reference/avr.md, "Differences from avr8js").
 
 using System.Runtime.CompilerServices;
 

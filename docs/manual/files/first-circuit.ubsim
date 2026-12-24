@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "parts": [
+    { "id": "feather", "type": "adafruit-feather-esp32s3-tft", "x": 4, "y": -15 },
+    { "id": "bb", "type": "breadboard-400", "x": 0, "y": 0 },
+    { "id": "r1", "type": "resistor", "x": 9, "y": 1, "legs": { "1": { "x": 9, "y": 1 }, "2": { "x": 13, "y": 1 } }, "params": { "ohms": 330 } },
+    { "id": "led1", "type": "led", "x": 13, "y": 0, "legs": { "A": { "x": 13, "y": 0 }, "K": { "x": 14, "y": 0 } } },
+    { "id": "pb1", "type": "pushbutton", "x": 20, "y": 4 }
+  ],
+  "wires": [
+    { "from": "feather.D5", "to": "bb.a10", "color": "green" },
+    { "from": "feather.D6", "to": "bb.a21", "color": "blue" },
+    { "from": "feather.GND", "to": "bb.a23", "color": "black" },
+    { "from": "bb.b15", "to": "bb.b23", "color": "black" }
+  ]
+}

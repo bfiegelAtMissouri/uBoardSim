@@ -717,6 +717,9 @@ public partial class MainView : UserControl
         bool control = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         switch (e.Key)
         {
+            case Key.F1:
+                OpenManual();
+                break;
             case Key.F5 when e.KeyModifiers.HasFlag(KeyModifiers.Shift):
                 Stop();
                 break;
@@ -1595,7 +1598,7 @@ public partial class MainView : UserControl
         }
         catch (IOException problem)
         {
-            Tell($"{port}: {problem.Message} Load tools/bluetooth_radio on it with the Arduino IDE (README, \"Bluetooth radio board\").");
+            Tell($"{port}: {problem.Message} Load tools/bluetooth_radio on it with the Arduino IDE (the reference, docs/reference/app.md, \"Radio board\").");
         }
     }
 
@@ -2741,6 +2744,20 @@ public partial class MainView : UserControl
 
     /// <summary>The reverse voltage across an LED that draws a warning while running.</summary>
     private const double ReverseWarningVolts = 1.0;
+
+    /// <summary>The manual on the project's website, which tools/make_pages.sh renders from docs/manual.</summary>
+    public const string ManualAddress = "https://bfiegelatmissouri.github.io/uBoardSim/manual/";
+
+    private void OnOpenManual(object? sender, RoutedEventArgs e) => OpenManual();
+
+    private async void OpenManual()
+    {
+        if (TopLevel.GetTopLevel(this) is { } topLevel && !await topLevel.Launcher.LaunchUriAsync(new Uri(ManualAddress)))
+        {
+            Message($"The manual is at {ManualAddress}");
+            BottomTabs.SelectedIndex = 1;
+        }
+    }
 
     private async void OnReportProblem(object? sender, RoutedEventArgs e) => await CrashReportPanel.ReportProblemAsync(this);
 

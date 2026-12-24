@@ -3,9 +3,10 @@
 # Copyright (c) 2026 Brian Fiegel.
 #
 # Builds the browser versions of uBoardSim and uCSim into one static website for GitHub Pages or any web server: a
-# landing page at the top, uBoardSim in uboardsim/, and uCSim in ucsim/. Both need the wasm-tools workload (it links
+# landing page at the top, uBoardSim in uboardsim/, uCSim in ucsim/, and the manual and reference (docs/, rendered by
+# render_docs.cs) in manual/ and reference/. Both apps need the wasm-tools workload (it links
 # SkiaSharp's native code into the WebAssembly, and compiles uBoardSim's ahead of time), installed here if it is
-# missing. An exercises.json in ucsim/ loads into uCSim's Check Exercise tab at start (README, "uCSim").
+# missing. An exercises.json in ucsim/ loads into uCSim's Check Exercise tab at start (docs/reference/ucsim.md).
 #
 # Usage: make_pages.sh <output folder>
 # APPS, when set, names the apps to build (uboardsim, ucsim, or both); the landing page lists only those.
@@ -23,11 +24,11 @@ for app in ${APPS:-uboardsim ucsim}; do
   case "$app" in
     uboardsim)
       project=UBoardSim.Browser
-      link='<li><a href="uboardsim/"><img src="uboardsim/icon.png" alt="" width="48" height="48">uBoardSim</a>: microcontroller boards and circuits on a breadboard</li>'
+      link='<li><img src="uboardsim/icon.png" alt="" width="56" height="56"><div><h2>uBoardSim</h2><p>Microcontroller boards and circuits on a breadboard. Feather, Arduino, Pico, and XIAO, with sensors, displays, and logic chips.</p><a class="button" href="uboardsim/">Open in the browser</a></div></li>'
       ;;
     ucsim)
       project=UBoardSim.Ucsim.Browser
-      link='<li><a href="ucsim/"><img src="ucsim/icon.png" alt="" width="48" height="48">uCSim</a>: 68HC11 assembly programming, with an exercise checker</li>'
+      link='<li><img src="ucsim/icon.png" alt="" width="56" height="56"><div><h2>uCSim</h2><p>Assembly language, one step at a time, on the 68HC11, ATmega328P, ESP32-C3, and RP2040.</p><a class="button" href="ucsim/">Open in the browser</a></div></li>'
       ;;
     *) echo "make_pages.sh: no app named $app" >&2; exit 1 ;;
   esac
@@ -45,6 +46,8 @@ done
 # GitHub Pages runs Jekyll on a site published from a branch, which drops folders whose names start with an
 # underscore, such as _framework; .nojekyll turns it off.
 touch "$OUT/.nojekyll"
+dotnet run "$ROOT/tools/render_docs.cs" -- "$ROOT" "$OUT"
+cp "$ROOT/tools/site.css" "$OUT/site.css"
 cat > "$OUT/index.html" <<HTML
 <!DOCTYPE html>
 <html lang="en">
@@ -53,18 +56,22 @@ cat > "$OUT/index.html" <<HTML
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>uBoardSim and uCSim</title>
   $favicon
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 2em; max-width: 40em; line-height: 1.5; }
-    ul { list-style: none; padding: 0; }
-    li { margin: 0.75em 0; }
-    img { vertical-align: middle; margin-right: 0.5em; }
-  </style>
+  <link rel="stylesheet" href="site.css">
 </head>
 <body>
-  <h1>uBoardSim and uCSim</h1>
-  <p>Simulators for the digital electronics labs, in the browser: nothing to install.</p>
-  <ul>$links
+  <header><a class="home" href="./">uBoardSim</a><a href="manual/">Manual</a><a href="reference/">Reference</a><a href="https://github.com/bfiegelAtMissouri/uBoardSim">GitHub</a></header>
+  <main class="landing">
+  <h1>The lab bench, on your computer</h1>
+  <p class="lead">Build a circuit on a breadboard, program the microcontroller, and press Run. The program you write here is the one you
+  load on the real board.</p>
+  <p><a class="button main" href="https://github.com/bfiegelAtMissouri/uBoardSim/releases">Download for Windows, Mac, or Linux</a>
+  <a class="button" href="manual/quick-start.html">Quick start</a></p>
+  <img src="manual/images/feather-example.png" alt="An Adafruit Feather with six I2C boards, running CircuitPython in uBoardSim">
+  <ul class="apps">$links
   </ul>
+  <p>The downloaded apps run faster than the browser versions, and only they have Bluetooth and debugging.
+  <a href="manual/install.html">Install</a> helps you choose.</p>
+  </main>
 </body>
 </html>
 HTML

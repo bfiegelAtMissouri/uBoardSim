@@ -2,7 +2,7 @@
 
 What uBoardSim does not yet simulate. The goal for every microcontroller is a simulation that matches its datasheet in
 every detail, so any difference from the datasheet is a gap. Each entry has an ID. A commit that closes a gap removes
-its entry; a commit that finds a new gap adds one. The README describes what is simulated; this file lists what is not.
+its entry; a commit that finds a new gap adds one. docs/reference describes what is simulated; this file lists what is not.
 
 The AVR chips, the breadboard parts, the RP2040, the RP2350, the ESP32-S3, the ESP32, and the ESP32-S2 have been
 audited.
@@ -19,7 +19,7 @@ A register with no hook is a gap unless it is plain storage. These have no hook 
 EEDR and EEAR (read by the EEPROM at the strobe), USIBR (which takes a write), SPL, SPH, and SREG (the CPU's), TWBR, TWAR, and TWAMR (read by the TWI
 when it needs them), PCICR (read when a pin changes), and SMCR (read at SLEEP).
 
-The component entries come from every "not modeled" or "not simulated" statement in the README, the part catalog, and
+The component entries come from every "not modeled" or "not simulated" statement in the reference, the part catalog, and
 the part sources, and from the planned part batches checked against the catalog.
 
 | Chip family | Simulated parts | Datasheet |
@@ -181,11 +181,11 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
 Students write their programs in Arduino IDE 2 or VS Code. A debugger in either connects to a chip through a GDB server,
 which a simulator can provide in place of a hardware debugger.
 
-- **D2. Arduino IDE 2 and VS Code.** A menu command writes the editors' files for a board in a design (README,
+- **D2. Arduino IDE 2 and VS Code.** A menu command writes the editors' files for a board in a design (docs/reference,
   "Disassembler and debugger"), and the editors' debug adapters work with them. Left: the editors' windows were not
   tried; the command serves boards in a design, not the Pico, Feather, XIAO, and DLC32 windows; and an AVR board needs an
   avr-gdb that Arduino does not supply, and is not debugged by the Arduino IDE.
-- **D4. CircuitPython debugging.** VS Code steps through a Feather's `code.py` in a design (README, "Disassembler and
+- **D4. CircuitPython debugging.** VS Code steps through a Feather's `code.py` in a design (docs/reference, "Disassembler and
   debugger"). Missing: the callers of the function that is stopped, stepping into the student's other modules and
   Adafruit's libraries, changing a variable, expressions in Watch, variables from a block that has ended, conditional
   breakpoints, and the Feather's own window.
@@ -479,7 +479,7 @@ and RP-1, RP-3, RP-4, RP-6, RP-8, RP-9, and RP-13 by a second program (tools/mea
   at the STOP by 2 SPKLEN + 10 cycles. At 125 MHz that is 14053 cycles at 100 kHz and 3860 at 400 kHz, which leaves 5377
   and 604 cycles of software in the Pico's times. The first write runs on a cold XIP cache, whose misses (RP-1) are most
   of the 5377. The simulator gives 19067 and 4612 cycles; the difference has not been traced on the Pico itself. Every
-  bus is taken to have only the pads' pull-ups. The SDA and SCL pins are not driven (the README's I2C entry); 10-bit
+  bus is taken to have only the pads' pull-ups. The SDA and SCL pins are not driven (the reference's I2C entry); 10-bit
   addressing, general calls, IC_SLV_DATA_NACK_ONLY, MASTER_ON_HOLD, spike suppression, and SDA_HOLD and SDA_SETUP timing
   are not modeled. After an abort the transmit FIFO accepts commands again at once, where the hardware holds it flushed
   until IC_CLR_TX_ABRT is read. IC_TAR and the SCL counts take writes while the controller is enabled; the headers allow
@@ -627,7 +627,7 @@ rp2350_hstx, and rp2350_shared).
 - **RP2350-6. Coprocessors.** MCR, MRC, MCRR, MRRC, and CDP to the GPIO coprocessor, the DCP, and the RCP take the
   core's estimated cycles; the coprocessors' own timing is not modeled. The DCP's refined quotients and roots are
   replaced by the correctly rounded result, so ddiv_fast and sqrt_fast can differ from the hardware in the last bit, and
-  the bit layouts of RCMP, RXVD, and REFD are the model's own (README). The RCP's canary values come from the model's
+  the bit layouts of RCMP, RXVD, and REFD are the model's own (docs/reference). The RCP's canary values come from the model's
   own hash of the salt and tag (the datasheet does not give the function), its random delays are not modeled (erratum
   E26 concerns them), and a failed check raises a UsageFault on its core, where section 3.6.3 has it assert NMI on both
   cores until a warm reset and stall any further redundancy instruction. Non-secure code gets the Secure results, where
@@ -1009,7 +1009,7 @@ measurement; the others follow from the manual and the headers.
   interrupt again each time it is renewed under a lasting fault was not measured (here it does).
 - **S3-19. ADC, touch sensor, and temperature sensor.** Conversions that a program starts take a Feather's time by
   SAR_CLK_DIV (`tools/measurements/s3_analog_times`: `analogRead()` 48 us there and 45 here), and are exact, as the
-  README says; the digital controller's keep its sample rate. `temperatureRead()` took 9 us there and takes 5 here. The
+  reference says; the digital controller's keep its sample rate. `temperatureRead()` took 9 us there and takes 5 here. The
   digital controller's filters and threshold monitors are not modeled, and its interrupt (APB_ADC) never rises (S3-8).
   The touch sensor's scan times and filters are a Feather's (`tools/measurements/s3_touch`), scan by scan, and so is the
   reading of all ones before a pad's first measurement, by which CircuitPython 10.3.2's first `TouchIn` after power-on always
@@ -1041,11 +1041,11 @@ measurement; the others follow from the manual and the headers.
   rises (S3-8).
 - **S3-23. ULP coprocessors and the RTC I2C controller.** The ULP-FSM's instruction times follow ESP-IDF's guide, its
   ADC, temperature sensor, and I2C instructions take fixed times, and the ULP-RISC-V's times are fitted to two
-  measurements (the README). The RTC fast clock is a fixed 17.5 MHz, whatever RTC_CNTL's RC_FAST_CLK tuning.
+  measurements (the reference). The RTC fast clock is a fixed 17.5 MHz, whatever RTC_CNTL's RC_FAST_CLK tuning.
   The RTC I2C controller's SCL timing registers and its command registers CMD0 to CMD13 read 0 at reset where
   the header's values are not (CMD0 0x903, for example); 21 of its registers in all.
 - **S3-24. Blocks with no model.** The Wi-Fi radio answers only what ESP-IDF's driver waits for at start-up (the
-  README's Wi-Fi entry), and Bluetooth is modeled at the controller's functions (S3-26), not its radio. These blocks are register memory: the SDIO slave (HINF at 0x6000B000,
+  reference's Wi-Fi entry), and Bluetooth is modeled at the controller's functions (S3-26), not its radio. These blocks are register memory: the SDIO slave (HINF at 0x6000B000,
   SLC at 0x60018000, and SLCHOST at 0x60015000), APB_CTRL (SYSCON, 0x60026000: the flash and SRAM access attributes,
   CLK_OUT_EN, SPI_MEM_ECC_CTRL, and the retention controls), PERI_BACKUP (0x6002A000, which saves peripheral registers in light sleep), and Assist Debug (0x600CE000: the
   stack pointer and memory region monitors and PC logging). USB_WRAP (0x60039000) acts only through OTG_CONF's PHY_SEL,
@@ -1074,7 +1074,7 @@ measurement; the others follow from the manual and the headers.
   (`tools/windows_bluetooth_check`, on a Windows 11 PC): every service tried was allowed but Generic Access, Generic Attribute, and
   Device Information; a phone read, wrote, and was notified; it saw the computer's name; and advertising was reported Aborted
   without an error before it started. Left there: one board at a time; the
-  computer's limits on names, advertising data, and services (README); pairing with a passkey or a bond, and what needs
+  computer's limits on names, advertising data, and services (docs/reference/app.md); pairing with a passkey or a bond, and what needs
   encryption reaching a phone that has not paired; a phone's own connection parameters and MTU; and a board with a random address
   that changes when it starts again. An ESP32 board on
   USB can be the first board's radio (`RadioBoard`), without those limits; the other boards do not hear that one, the radio's
@@ -1319,7 +1319,7 @@ each with a proposed measurement; the others follow from the manual and the head
   the ADC calibration fields are not programmed. The EFUSE interrupt source never rises.
 - **ESP32-19. Wi-Fi and Bluetooth.** The radio is not simulated: the Wi-Fi MAC, the front end, SLC, and the analog I2C
   master answer what ESP-IDF waits for at start-up, and a program has a network only through the Wi-Fi bridge, which
-  needs the program's symbol table (README). Without it the driver starts and sends and receives nothing. Bluetooth (BT
+  needs the program's symbol table (docs/reference). Without it the driver starts and sends and receives nothing. Bluetooth (BT
   at 0x3FF51000 and the baseband) is storage, and its interrupt sources (2 to 9) never rise; what ESP-IDF's Bluetooth
   controller does then is unverified.
 - **ESP32-20. The DevKit board.** The simulator's only classic ESP32 board is the MKS DLC32 (`MksDlc32`). A DevKit's USB
@@ -1342,7 +1342,7 @@ levels and types match `XtensaCpu`; S2-1 gives what does not. A hardware fact th
 state is marked unverified. Version registers (DATE) that read another value than the header's are not listed one by
 one. Where a shared model's gap is the ESP32-S3's, the entry refers to it.
 
-No ESP32-S2 board is at hand, and the simulator has none (README), so no entry below has been measured, and the
+No ESP32-S2 board is at hand, and the simulator has none (docs/reference), so no entry below has been measured, and the
 measurements wait for a board. Every entry changes what some program can see. S2-3 stops or silences ESP-IDF, Arduino,
 and CircuitPython programs (PCNT, TWAI, and the ADCs' digital controller), S2-1's dedicated GPIO instructions are not
 modeled, and S2-8 and S2-12 give readings that differ from the chip's. Measurable with a board: S2-4, S2-5, S2-6, S2-7,
@@ -1397,7 +1397,7 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   runs from the PLL and by TIMER_XTAL_STEP otherwise, which matches ESP-IDF's use of it; how the chip chooses the step
   (chapter 10) is unverified. SYSTIMER_UPDATE's TIMER_VALUE_VALID (bit 30) is set at all times, SYSTIMER_CONF is stored
   and not read (its clock enable stops nothing), and the counter does not stall while the core is halted (D6).
-- **S2-8. Clocks.** The CPU clock follows SYSTEM_SYSCLK_CONF's SOC_CLK_SEL and SYSTEM_CPU_PER_CONF (README); SOC_CLK_SEL
+- **S2-8. Clocks.** The CPU clock follows SYSTEM_SYSCLK_CONF's SOC_CLK_SEL and SYSTEM_CPU_PER_CONF (docs/reference); SOC_CLK_SEL
   3 (the audio PLL) is taken as the crystal, and SOC_CLK_SEL 2 as 8 MHz, where ESP-IDF's `clk_tree_defs.h` gives
   RC_FAST_CLK as about 8.5 MHz. The RTC slow clock is the approximate 90 kHz of `clk_tree_defs.h`
   (SOC_CLK_RC_SLOW_FREQ_APPROX), unmeasured. REF_TICK is not modeled (S2-5), and SYSTEM_PERIP_CLK_EN0 and 1 gate nothing.
@@ -1435,7 +1435,7 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   from another state at every run and reset. As S3-22 for eFuse, with the MAC address 7C:DF:A1:00:00:02 unless the program's board gives
   one; EFUSE_CLK, DAC_CONF, RD_TIM_CONF, and WR_TIM_CONF0 to 2 read 0 at reset where the header's values are not, and
   CONF reads 0x8C and STATUS 1 where the header gives 0.
-- **S2-15. Wi-Fi.** The Wi-Fi bridge serves the ESP32-S3 and the classic ESP32 only (README), and the S2's Wi-Fi MAC is
+- **S2-15. Wi-Fi.** The Wi-Fi bridge serves the ESP32-S3 and the classic ESP32 only (docs/reference), and the S2's Wi-Fi MAC is
   storage, so a program's Wi-Fi driver gets no answer from the MAC; what `esp_wifi_start` does then is unverified.
 - **S2-16. RMT.** `OlderRmt.ForEsp32S2` transmits: CircuitPython for the ESP32-S2-DevKitC-1 lights its status NeoPixel
   through it. It has the classic ESP32's receiver, carrier, and idle level (ESP32-15), but the S2's pads are not joined to
@@ -1481,7 +1481,7 @@ The microcontroller furthest behind in time runs next, until it passes the next 
 ## uCSim, the assembly programming app
 
 - **U1. uCSim's four processors, and what they lack.** uCSim is a second app in this repository, for assembly programming without a
-  board (see the README's "uCSim"): an editor with a listing, step and step back, register, memory, stack, and watch
+  board (see the reference's "uCSim"): an editor with a listing, step and step back, register, memory, stack, and watch
   panels, run-time checks, instruction help with an explanation of each step, and an exercise checker. It began with the
   68HC11 (`UBoardSim.Hc11` and `UBoardSim.Mc68hc11`, brought from HC11Sim with its app, checker, and tests). The student chooses
   the processor: the 68HC11, the AVR (ATmega328P), the RISC-V core of the ESP32-C3 (RV32IMC), and
@@ -1607,7 +1607,7 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   boards, and Adafruit's M0 boards use the family. The RP2040's Cortex-M0+ core serves it; the chip's peripherals
   (SERCOM, TC, TCC, the generic clocks, EIC, the event system, DMAC, ADC, DAC, and USB) are new work, from the data sheet
   and then checked on two QT Py boards.
-- **P5. DC motor.** Built, narrowed to what it leaves out: the `dc-motor` part (README, "DC motor") is the Mabuchi
+- **P5. DC motor.** Built, narrowed to what it leaves out: the `dc-motor` part (docs/reference, "DC motor") is the Mabuchi
   RF-300FA-12350 "solar motor" that the Lab 8 H-bridge drives, and the `lab8-h-bridge` example builds that H-bridge.
   Its figures are the datasheet's, at the nominal 3 V: no load, 3500 r/min at 0.022 A; stall, 2.51 mN·m at 0.39 A
   (operating range 1.5 to 6.0 V). The model keeps the no-load speed and current and the stall current exactly; its
@@ -1631,8 +1631,8 @@ lacks the register windows of the simulator's Xtensa core. The ESP32-C5, ESP32-P
 them reach the classes.
 
 - **E1. ESP32-C3.** For boards such as the Seeed Studio XIAO ESP32C3; small controller products such as Shelly's Gen3
-  relays and Sonoff's MINIR4M use the chip. The core is written and tested (`UBoardSim.RiscV`; see the README's "The
-  RISC-V core"), and the chip runs on it (`Esp32C3`; see the README's "The ESP32-C3 chip"): its memory map with SRAM0
+  relays and Sonoff's MINIR4M use the chip. The core is written and tested (`UBoardSim.RiscV`; see the reference's "The
+  RISC-V core"), and the chip runs on it (`Esp32C3`; see the reference's "The ESP32-C3 chip"): its memory map with SRAM0
   and SRAM1, the ROM, the RTC FAST memory, and the flash through one 128-entry MMU table; ROM loading; the interrupt
   matrix and the CPU's interrupt controller; the performance counter, GPIO, and trigger CSRs; the CPU clock selection;
   and, as the ESP32-S3's models, UART0 and UART1, USB Serial/JTAG, the system timer, the timer groups and watchdogs,
@@ -1683,7 +1683,7 @@ them reach the classes.
     beyond the flash's clocks when the CPU runs at 80 MHz (unmeasured, taken as 24). The ESP32-S3's ULP-RISC-V
     coprocessor (`Peripherals/Ulp.cs`) has its own RV32IMC interpreter and does not use this core.
 - **E2. ESP32-C6.** For the Arduino Nesso N1 and the Seeed Studio XIAO ESP32C6; Shelly's Gen4 relays use the chip. The
-  chip runs on E1's core (`Esp32C6`; see the README's "The ESP32-C6 chip"), with the HP core's settings taken from the
+  chip runs on E1's core (`Esp32C6`; see the reference's "The ESP32-C6 chip"), with the HP core's settings taken from the
   ESP32-C6 Technical Reference Manual (version 1.2): its memory map with HP SRAM, LP SRAM, the ROM, and the flash
   through 256 MMU entries of a selectable page size; ROM loading; the interrupt matrix, the interrupt controller at
   0x20001000, the CLINT, and INTPRI's software interrupts; the CSRs of section 1.5 (mie and mip, mideleg, the user trap

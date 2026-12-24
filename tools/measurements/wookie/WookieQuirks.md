@@ -165,6 +165,6 @@ correct cycle and the priority order correct; the timing differences found are t
 
 ## Other differences (unchanged by the behavior setting)
 
-These are deliberate and listed in the README ("Differences from Wookie"): an illegal opcode takes the illegal opcode
+These are deliberate and listed in docs/reference/ucsim.md ("Differences from Wookie"): an illegal opcode takes the illegal opcode
 trap when its vector is set (Wookie stops), the display shows `@` and `&` as themselves, and some messages use
 the simulator's wording.

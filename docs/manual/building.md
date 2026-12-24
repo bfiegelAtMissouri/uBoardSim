@@ -1,0 +1,60 @@
+# Building a design
+
+![The window: the parts list, the breadboard, the selected part's settings, and the Serial Monitor](images/tic-tac-toe.png)
+
+The parts list is on the left, the breadboard in the middle, and the selected part's settings on the right. The tabs above the
+breadboard change the view, and the tabs below it hold the Serial Monitor, Messages, Nets, and Meter.
+
+## Parts
+
+- **Place:** click a part in the list, then click the breadboard.
+- **Move:** drag it. A leg that lands on a hole is in that hole. Drag one leg of a resistor, an LED, or a capacitor to move only that leg.
+- **Turn:** press R. **Remove:** press Delete, which takes the part's wires too.
+- **Copy:** Ctrl+C, then Ctrl+V. The copy follows the mouse until you click, and Esc drops it. The copy keeps the settings and the
+  program, and it can go into another design.
+- **Set it up:** click it. A resistor's resistance, an LED's color, and a board's program are on the right.
+
+Places that connect are marked in lime green.
+
+## Wires
+
+- **Add one:** drag from a hole or a pin to another.
+- **Bend it:** drag the wire where the bend should be. Double-click a bend to remove it.
+- **Move all of it:** hold Shift and drag.
+
+Boards with STEMMA QT sockets can be cabled instead. Drag from one socket to another, and the cable joins ground, power, SDA, and
+SCL at once. Each socket takes one cable.
+
+## Checking the wiring
+
+Point at any pin or hole, and the status bar names everything on its net. The **Nets** tab lists them all.
+
+The **Schematic** tab draws the same circuit as symbols. It is made from the breadboard, so the two always agree. Drag the symbols to
+arrange them; the wiring itself is changed on the breadboard. Pins that carry the same label are connected.
+
+![A design's schematic](images/schematic.png)
+
+## Saving
+
+**File > Save** keeps the design as a `.ubsim` file, and offers to add a note about this version. **File > Version notes** lists the
+notes. The design records where each board's program is, relative to the design, so keep the two in one folder when you move or
+hand in your work.
+
+The browser version also keeps your open design in the browser, so a closed tab loses nothing. Save a copy anyway.
+
+## Keyboard shortcuts
+
+| Key | Action |
+|:--|:--|
+| Ctrl+N, Ctrl+O, Ctrl+S | New, open, save |
+| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste a part |
+| R, Delete | Turn, remove |
+| Arrow keys | Move the selected part or wire one hole |
+| Ctrl+L | Load a program |
+| F5, Shift+F5 | Run, stop |
+| Ctrl+0 | Fit the design to the window |
+| Ctrl+T | Turn the view a quarter turn |
+| F1 | Open this manual |
+
+Drag empty space to move the view, and use the wheel to zoom.

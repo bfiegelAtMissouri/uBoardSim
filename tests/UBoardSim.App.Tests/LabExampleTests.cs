@@ -465,6 +465,43 @@ public class LabExampleTests
         Directory.Delete(MainView.ExamplesFolder, true);
     });
 
+    [Fact(DisplayName = "Feather example: it runs in the window, and the sensors' readings reach the Serial Monitor and the board's screen")]
+    public void FeatherSensorsRun()
+    {
+        string? romPath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF"), imagePath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_CIRCUITPYTHON");
+        Assert.SkipUnless(File.Exists(romPath) && File.Exists(imagePath), "UBOARDSIM_ESP32S3_ROM_ELF and UBOARDSIM_ESP32S3_CIRCUITPYTHON do not name the mask ROM and CircuitPython.");
+        string folder = Directory.CreateTempSubdirectory("uboardsim-example").FullName;
+        try
+        {
+            var layout = UBoardSim.Circuit.Boards.EspParts.FeatherLayout(UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft)!;
+            File.Copy(romPath!, Path.Combine(folder, UBoardSim.Esp32.Firmware.FirmwareStore.Esp32S3Rom.Name));
+            File.Copy(imagePath!, Path.Combine(folder, CircuitSimulation.CircuitPythonFor(layout).Name));
+            Gui.Run(window =>
+            {
+                var view = window.View;
+                view.Firmware = new(folder);
+                view.OpenExample("feather-i2c-sensors");
+                view.Board.FitToView();
+                Gui.Settle();
+                view.Run();
+                Assert.NotNull(view.Runner);
+                for (int i = 0; 200 > i && 3 > view.SerialText.Split("hPa").Length; ++i)
+                {
+                    view.Runner!.Advance(100);
+                    Gui.Settle();
+                }
+                Assert.Contains("hPa", view.SerialText);
+                Gui.Screenshot(window, "feather-example-running");
+                view.Stop();
+                Directory.Delete(MainView.ExamplesFolder, true);
+            });
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
     [Fact(DisplayName = "Feather: saving code.py while the design runs has CircuitPython start it anew, once for each change")]
     public void ReloadOnSave()
     {

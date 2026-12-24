@@ -11,7 +11,7 @@ namespace UBoardSim.Tests;
 /// <summary>
 /// The ESP32-C3's GPIO matrix, LEDC, I2C0, SPI2, GDMA, RMT, and ADC controller: by their registers, and under an
 /// ESP-IDF program on the XIAO ESP32C3. The program test needs Espressif's ROM ELF file and a build of the peripheral
-/// program the README's tests table describes, which is not in this repository: set UBOARDSIM_ESP32C3_ROM_ELF to
+/// program the tests table in docs/reference/development.md describes, which is not in this repository: set UBOARDSIM_ESP32C3_ROM_ELF to
 /// esp32c3_rev3_rom.elf and UBOARDSIM_ESP32C3_PERIPHERALS to a folder that holds bootloader.bin, partition-table.bin,
 /// and periph.bin. Without them it is skipped.
 /// </summary>

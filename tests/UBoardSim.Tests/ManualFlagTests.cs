@@ -8,7 +8,7 @@ namespace UBoardSim.Tests;
 
 /// <summary>
 /// SREG results where avr8js differs from the AVR Instruction Set Manual (Atmel document 0856), section "Status
-/// Register (SREG) and Boolean Formula" of each instruction. uBoardSim follows the manual. The README lists each
+/// Register (SREG) and Boolean Formula" of each instruction. uBoardSim follows the manual. docs/reference/avr.md lists each
 /// difference.
 /// </summary>
 public class ManualFlagTests

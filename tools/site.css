@@ -1,0 +1,69 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Brian Fiegel. */
+/* The website's pages: the landing page, the manual, and the reference (make_pages.sh). */
+:root {
+  color-scheme: light dark;
+  --page: #ffffff; --text: #22262b; --quiet: #5b636d; --line: #d9dde2; --panel: #f4f5f3; --link: #0b62a8; --main: #0b62a8; --on-main: #ffffff;
+  --note: #0b62a8; --tip: #2a7a3b; --important: #7a3fb0; --warning: #a05a00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #16191d; --text: #e4e7ea; --quiet: #a2abb5; --line: #343a42; --panel: #20252b; --link: #7fbcf0; --main: #2f7fc1; --on-main: #ffffff;
+    --note: #7fbcf0; --tip: #7ccb8d; --important: #c39bea; --warning: #e5ae5c;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 1rem/1.6 system-ui, sans-serif; }
+a { color: var(--link); }
+header { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; padding: 0.75rem 1.5rem; border-bottom: 1px solid var(--line); }
+header a { text-decoration: none; }
+header .home { margin-right: auto; color: var(--text); font-weight: 700; }
+.columns { display: grid; grid-template-columns: 17rem minmax(0, 1fr); max-width: 78rem; }
+nav { padding: 1.5rem; }
+nav details { position: sticky; top: 1.5rem; }
+nav summary { color: var(--quiet); cursor: pointer; }
+nav ul { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+nav a { display: block; padding: 0.25rem 0.75rem; border-radius: 0.4rem; color: var(--text); text-decoration: none; }
+nav a:hover { background: var(--panel); }
+nav a[aria-current] { background: var(--panel); font-weight: 600; }
+main { min-width: 0; padding: 1rem 1.5rem 4rem; }
+main > p, main > ul, main > ol, main > blockquote { max-width: 46rem; }
+h1, h2, h3, h4 { line-height: 1.25; text-wrap: balance; }
+h1 { font-size: 2rem; }
+h2 { margin-top: 2.25rem; font-size: 1.4rem; }
+h3 { margin-top: 1.75rem; font-size: 1.15rem; }
+li { margin: 0.25rem 0; }
+img { max-width: 100%; height: auto; }
+main > p > img, .landing > img { border: 1px solid var(--line); border-radius: 0.5rem; }
+code { padding: 0.1em 0.3em; border-radius: 0.25rem; background: var(--panel); font: 0.9em/1.5 ui-monospace, Consolas, monospace; overflow-wrap: break-word; }
+pre { max-width: 100%; overflow-x: auto; padding: 1rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--panel); }
+pre code { padding: 0; background: none; }
+.table { max-width: 100%; overflow-x: auto; margin: 1rem 0; }
+table { border-collapse: collapse; }
+th, td { padding: 0.4rem 0.9rem 0.4rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.markdown-alert { --kind: var(--note); max-width: 46rem; margin: 1.25rem 0; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--panel); }
+.markdown-alert-tip { --kind: var(--tip); }
+.markdown-alert-important { --kind: var(--important); }
+.markdown-alert-warning { --kind: var(--warning); }
+.markdown-alert p { margin: 0.25rem 0; }
+.markdown-alert-title { display: flex; align-items: center; gap: 0.5rem; color: var(--kind); font-weight: 600; }
+.markdown-alert-title svg { fill: currentColor; }
+.steps { display: flex; justify-content: space-between; gap: 1rem; margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.steps a { text-decoration: none; }
+.steps a:last-child { text-align: right; }
+.steps small { display: block; color: var(--quiet); }
+.landing { max-width: 62rem; margin: 0 auto; }
+.landing h1 { margin-top: 2rem; font-size: clamp(2rem, 5vw, 3rem); }
+.lead { font-size: 1.2rem; }
+.button { display: inline-block; margin: 0.25rem 0.5rem 0.25rem 0; padding: 0.5rem 1rem; border: 1px solid var(--line); border-radius: 0.5rem; text-decoration: none; }
+.button.main { border-color: var(--main); background: var(--main); color: var(--on-main); }
+main > .apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 2rem; max-width: none; margin: 2rem 0; padding: 0; list-style: none; }
+.apps li { display: flex; gap: 1rem; align-items: flex-start; }
+.apps h2 { margin: 0; }
+.apps p { margin: 0.5rem 0; }
+@media (max-width: 50rem) {
+  .columns { display: block; }
+  nav { padding-bottom: 0; }
+  nav details { position: static; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }

@@ -9,7 +9,7 @@ namespace UBoardSim.Ucsim.Processors;
 /// One processor as uCSim's app, exercise checker, and command-line tool use it: assembling and listing a program,
 /// running, stepping, and stepping back, the registers (described by name, width, role, and named flag bits), memory,
 /// the stack, saved states, the instruction reference and step explanations, and the debug target. Each processor is
-/// an adapter over a core and a chip from uBoardSim's processor cores (README, "Processor cores"); the 68HC11's is
+/// an adapter over a core and a chip from uBoardSim's processor cores (docs/reference/processor-cores.md); the 68HC11's is
 /// <see cref="Hc11Processor"/>. A processor runs one program at a time and is not thread-safe.
 /// </summary>
 public interface IProcessor

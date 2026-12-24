@@ -1,7 +1,7 @@
 # Wookie probes
 
 Programs run in Wookie 2.3.6 (under Wine) to settle behavior the documentation does not describe. The results are in
-the main README ("Checked by running Wookie") and in `tests/UBoardSim.Tests`.
+docs/reference/ucsim.md ("Checked by running Wookie") and in `tests/UBoardSim.Tests`.
 
 | Program | What it showed |
 |:--|:--|

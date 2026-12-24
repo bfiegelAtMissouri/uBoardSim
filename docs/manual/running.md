@@ -1,0 +1,46 @@
+# Running a design
+
+**Run** (F5) powers the design on, and **Stop** (Shift+F5) turns it off. While it runs you can press, slide, and turn things, but
+not rewire them. **Reset** presses the board's reset button.
+
+## Things you can touch
+
+| Part | What to do |
+|:--|:--|
+| Pushbutton, keypad key, a board's own buttons | Hold the mouse button down on it |
+| Two buttons at once | **Shift+click** the first. It stays down until you click it again |
+| Slide switch, DIP switch | Click it |
+| Rotary encoder | Click its left or right half to turn it, and its center to press it |
+| Potentiometer, sensor | Click it and move the sliders on the right, or use the mouse wheel over it |
+| PIR motion sensor, joystick press | Hold the mouse button down on it |
+| Touch screen | Hold the mouse button down where you want to touch |
+| RFID reader | Click it to hold its card near, and again to take the card away |
+
+A pressed button is bright orange with a ring around it.
+
+![A Feather whose BOOT button is held down](images/pressed-button.png)
+
+> [!TIP]
+> Real switches bounce: one press can read as several. Switches here are clean unless you check **Contacts bounce** in their
+> settings. Turn it on to find out whether your program copes.
+
+## The Serial Monitor
+
+It shows what the board sends and has a box for text to send back. For an Arduino, set the same baud rate as the program's
+`Serial.begin`. A microcontroller chip on its own has no USB, so its settings ask which pin to listen to.
+
+## Speed
+
+The status bar shows the time in the design and how fast it runs. At 100 % the design keeps up with the clock on your wall. A slower
+number does not make results wrong: a second in the design is still exactly a second to every part in it. It only takes longer to
+watch. [Troubleshooting](troubleshooting.md#the-design-runs-slowly) has ways to speed it up.
+
+## What a board remembers
+
+As on your desk, a board keeps its EEPROM, its saved settings, and its Bluetooth pairings from one run to the next.
+**Program > Erase what the boards saved** makes them new again, and so does opening a design.
+
+## Messages
+
+The simulator lists what looks wrong in **Messages**: a supply that is shorted, a board without a program, a chip without power.
+Read it first when a circuit does nothing.
