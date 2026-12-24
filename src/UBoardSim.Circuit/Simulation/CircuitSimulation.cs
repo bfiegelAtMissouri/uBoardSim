@@ -79,6 +79,7 @@ public sealed partial class CircuitSimulation
     private readonly string? programDirectory;
     private readonly PartLibrary library;
     private readonly IReadOnlyDictionary<string, string>? programs;
+    private readonly int serialBaud;
 
     /// <summary>An Intel HEX program of one instruction, RJMP to itself at address 0.</summary>
     private const string EmptyLoopHex = ":02000000FFCF30\n:00000001FF\n";
@@ -126,6 +127,7 @@ public sealed partial class CircuitSimulation
         this.espFirmware = espFirmware;
         this.debugPython = debugPython;
         this.memories = memories;
+        this.serialBaud = serialBaud;
         // Packaged parts run as the parts inside them.
         Packages.PartPackages.Register(library, project);
         project = Packages.PartPackages.Flatten(project, programs, out var allPrograms, Warnings);
@@ -152,6 +154,10 @@ public sealed partial class CircuitSimulation
         foreach (var part in project.Parts.Where(part => UBoardSim.Circuit.Boards.EspParts.IsEsp(part.Type)))
         {
             AddEsp(part);
+        }
+        foreach (var part in project.Parts.Where(part => UBoardSim.Circuit.Boards.XtParts.IsXt(part.Type)))
+        {
+            AddNanoEvery(part);
         }
         foreach (var part in project.Parts)
         {
@@ -567,7 +573,7 @@ public sealed partial class CircuitSimulation
     /// <summary>The supply nets: a board's 5V, 3V3, and GND pins fix their nets' voltages.</summary>
     private void FixSupplies()
     {
-        foreach (var part in Project.Parts.Where(part => BoardKinds.IsBoard(part.Type) && BoardKinds.SuppliesPower(part.Type)))
+        foreach (var part in Project.Parts.Where(part => BoardKinds.PowersDesign(part.Type)))
         {
             foreach (var definition in library.Definition(part.Type).Pins)
             {
@@ -589,6 +595,28 @@ public sealed partial class CircuitSimulation
                 Network.Fix(node, volts);
             }
         }
+    }
+
+    /// <summary>The Intel HEX text of a part's program, or null where it has none or its file is missing.</summary>
+    private string? ProgramHex(PartInstance part) =>
+        null != programs && programs.TryGetValue(part.Id, out string? hex) ? hex
+        : null != part.Program && File.Exists(ProgramPath(part.Program)) ? File.ReadAllText(ProgramPath(part.Program))
+        : null;
+
+    /// <summary>The program of an Arduino board. One with no program runs an empty loop, as an Uno does with an empty sketch: its
+    /// pins stay inputs, and its power pins still supply the design.</summary>
+    private string BoardHex(PartInstance part)
+    {
+        if (ProgramHex(part) is { } hex)
+        {
+            return hex;
+        }
+        if (null != part.Program)
+        {
+            Warnings.Add($"{part.Id}'s program {part.Program} was not found, so it runs an empty loop with its pins " +
+                "as inputs; its power pins still supply the design. Program > Load HEX or assembly gives it one.");
+        }
+        return EmptyLoopHex;
     }
 
     private void AddBoard(PartInstance part)
@@ -617,25 +645,10 @@ public sealed partial class CircuitSimulation
         BoardId ??= part.Id;
         boards[part.Id] = uno;
         behaviors[part.Id] = uno;
-        RememberEeprom(part, uno);
-        if (null != programs && programs.TryGetValue(part.Id, out string? hex))
+        RememberEeprom(part, uno.EepromBackend);
+        if ((chip ? ProgramHex(part) : BoardHex(part)) is { } hex)
         {
             uno.LoadHex(hex);
-        }
-        else if (null != part.Program && File.Exists(ProgramPath(part.Program)))
-        {
-            uno.LoadHex(File.ReadAllText(ProgramPath(part.Program)));
-        }
-        else if (!chip)
-        {
-            // A board with no program runs an empty loop, as an Uno does with an empty sketch: its pins stay inputs
-            // and its power pins still supply the design.
-            uno.LoadHex(EmptyLoopHex);
-            if (null != part.Program)
-            {
-                Warnings.Add($"{part.Id}'s program {part.Program} was not found, so it runs an empty loop with its pins " +
-                    "as inputs; its power pins still supply the design. Program > Load HEX or assembly gives it one.");
-            }
         }
         // SDA and SCL are wires: the TWI reads a slave elsewhere on them, and a board's own pull-up resistors (the
         // Mega's 10 kΩ) are resistors in the network.
@@ -880,10 +893,17 @@ public sealed partial class CircuitSimulation
     /// <summary>
     /// The ST7789V module on the board's SPI: its SDA must share a net with the board's MOSI (D11 on the Uno and Nano,
     /// D51 on the Mega) and its SCL with SCK (D13, or D52). It reads CS and DC from the board pins on those nets, and
-    /// RST from its net.
+    /// RST from its net. In a design without one of those boards or their chips it reads its nets, whatever drives them.
     /// </summary>
     private void AddScreen(PartInstance part)
     {
+        if (null == Board && 0 < roundBoards.Count)
+        {
+            var wired = new St7789Display(null, InputPin(part, "CS"), InputPin(part, "DC"), InputSignal(part, "RST"));
+            AddSpi(part, wired, "SDA", "SCL", "CS", null);
+            behaviors[part.Id] = wired;
+            return;
+        }
         if (null == Board || null == BoardId)
         {
             Warnings.Add($"{part.Id}: the screen needs a board.");

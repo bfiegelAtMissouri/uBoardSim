@@ -33,6 +33,10 @@ public sealed partial class CircuitSimulation
         {
             if (board.EepromBackend is EepromMemoryBackend eeprom) Add(id, eeprom.Memory);
         }
+        foreach (var (id, board) in nanoEverys)
+        {
+            if (board.Chip.EepromBackend is EepromMemoryBackend eeprom) Add(id, eeprom.Memory);
+        }
         foreach (var (id, pico) in picos) Add(id, pico.Board.Flash);
         foreach (var (id, esp) in esps) Add(id, esp.Flash);
         foreach (var (id, epaper) in epapers) Add(id, epaper.Glass.Save());
@@ -43,9 +47,9 @@ public sealed partial class CircuitSimulation
         null != memories && memories.TryGetValue(part.Id, out var memory) && part.Type == memory.PartType && size == memory.Bytes.Length
             ? memory.Bytes : null;
 
-    private void RememberEeprom(PartInstance part, AvrBoard board)
+    private void RememberEeprom(PartInstance part, IEepromBackend backend)
     {
-        if (board.EepromBackend is EepromMemoryBackend eeprom) Remembered(part, eeprom.Memory.Length)?.CopyTo(eeprom.Memory, 0);
+        if (backend is EepromMemoryBackend eeprom) Remembered(part, eeprom.Memory.Length)?.CopyTo(eeprom.Memory, 0);
     }
 
     // Call it once the program is in the flash.

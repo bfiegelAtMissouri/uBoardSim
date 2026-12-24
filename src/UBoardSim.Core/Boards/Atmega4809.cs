@@ -29,6 +29,12 @@ public sealed class Atmega4809 : XtChip
         UserRowBytes = UserRowBytes,
     };
 
+    public const string Name = "ATmega4809";
+
+    /// <summary>Assembles <paramref name="source"/> for this chip, with the names #include &lt;avr/io.h&gt; gives.</summary>
+    public static AssemblyResult Assemble(string source) =>
+        AvrAssembler.Assemble(source, FlashBytes, XtSystem.Instructions, Name, AvrChipConfig.NamesOf(Name));
+
     /// <param name="fuses">The fuses; null for the factory's.</param>
     /// <param name="eeprom">The EEPROM's contents; null for an erased one.</param>
     public Atmega4809(XtFuses? fuses = null, IEepromBackend? eeprom = null)

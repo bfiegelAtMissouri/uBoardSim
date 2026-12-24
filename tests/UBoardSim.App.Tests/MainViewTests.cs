@@ -497,6 +497,56 @@ public class MainViewTests
         view.Stop();
     });
 
+    [Fact(DisplayName = "App: an Arduino Nano Every on the breadboard runs an assembled program, lights an LED, and starts again at a click on its RESET button")]
+    public void NanoEveryOnBreadboard() => Gui.Run(window =>
+    {
+        var view = window.View;
+        // The Nano across the gap with D1 at h11 and VIN at d11, so GND is h14 and D2 h15. D2 drives the LED through 330 ohms.
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "nano", "type": "arduino-nano-every", "x": 10, "y": 3 },
+                { "id": "r1", "type": "resistor", "x": 14, "y": 11, "legs": { "1": { "x": 14, "y": 11 }, "2": { "x": 27, "y": 11 } }, "params": { "ohms": 330 } },
+                { "id": "led1", "type": "led", "x": 27, "y": 10, "legs": { "A": { "x": 27, "y": 10 }, "K": { "x": 28, "y": 10 } } }
+              ],
+              "wires": [
+                { "from": "bb.f29", "to": "bb.f14", "color": "black" }
+              ]
+            }
+            """);
+        view.Show(project, "nano.ubsim", null);
+        Assert.False(view.SetProgram(project.Part("nano"), "wrong.S", "#include <avr/io.h>\n sts PORTB, r16", null)); // the ATmega328P's name
+        Assert.True(view.SetProgram(project.Part("nano"), "led.S", """
+            #include <avr/io.h>
+                    sbi VPORTA_DIR, 0
+                    sbi VPORTA_OUT, 0
+                    sbi VPORTE_DIR, 2
+                    sbi VPORTE_OUT, 2
+            here:   rjmp here
+            """, null));
+        Assert.True(view.Board.Nets!.Connected(new PinRef("bb", "f15"), new PinRef("nano", "D2")));
+        view.Run();
+        Assert.NotNull(view.Runner);
+        Assert.Empty(view.Runner!.Simulation.Warnings);
+        var led = view.Runner.Simulation.Part<UBoardSim.Circuit.Simulation.LedState>("led1");
+        for (int step = 0; 100 > step && !led.IsOn; ++step) view.Runner.Advance(10);
+        Assert.True(led.IsOn);
+        Gui.Settle();
+        Gui.Screenshot(window, "nano-every-breadboard");
+        var button = PartArt.Boards[UBoardSim.Circuit.Boards.XtParts.NanoEvery].ResetButton.Center;
+        int resets = 0;
+        view.Runner.Simulation.NanoEverys["nano"].Chip.HasReset += _ => ++resets;
+        var at = WindowPoint(window, new Point(10 + button.X, 3 + button.Y));
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Assert.Equal(2, resets); // the press, and the release from which the chip starts
+        for (int step = 0; 100 > step && !led.IsOn; ++step) view.Runner.Advance(10);
+        Assert.True(led.IsOn);
+        view.Stop();
+    });
+
     [Fact(DisplayName = "App: a bare ATtiny85 on the breadboard, powered by the Uno, runs its program at 8 MHz and lights its LED")]
     public void TinyChipRuns() => Gui.Run(window =>
     {

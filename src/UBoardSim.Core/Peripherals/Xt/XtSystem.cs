@@ -24,11 +24,15 @@ public sealed class XtSystem
         Cpu = new AvrCpu(flash, Space, AvrCore.Xt)
         {
             InterruptUnit = Interrupts,
-            Instructions = AvrInstructionGroups.Multiply | AvrInstructionGroups.LongJump | AvrInstructionGroups.SpmPostIncrement,
+            Instructions = Instructions,
             CoreRegisterWritten = Protection.CoreRegisterWritten,
         };
         Clock = new XtClock(this, clockAddress);
     }
+
+    /// <summary>The instructions that not every AVR has and these chips do.</summary>
+    public const AvrInstructionGroups Instructions =
+        AvrInstructionGroups.Multiply | AvrInstructionGroups.LongJump | AvrInstructionGroups.SpmPostIncrement;
 
     public AvrCpu Cpu { get; }
 

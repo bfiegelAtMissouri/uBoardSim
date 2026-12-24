@@ -30,6 +30,9 @@ public sealed class AvrDeviceNames
     /// <summary>The I/O registers, in the header's order.</summary>
     public IReadOnlyList<AvrRegisterName> Registers => registers;
 
+    /// <summary>The data-space address of I/O register 0, avr-libc's __SFR_OFFSET: 0x20, or 0 on a chip with the AVRxt core.</summary>
+    public int IoOffset => registers.Find(register => "SREG" == register.Name) is { } status ? status.Address - 0x3F : 0x20;
+
     public AvrDeviceNames(string text)
     {
         var macros = new Dictionary<string, string>(StringComparer.Ordinal);

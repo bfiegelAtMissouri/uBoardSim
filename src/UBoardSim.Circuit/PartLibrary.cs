@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Core.Boards;
+
 namespace UBoardSim.Circuit;
 
 /// <summary>The kinds of parts a project can use, by type name.</summary>
@@ -52,7 +54,8 @@ public sealed class PartLibrary
         });
         library.Add(Categorized(ArduinoUno(), "Boards"));
         library.Add(Categorized(ArduinoMega2560(), "Boards"));
-        library.Add(Categorized(ArduinoNano(), "Boards"));
+        library.Add(Categorized(ArduinoNano("arduino-nano", "Arduino Nano"), "Boards"));
+        library.Add(Categorized(ArduinoNano(Boards.XtParts.NanoEvery, ArduinoNanoEvery.BoardName), "Boards"));
         library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico, "Raspberry Pi Pico"), "Boards"));
         library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico2, "Raspberry Pi Pico 2"), "Boards"));
         library.Add(Categorized(ArduinoNanoEsp32(), "Boards"));
@@ -317,13 +320,13 @@ public sealed class PartLibrary
     }
 
     /// <summary>
-    /// The Arduino Nano (classic): 30 pins 0.6 in apart, as a DIP sits across the breadboard's center gap. Pin 1
-    /// (D1, TX) is at the end away from the USB connector. The two GND pins and the two RESET pins are connected;
-    /// A6 and A7 are analog inputs only.
+    /// The Arduino Nano (classic) or Nano Every: 30 pins 0.6 in apart, as a DIP sits across the breadboard's center gap. Pin 1
+    /// (D1, TX) is at the end away from the USB connector. The two GND pins and the two RESET pins are connected. On the classic
+    /// Nano, A6 and A7 are analog inputs only.
     /// </summary>
-    private static PartDefinition ArduinoNano()
+    private static PartDefinition ArduinoNano(string type, string title)
     {
-        var dip = Dip("arduino-nano", "Arduino Nano", 6,
+        var dip = Dip(type, title, 6,
         [
             "D1", "D0", "RESET", "GND1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "D11", "D12",
             "D13", "3V3", "AREF", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "5V", "RESET2", "GND2", "VIN",

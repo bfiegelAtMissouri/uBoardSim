@@ -191,7 +191,7 @@ internal sealed class AvrPreprocessor
             error(line, $"#include {name} is not supported: a program can include <avr/io.h>, and is otherwise in one file");
             return;
         }
-        macros.TryAdd("__SFR_OFFSET", new(null, "0x20"));
+        macros.TryAdd("__SFR_OFFSET", new(null, $"0x{device?.IoOffset ?? 0x20:X2}"));
         macros["_SFR_IO8"] = macros["_SFR_IO16"] = new(["a"], "((a) + __SFR_OFFSET)");
         macros["_SFR_MEM8"] = macros["_SFR_MEM16"] = new(["a"], "(a)");
         macros["_SFR_IO_ADDR"] = new(["a"], "((a) - __SFR_OFFSET)");

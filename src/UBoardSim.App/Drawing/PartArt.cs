@@ -62,7 +62,7 @@ public static partial class PartArt
         }
         switch (definition.Type)
         {
-            case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano":
+            case var type when Boards.ContainsKey(type):
                 return Boards[definition.Type].Body;
             case var type when PicoParts.IsPico(type):
                 return PicoBody;
@@ -120,7 +120,7 @@ public static partial class PartArt
         }
         switch (definition.Type)
         {
-            case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano":
+            case var type when Boards.ContainsKey(type):
                 DrawBoard(context, part, definition, Boards[definition.Type], run);
                 return;
             case var type when PicoParts.IsPico(type):
@@ -213,6 +213,9 @@ public static partial class PartArt
             new Rect(1.2, 0.8, 2, 2), new Point(14.5, 5), new Point(32, 8.5), true),
         ["arduino-nano"] = new(new Rect(new Point(-1.6, -0.6), new Point(16.4, 6.6)), "NANO", new Point(1.5, 3.6), 1.0,
             new Rect(14.6, 1.6, 2.4, 2.8), null, new Rect(5.5, 1.6, 3.6, 2.8), "328P", new Rect(10.2, 2.2, 1.6, 1.6),
+            new Point(12.8, 1.6), new Point(12.8, 4.4), false),
+        [XtParts.NanoEvery] = new(new Rect(new Point(-1.6, -0.6), new Point(16.4, 6.6)), "NANO EVERY", new Point(-0.9, 2.6), 0.95,
+            new Rect(14.6, 1.6, 2.4, 2.8), null, new Rect(6.2, 1.7, 2.6, 2.6), "4809", new Rect(10.2, 2.2, 1.6, 1.6),
             new Point(12.8, 1.6), new Point(12.8, 4.4), false),
     };
 

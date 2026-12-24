@@ -5,8 +5,8 @@ namespace UBoardSim.Circuit.Simulation;
 
 public sealed partial class CircuitSimulation
 {
-    /// <summary>The boards that run in rounds of their chip (the Raspberry Pi and ESP32 boards) rather than in AVR
-    /// clock cycles.</summary>
+    /// <summary>The boards that run in rounds of their chip (the Raspberry Pi and ESP32 boards, and the Arduino Nano Every) rather
+    /// than in cycles of an <see cref="UBoardSim.Core.Boards.AvrBoard"/>.</summary>
     private readonly List<RoundBoard> roundBoards = [];
 
     /// <summary>The board of <see cref="roundBoards"/> running now, in turns with others: the design's time is its

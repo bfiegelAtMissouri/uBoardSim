@@ -768,13 +768,13 @@ public partial class MainView : UserControl
     private PartInstance? BoardPart => Canvas.SelectedPart is { } selected && Programmable(selected.Type)
         ? selected
         : Canvas.Project.Parts.Where(part => Programmable(part.Type))
-            .OrderBy(part => PicoParts.IsPico(part.Type) || EspParts.IsEsp(part.Type) || BoardKinds.SuppliesPower(part.Type) ? 0 : 1)
+            .OrderBy(part => PicoParts.IsPico(part.Type) || EspParts.IsEsp(part.Type) || BoardKinds.PowersDesign(part.Type) ? 0 : 1)
             .FirstOrDefault();
 
     /// <summary>Whether a part runs a program: an Arduino board, a microcontroller chip, a Raspberry Pi board, or an
     /// ESP32 board.</summary>
     private static bool Programmable(string type) =>
-        BoardKinds.IsBoard(type) || PicoParts.IsPico(type) || EspParts.IsEsp(type);
+        BoardKinds.RunsHex(type) || PicoParts.IsPico(type) || EspParts.IsEsp(type);
 
     private static readonly FilePickerFileType ProgramFiles = new("Programs (HEX, assembly, UF2, ESP32 images, or CircuitPython code)")
     {
@@ -1026,7 +1026,7 @@ public partial class MainView : UserControl
             !name.EndsWith(".ihex", StringComparison.OrdinalIgnoreCase);
         if (assembly)
         {
-            var result = BoardKinds.Chip(board.Type).Assemble(text);
+            var result = BoardKinds.Assemble(board.Type, text);
             foreach (var warning in result.Warnings)
             {
                 Message($"{name}: {warning}");
@@ -1106,6 +1106,10 @@ public partial class MainView : UserControl
         if (null != simulation.Board)
         {
             simulation.Board.PressReset();
+        }
+        else if (simulation.NanoEverys.Values.FirstOrDefault() is { } every)
+        {
+            every.PressReset();
         }
         else if (simulation.Picos.Values.FirstOrDefault() is { } pico)
         {
@@ -1234,28 +1238,12 @@ public partial class MainView : UserControl
         }
         foreach (var (id, avr) in simulation.Boards)
         {
-            string chipName = BoardKinds.Chip(Canvas.Project.Parts.First(part => id == part.Id).Type).Name;
-            avr.Cpu.UnsupportedInstruction += stop =>
-            {
-                Message($"{id} stopped: the {chipName} does not have the {stop.Mnemonic} instruction " +
-                    $"(at address 0x{stop.ByteAddress:X4}). Reset starts the program again.");
-                BottomTabs.SelectedIndex = 1;
-            };
-            bool measured = UBoardSim.Avr.AvrUndefinedOpcodes.Unmeasured != avr.Chip.UndefinedOpcodes;
-            int reservedReports = 0;
-            avr.Cpu.ReservedOpcodeRun += reserved =>
-            {
-                if (ReservedOpcodeReportsPerRun < ++reservedReports)
-                {
-                    return;
-                }
-                Message(ReservedOpcodeText(id, chipName, measured, reserved, avr.Cpu));
-                if (ReservedOpcodeReportsPerRun == reservedReports)
-                {
-                    Message($"{id}: further reserved opcodes this run are not listed.");
-                }
-                BottomTabs.SelectedIndex = 1;
-            };
+            ReportStops(id, BoardKinds.Chip(Canvas.Project.Parts.First(part => id == part.Id).Type).Name, avr.Cpu,
+                UBoardSim.Avr.AvrUndefinedOpcodes.Unmeasured != avr.Chip.UndefinedOpcodes);
+        }
+        foreach (var (id, every) in simulation.NanoEverys)
+        {
+            ReportStops(id, Atmega4809.Name, every.Chip.Cpu, false);
         }
         runner = new SimulationRunner(simulation);
         runner.Failed += exception =>
@@ -1324,6 +1312,32 @@ public partial class MainView : UserControl
         ResetButton.IsEnabled = true;
         Palette.IsEnabled = false;
         ShowProperties();
+    }
+
+    /// <summary>Tells in the Messages of an instruction that stops an AVR, and of the reserved opcodes it runs.</summary>
+    /// <param name="measured">Whether what the chip does with reserved opcodes was measured.</param>
+    private void ReportStops(string id, string chipName, UBoardSim.Avr.AvrCpu cpu, bool measured)
+    {
+        cpu.UnsupportedInstruction += stop =>
+        {
+            Message($"{id} stopped: the {chipName} does not have the {stop.Mnemonic} instruction " +
+                $"(at address 0x{stop.ByteAddress:X4}). Reset starts the program again.");
+            BottomTabs.SelectedIndex = 1;
+        };
+        int reservedReports = 0;
+        cpu.ReservedOpcodeRun += reserved =>
+        {
+            if (ReservedOpcodeReportsPerRun < ++reservedReports)
+            {
+                return;
+            }
+            Message(ReservedOpcodeText(id, chipName, measured, reserved, cpu));
+            if (ReservedOpcodeReportsPerRun == reservedReports)
+            {
+                Message($"{id}: further reserved opcodes this run are not listed.");
+            }
+            BottomTabs.SelectedIndex = 1;
+        };
     }
 
     /// <summary>Stops the design and goes back to editing.</summary>

@@ -50,7 +50,7 @@ public partial class MainView
     {
         if (null != project.Package)
         {
-            var firmware = programs.Where(pair => project.TryPart(pair.Key) is { } part && BoardKinds.IsBoard(part.Type))
+            var firmware = programs.Where(pair => project.TryPart(pair.Key) is { } part && BoardKinds.RunsHex(part.Type))
                 .ToDictionary(pair => pair.Key, pair => pair.Value);
             project.Firmware = 0 < firmware.Count ? firmware : null;
         }
@@ -112,7 +112,7 @@ public partial class MainView
             StatusText.Text = "The part can't be added yet; see Messages.";
             return false;
         }
-        foreach (var board in design.Parts.Where(part => BoardKinds.IsBoard(part.Type) && !programs.ContainsKey(part.Id)))
+        foreach (var board in design.Parts.Where(part => BoardKinds.RunsHex(part.Type) && !programs.ContainsKey(part.Id)))
         {
             Message($"{design.Package!.Title}: {board.Id} has no program, so it will do nothing in the part.");
         }

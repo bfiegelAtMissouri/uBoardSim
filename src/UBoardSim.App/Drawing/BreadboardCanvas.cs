@@ -579,7 +579,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "dc-supply" => "ps",
             "arduino-uno-r3" => "uno",
             "arduino-mega-2560" => "mega",
-            "arduino-nano" or "arduino-nano-esp32" => "nano",
+            "arduino-nano" or "arduino-nano-every" or "arduino-nano-esp32" => "nano",
             "raspberry-pi-pico" or "raspberry-pi-pico-2" => "pico",
             "seeed-xiao-esp32c3" => "xiao",
             "keypad-4x4" => "keypad",
@@ -1125,6 +1125,10 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             if (null != Run && Run.Simulation.Boards.TryGetValue(part.Id, out var clicked))
             {
                 clicked.PressReset();
+            }
+            else if (Run?.Part<UBoardSim.Core.Boards.ArduinoNanoEvery>(part.Id) is { } every)
+            {
+                every.PressReset();
             }
             Status?.Invoke("Reset.");
             return true;

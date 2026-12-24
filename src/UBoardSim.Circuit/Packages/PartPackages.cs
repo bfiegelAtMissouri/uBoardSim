@@ -175,7 +175,7 @@ public static class PartPackages
                     Legs = part.Legs?.ToDictionary(leg => leg.Key, leg => new GridPoint(leg.Value.X + dx, leg.Value.Y)),
                     Params = part.Params,
                 });
-                if (Simulation.BoardKinds.IsBoard(part.Type) && !innerPrograms.ContainsKey(part.Id))
+                if (Simulation.BoardKinds.RunsHex(part.Type) && !innerPrograms.ContainsKey(part.Id))
                 {
                     warnings.Add($"{outer.Id}: the packaged part has no firmware for {part.Id}, so it does nothing.");
                 }

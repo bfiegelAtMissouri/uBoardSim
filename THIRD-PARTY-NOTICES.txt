@@ -92,7 +92,8 @@ avr-libc, https://github.com/avrdudes/avr-libc
 =====================================================================================================================
 
 src/UBoardSim.Core/Devices/*.names, the names of the AVR chips' registers, bits, and interrupt vectors, are taken from
-avr-libc's headers (avr/io*.h, avr/common.h, and avr/portpins.h) by tools/gen_avr_device_names.py. Several of those
+avr-libc's headers (avr/io*.h, avr/common.h, and avr/portpins.h) by tools/gen_avr_device_names.py (the ATmega4809's
+registers are from Microchip's header, below). Several of those
 headers are Copyright (c) Atmel Corporation, under the same conditions. The HEX files in tests/Programs, test programs
 built with avr-gcc, contain code from avr-libc (the interrupt vector table, the C runtime startup, and, in
 board_test.hex, the EEPROM functions); they are part of the tests only, not of the app. avr-libc is copyright its
@@ -192,6 +193,15 @@ THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
 PURPOSE. THE SOFTWARE AND ACCOMPANYING DOCUMENTATION, IF ANY, PROVIDED
 HEREUNDER IS PROVIDED "AS IS". REGENTS HAS NO OBLIGATION TO PROVIDE
 MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS.
+
+=====================================================================================================================
+Microchip's device header for the ATmega4809 (avr/iom4809.h in its ATmega device pack and in Arduino's AVR toolchain)
+=====================================================================================================================
+
+    Copyright (C) 2020 Atmel Corporation, a wholly owned subsidiary of Microchip Technology Inc.
+    Licensed under the Apache License, Version 2.0, below.
+    src/UBoardSim.Core/Devices/atmega4809.names, the names of the chip's registers, bits, and interrupt vectors, is taken
+    from the header by tools/gen_avr_device_names.py, which changes its form.
 
 =====================================================================================================================
 ESP-IDF (the names of the ESP32-C3's registers in uCSim), https://github.com/espressif/esp-idf

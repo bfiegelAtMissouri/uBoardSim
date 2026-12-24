@@ -20,7 +20,10 @@ public sealed record AvrChipConfig
 
     /// <summary>The names of the chip's registers, bits, and vectors (Devices/*.names, from avr-libc); null if they are
     /// not kept.</summary>
-    public AvrDeviceNames? DeviceNames => KnownNames.GetOrAdd(Name, static name =>
+    public AvrDeviceNames? DeviceNames => NamesOf(Name);
+
+    /// <summary>The names of the registers, bits, and vectors of the chip with this name; null if they are not kept.</summary>
+    internal static AvrDeviceNames? NamesOf(string chip) => KnownNames.GetOrAdd(chip, static name =>
     {
         using var stream = typeof(AvrChipConfig).Assembly.GetManifestResourceStream(name.ToLowerInvariant() + ".names");
         if (null == stream)

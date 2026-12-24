@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 CHIPS = ["atmega48", "atmega48pa", "atmega88pa", "atmega168pa", "atmega328p", "atmega2560", "attiny24", "attiny44",
-         "attiny84", "attiny25", "attiny45", "attiny85", "attiny2313a", "attiny4313"]
+         "attiny84", "attiny25", "attiny45", "attiny85", "attiny2313a", "attiny4313", "atmega4809"]
 # What a program does not use: include guards, fuse and signature values, and the headers' own bookkeeping.
 SKIP = re.compile(r"^(_AVR_|_IO|__|SIGNATURE_|FUSE|LFUSE|HFUSE|EFUSE|SPM_PAGESIZE_|_AVR|SLEEP_MODE_|.*_vect_num$)")
 
