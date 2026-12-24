@@ -941,7 +941,7 @@ public sealed partial class MainViewModel : ObservableObject
     public string AboutText =>
         $"uCSim {AppVersion}\n\n" +
         $"Processor: {ProcessorName}. {processor.AboutText}\n\n" +
-        "Authorship: uCSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic).\n\n" +
+        "Authorship: uCSim was written in collaboration with the generative AI model Claude Opus 5.6 (Anthropic).\n\n" +
         "License: MIT. Copyright (c) 2026 Brian Fiegel. The Help tab's \"Licenses\" topic has the full text and the " +
         "licenses of the components uCSim includes.\n\n" +
         $"Build {CrashLog.Build}. " +

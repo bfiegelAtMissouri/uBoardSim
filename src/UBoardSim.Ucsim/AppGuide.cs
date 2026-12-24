@@ -218,7 +218,7 @@ public static class AppGuide
 
         new("Licenses",
             "uCSim is released under the MIT License, below. It was written in collaboration with the generative AI " +
-            "model Claude Opus 5.5 (Anthropic). After it, the licenses of the components uCSim includes.\n\n" +
+            "model Claude Opus 5.6 (Anthropic). After it, the licenses of the components uCSim includes.\n\n" +
             Resource("UBoardSim.Ucsim.LICENSE.txt") + "\n\n" + Resource("UBoardSim.Ucsim.THIRD-PARTY-NOTICES.txt")),
     };
 

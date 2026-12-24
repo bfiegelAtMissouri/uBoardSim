@@ -60,7 +60,7 @@ public sealed class AboutPanel : Border
                         },
                     },
                     Line("A simulator of microcontroller boards and the circuits around them."),
-                    Line("Copyright (c) 2026 Brian Fiegel. MIT License. Written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic)."),
+                    Line("Copyright (c) 2026 Brian Fiegel. MIT License. Written in collaboration with the generative AI model Claude Opus 5.6 (Anthropic)."),
                     Speed(topLevel, performance),
                     new StackPanel
                     {

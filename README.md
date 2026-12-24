@@ -67,7 +67,7 @@ dotnet run --project src/UBoardSim.Ucsim.Desktop
 
 [Source layout](docs/reference/development.md) describes the code, and [Tests](docs/reference/tests.md) says how to check it. The "u" in both names stands for μ (micro).
 
-uBoardSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic).
+uBoardSim was written in collaboration with the generative AI model Claude Opus 5.6 (Anthropic).
 
 ## License
 
