@@ -40,8 +40,14 @@ public sealed partial class Mcpwm
     /// </summary>
     public Action<int, double>? LineChanged { get; set; }
 
-    /// <summary>The level of a generator's output line, after the dead time submodule.</summary>
-    public bool Level(int generator) => outputs[generator];
+    /// <summary>GPIO matrix input signal of fault 0 (PWMn_F0_IN_IDX); faults 1 and 2 follow.</summary>
+    internal int FaultSignal0 => SyncSignal0 + 3;
+
+    /// <summary>The level of a generator's output line, after the fault handler.</summary>
+    public bool Level(int generator) => 0 != ((Watched?.Invoke() ?? 0) & 1u << generator) ? outputs[generator] : LineAt(generator, now);
+
+    /// <summary>Gives the unit the levels of its input signals.</summary>
+    internal void FollowInputs(Func<int, bool> level) => inputLevel = level;
 
     /// <summary>Puts the generators on the GPIO matrix.</summary>
     internal void Connect(Gpio gpio)
@@ -52,7 +58,8 @@ public sealed partial class Mcpwm
             gpio.ConnectSignal(OutputSignal0 + (uint)n, () => Level(own));
         }
         gpio.ListenOn(Enumerable.Range(CaptureSignal0, 3));
-        gpio.ListenOn(Enumerable.Range(SyncSignal0, 3));
+        gpio.ListenOn(Enumerable.Range(SyncSignal0, 6));
+        FollowInputs(signal => gpio.Signal(signal) is (_, true));
         int version = -1;
         uint watched = 0;
         Watched = () =>
@@ -143,6 +150,10 @@ public sealed partial class Mcpwm
             if (0 != ((old ^ value) & 1u << 10)) Act(2 * op, (value >> 11) & 3, now, oneTime: true);
             if (0 != ((old ^ value) & 1u << 13)) Act(2 * op + 1, (value >> 14) & 3, now, oneTime: true);
         }
+        if (OperatorBase <= offset && FaultDetect > offset && FaultControl == (offset - OperatorBase) % OperatorStride)
+            ControlFaults((int)((offset - OperatorBase) / OperatorStride), old, value);
+        DetectFaults(now);
+        TakeFaults(now);
         foreach (var timer in timers) timer.Steps = null;
         for (int op = 0; 3 > op; ++op) Shape(op, now);
     }
@@ -229,7 +240,8 @@ public sealed partial class Mcpwm
     {
         now += ticks;
         bool synchronized = 0 != ((registers.Read(TimerBase + 8) | registers.Read(TimerBase + TimerStride + 8) | registers.Read(TimerBase + 2 * TimerStride + 8)) & 1);
-        if (0 == (Watched?.Invoke() ?? 0) && !synchronized)
+        uint watched = Watched?.Invoke() ?? 0;
+        if (0 == watched && !synchronized)
             for (int t = 0; 3 > t; ++t) PassOver(t);
         while (true)
         {
@@ -246,8 +258,15 @@ public sealed partial class Mcpwm
                 if (risesAt[op] < first) (first, which) = (risesAt[op], 3 + op);
                 if (fallsAt[op] < first) (first, which) = (fallsAt[op], 6 + op);
             }
+            for (int n = 0; 6 > n; ++n)
+            {
+                // The carrier of a line that nothing follows is worked out when its level is read.
+                if (0 == (watched & 1u << n)) followed[n] = now;
+                else if (NextCarrierChange(n, followed[n]) is var at && at < first) (first, which) = (at, 9 + n);
+            }
             if (0 > which || now + 1e-6 < first) return;
             if (3 > which) Reach(which, first);
+            else if (9 <= which) SetLine(which - 9, first);
             else
             {
                 int op = which % 3;
@@ -308,6 +327,8 @@ public sealed partial class Mcpwm
             // GENn_CNTUFORCE_UPMETHOD's TEA and TEB.
             if (0 != ((step.Compared >> (2 * op)) & (Of(op, Force) >> 2) & 3) && 0 == (Of(op, Force) & 0x20) && Updates(op)) LoadForce(op);
         }
+        for (int op = 0; 3 > op; ++op)
+            if (t == OperatorTimer(op)) Refresh(op, events, at);
         foreach (var (generator, action) in step.Actions) Act(generator, action, at, shape: false);
         for (int op = 0; 3 > op; ++op)
             if (t == OperatorTimer(op)) Shape(op, at);
@@ -411,12 +432,5 @@ public sealed partial class Mcpwm
         bool outA = Switch(15) ? a : risen[op] != Switch(13), outB = Switch(16) ? b : fallen[op] != Switch(14);
         SetOutput(2 * op, Switch(9) ? outB : outA, at);
         SetOutput(2 * op + 1, Switch(10) ? outA : outB, at);
-    }
-
-    void SetOutput(int n, bool level, double at)
-    {
-        if (level == outputs[n]) return;
-        outputs[n] = level;
-        if (0 != ((Watched?.Invoke() ?? 0) & 1u << n)) LineChanged?.Invoke(n, Math.Max(0, now - at) / ApbHz);
     }
 }

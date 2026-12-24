@@ -304,7 +304,8 @@ public sealed class Esp32Peripherals
                 int generator = n;
                 Gpio.ConnectSignal((int)unit.OutputSignal0 + n, () => unit.Level(generator), unit.TicksToChange);
             }
-            foreach (int first in new[] { unit.SyncSignal0, unit.CaptureSignal0 })
+            unit.FollowInputs(signal => Gpio.SignalInput(signal) ?? false);
+            foreach (int first in new[] { unit.SyncSignal0, unit.FaultSignal0, unit.CaptureSignal0 })
                 for (int n = 0; 3 > n; ++n)
                 {
                     int signal = first + n;

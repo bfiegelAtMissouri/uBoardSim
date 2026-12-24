@@ -10,7 +10,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// generators' levels follow (Mcpwm.Lines.cs). The periods, comparators, actions, continuous forces, and dead times have
 /// shadow registers that load as their update methods say. A generator's PWM is also worked out from its actions on one
 /// timer period (see <see cref="Output"/>). Capture channels latch the capture timer (the 80 MHz APB clock) on the edges
-/// of their input signals. The carrier and fault handling are not modeled.
+/// of their input signals. Mcpwm.Faults.cs has the carrier and the fault handler.
 /// </summary>
 public sealed partial class Mcpwm : EspDevice
 {
@@ -76,6 +76,7 @@ public sealed partial class Mcpwm : EspDevice
         interruptRaw = interruptEnable = 0;
         foreach (uint[] active in new[] { activeCompare, activeActions, continuousForce, activeRising, activeFalling }) Array.Clear(active);
         Array.Clear(generators);
+        ClearFaults();
         registers.Set(UpdateConfig, 0x55);
         for (uint t = 0; 3 > t; ++t) registers.Set(TimerBase + t * TimerStride, 0xFF00);
         for (uint op = 0; 3 > op; ++op)
@@ -140,6 +141,7 @@ public sealed partial class Mcpwm : EspDevice
 
     public override uint Read(uint offset)
     {
+        DetectFaults(now);
         if (TimerBase + 0x0C <= offset && TimerBase + 3 * TimerStride > offset && 0x0C == (offset - TimerBase) % TimerStride)
         {
             // TIMERn_STATUS: VALUE (bits 0 to 15) and DIRECTION (bit 16, 1 counting down).
@@ -153,6 +155,9 @@ public sealed partial class Mcpwm : EspDevice
             IntSt => interruptRaw & interruptEnable,
             IntEna => interruptEnable,
             Version => version,
+            FaultDetect => registers.Read(offset) & 0x3F | FaultEvents,
+            >= OperatorBase and < OperatorBase + 3 * OperatorStride when FaultStatus == (offset - OperatorBase) % OperatorStride =>
+                FaultStatusOf((int)((offset - OperatorBase) / OperatorStride)),
             >= OperatorBase and < OperatorBase + 3 * OperatorStride when 0 == (offset - OperatorBase) % OperatorStride =>
                 registers.Read(offset) | ShadowsFull((int)((offset - OperatorBase) / OperatorStride)),
             _ => registers.Read(offset),
@@ -206,6 +211,7 @@ public sealed partial class Mcpwm : EspDevice
     public override void Tick(ulong ticks)
     {
         MoveLines(ticks);
+        DetectFaults(now);
         if (0 != (registers.Read(CapTimerCfg) & 1))
         {
             captureOwed += ticks;
@@ -248,6 +254,7 @@ public sealed partial class Mcpwm : EspDevice
     public void Edge(Gpio gpio, int pin, bool level)
     {
         EdgeOnThree(SyncSignal0);
+        EdgeOnThree(FaultSignal0);
         EdgeOnThree(CaptureSignal0);
 
         void EdgeOnThree(int first)
@@ -271,6 +278,7 @@ public sealed partial class Mcpwm : EspDevice
             int sync = signal - SyncSignal0;
             if (level == (0 == (registers.Read(TimerSyncSelect) & 1u << (9 + sync)))) Synchronize(4 + (uint)sync, now - age * ApbHz);
         }
+        if (FaultSignal0 <= signal && FaultSignal0 + 3 > signal) DetectFaults(now - age * ApbHz);
         if (CaptureSignal0 > signal || CaptureSignal0 + 3 <= signal) return;
         int n = signal - CaptureSignal0;
         uint config = registers.Read(CapChannelCfg + (uint)n * 4);
@@ -289,6 +297,7 @@ public sealed partial class Mcpwm : EspDevice
         for (int t = 0; 3 > t; ++t)
             if (timers[t].Running && 0 != Mode(t)) first = Math.Min(first, NextStep(t).At);
         for (int op = 0; 3 > op; ++op) first = Math.Min(first, Math.Min(risesAt[op], fallsAt[op]));
+        for (int n = 0; 6 > n; ++n) first = Math.Min(first, NextCarrierChange(n, now));
         return double.IsPositiveInfinity(first) ? null : (ulong)Math.Max(1, Math.Ceiling(first - now));
     }
 
@@ -353,6 +362,7 @@ public sealed partial class Mcpwm : EspDevice
         int t = OperatorTimer(op);
         uint forced = continuousForce[index];
         double cycleHz = TimerHz(t) / CycleLength(t);
+        if ((cycleByCycle[op].Held(index) ?? oneShot[op].Held(index)) is bool held) return (cycleHz, held ? 65535 : 0);
         if (1 == forced) return (cycleHz, 0);
         if (2 == forced) return (cycleHz, 65535);
         if (!timers[t].Running || 0 == Mode(t)) return null;

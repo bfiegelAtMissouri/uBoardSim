@@ -949,7 +949,9 @@ measurement; the others follow from the manual and the headers.
   connection (`soc_caps.h`: SOC_RMT_SUPPORT_DMA) is not modeled. MCPWM drives its pins
   edge by edge, with its shadow registers, dead time, synchronization, and software forces, as a Feather's did
   (tools/measurements/motor_and_sound); the order of events at one count and the dead time's output swaps (S6 and S7) come from
-  the header's descriptions alone. Its carrier and fault handling are not modeled.
+  the header's descriptions alone. Its
+  carrier and fault handler are as a Feather's (tools/measurements/s3_pwm_faults); whether a cycle-by-cycle action raises its
+  interrupt again each time it is renewed under a lasting fault was not measured (here it does).
 - **S3-19. ADC, touch sensor, and temperature sensor.** Conversions that a program starts take a Feather's time by
   SAR_CLK_DIV (`tools/measurements/s3_analog_times`: `analogRead()` 48 us there and 45 here), and are exact, as the
   README says; the digital controller's keep its sample rate. The first `touchRead()`, which waits for a scan, took 5.1
@@ -1201,7 +1203,7 @@ ESP32-14, ESP32-16, and ESP32-17, each with a proposed measurement; the others f
   SLCHOST), the PID controller (chapter 13, 0x3FF1F000), the FRC timers (0x3FF47000), the RTC I2C controller, and the
   ULP coprocessor (the ESP32-S3's `Ulp` model is not attached), whose programs never run. Their interrupts never rise
   (ESP32-5). PCNT is `ClassicPcnt`, with its eight units and glitch filters; MCPWM0 and MCPWM1 are the ESP32-S3's
-  `Mcpwm`, without the carrier and fault handling; and TWAI is the ESP32-S3's `Twai`, which sends whole frames to
+  `Mcpwm`, with the S3's measured carrier and fault handler; and TWAI is the ESP32-S3's `Twai`, which sends whole frames to
   `Twai.FrameSent` and drives no pin, without arbitration or the BasicCAN mode that TWAI_CLOCK_DIVIDER's bit 7 leaves.
   I2C0 and I2C1 are the ESP32-S3's `I2c` in the classic layout (`I2c.ForEsp32`: the S2's 16 command registers and older
   opcodes, SCL periods in APB cycles), and the RMT the S2's transmitter with eight channels (`OlderRmt.ForEsp32`);

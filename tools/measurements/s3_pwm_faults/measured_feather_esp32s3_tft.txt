@@ -1,0 +1,69 @@
+S3PwmFaults
+Carrier: output A's levels between two gaps, in APB cycles
+  PRESCALE 3, DUTY 4, OSHTWTH 0: 30 levels: +256 -64 +128 -128 +128 -128 -128 +128 -4160
+  PRESCALE 3, DUTY 1, OSHTWTH 0: 28 levels: +256 -160 +32 -224 +32 -224 -224 +32 -4416
+  PRESCALE 3, DUTY 7, OSHTWTH 0: 30 levels: +448 -32 +224 -32 +224 -32 -32 +144 -4240
+  PRESCALE 3, DUTY 0, OSHTWTH 0: 2 levels: +256 -7936
+  PRESCALE 3, DUTY 4, OSHTWTH 1: 28 levels: +512 -64 +128 -128 +128 -128 -128 +128 -4160
+  PRESCALE 3, DUTY 4, OSHTWTH 3: 26 levels: +1024 -64 +128 -128 +128 -128 -128 +16 -4016
+  PRESCALE 3, DUTY 2, OSHTWTH 15: 1 levels: -4216
+  PRESCALE 1, DUTY 4, OSHTWTH 0: 62 levels: +128 -32 +64 -64 +64 -64 -64 +64 -4128
+  PRESCALE 0, DUTY 4, OSHTWTH 2: 120 levels: +192 -16 +32 -32 +32 -32 -32 +32 -4048
+  PRESCALE 15, DUTY 4, OSHTWTH 0: 6 levels: +1024 -256 +512 -512 +512 -4352
+  PRESCALE 15, DUTY 3, OSHTWTH 1: 4 levels: +2048 -384 +384 -5376
+  PRESCALE 3, DUTY 4, OSHTWTH 0, OUT_INVERT: 30 levels: -256 +64 -128 +128 -128 +128 +128 -128 +4160
+  PRESCALE 3, DUTY 4, OSHTWTH 0, IN_INVERT: 30 levels: +256 -64 +128 -128 +128 -128 -128 +128 -4160
+  PRESCALE 3, DUTY 2, OSHTWTH 2, OUT_INVERT, IN_INVERT: 26 levels: -768 +128 -64 +192 -64 +192 +192 -64 +4160
+One-shot, F0: A low, B high
+  before: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 9, INT_RAW 0
+  fault: A low, B high, FH0_STATUS 2, FAULT_DETECT 49, INT_RAW 1000200
+  CLR_OST with the fault: A low, B high, FH0_STATUS 2, FAULT_DETECT 49, INT_RAW 1000000
+  fault gone, CLR_OST still 1: A low, B high, FH0_STATUS 0, FAULT_DETECT 9, INT_RAW 1000
+  CLR_OST 0: A low, B high, FH0_STATUS 0, FAULT_DETECT 9, INT_RAW 0
+  CLR_OST 1: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 9, INT_RAW 0
+Cycle by cycle, F0: A low, B high, CBCPULSE 0
+  fault: A low, B high, FH0_STATUS 1, FAULT_DETECT 49, INT_RAW 200200
+  fault gone: A low, B high, FH0_STATUS 0, FAULT_DETECT 9, INT_RAW 1000
+  then CBCPULSE 1: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 9, INT_RAW 0
+Cycle by cycle, F0: A low, B high, CBCPULSE 1
+  fault: A low, B high, FH0_STATUS 1, FAULT_DETECT 49, INT_RAW 200200
+  fault gone: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 9, INT_RAW 1000
+  then CBCPULSE 1: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 9, INT_RAW 0
+Cycle by cycle, F0: A low, B high, CBCPULSE 2
+  fault: A low, B high, FH0_STATUS 1, FAULT_DETECT 49, INT_RAW 200200
+  fault gone: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 9, INT_RAW 1000
+  then CBCPULSE 1: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 9, INT_RAW 0
+Cycle by cycle, F0: A low, B high, CBCPULSE 3
+  fault: A low, B high, FH0_STATUS 1, FAULT_DETECT 49, INT_RAW 200200
+  fault gone: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 9, INT_RAW 1000
+  then CBCPULSE 1: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 9, INT_RAW 0
+Software: FORCE_OST and FORCE_CBC
+ SW_CBC and SW_OST 0
+  FORCE_CBC 1: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 0
+  FORCE_CBC 0: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 0
+  FORCE_OST 1, over cycle by cycle: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 0
+  CLR_OST: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 0
+  CBCPULSE 1: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 0
+  FORCE_OST 0: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 0
+ SW_CBC and SW_OST 1
+  FORCE_CBC 1: A high, B low, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 200000
+  FORCE_CBC 0: A high, B low, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 200000
+  FORCE_OST 1, over cycle by cycle: A high, B low, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+  CLR_OST: A high, B low, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 0
+  CBCPULSE 1: A runs, B runs, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 0
+  FORCE_OST 0: A low, B high, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+Actions of a one-shot by software: A and B
+  action 0, A was high:   : A runs, B runs, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+  action 0, A was low:   : A runs, B runs, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+  action 1, A was high:   : A low, B low, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+  action 1, A was low:   : A low, B low, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+  action 2, A was high:   : A high, B high, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+  action 2, A was low:   : A high, B high, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+  action 3, A was high:   : A low, B high, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+  action 3, A was low:   : A high, B low, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+Counting up and down: one-shot action low for up, high for down
+  tripped counting up: A low, B low, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+  tripped counting down: A high, B high, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+The carrier and a one-shot that forces A and B high
+  tripped: A high, B high, FH0_STATUS 0, FAULT_DETECT 8, INT_RAW 1000000
+end
