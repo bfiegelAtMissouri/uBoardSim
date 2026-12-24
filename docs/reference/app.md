@@ -35,6 +35,10 @@ in uBoardSim, and Report a problem in uCSim's About box, open a new issue with t
 versions write no files: the report of a crash that ends the page is kept in the browser's local storage, and the next
 visit shows it.
 
+**About.** Help > About uBoardSim gives the build and, while a design runs or after it has, its speed: the simulated time against the
+clock, the shares of the time spent simulating and updating the views, how long a simulated second takes to compute, and the
+processor, with a button that copies them.
+
 **Work kept in the browser.** The browser versions keep the open design (uBoardSim, with its programs) or program
 (uCSim) and its name in the browser's local storage every two seconds when it has changed, and open it again on the
 next visit, so a reload or a closed tab loses nothing. It stays with that browser on that computer until the site's
@@ -106,7 +110,7 @@ has to forget it first, as with a real board.
 `.s`, or `.asm`), which is assembled with assembly errors listed under Messages. A project saved on the desktop
 records the program file's path, relative to the project file, and loads it when the project is opened. Run (F5)
 builds the circuit from the nets and powers the board on; the design runs at real time while the computer keeps up
-(the status bar shows the speed). While it runs, LEDs light, the 7-segment digit and the screen show what the
+(the status bar shows its time, and, averaged over five seconds, the speed when it falls below about 90 % of real time). While it runs, LEDs light, the 7-segment digit and the screen show what the
 circuit drives, a click on a keypad key or a pushbutton holds it down until the mouse button is released (with Shift, until the next click on it, so
 that several can be down at once) and draws it in orange, the board's reset button works, and the status bar gives the voltage of the pin under the mouse. The Serial Monitor shows what the board sends
 and sends a line to it, with the line ending and baud rate chosen below it. A bare chip gets a Serial Monitor from its
@@ -228,7 +232,10 @@ the pins yet (GAPS.md, B1). The board's 10 kΩ
 pull-ups on SCL and SDA hold those nets high while TFT_I2C_POWER is on, as CircuitPython and the Arduino core turn it
 on. The drawing shows the TFT's screen, the NeoPixel, and the red LED; a click on Reset resets the chip, and the
 buttons (BOOT on the TFT; D0, D1, and D2 on the Reverse TFT, D0 pulling GPIO0 low and D1 and D2 pulling their pins
-to 3.3 V) are held while the mouse button is down, or, with Shift, until the next click. The Serial Monitor is the board's USB serial port. Nothing is on
+to 3.3 V) are held while the mouse button is down, or, with Shift, until the next click. The Serial Monitor is the board's USB serial port.
+A click on a touch pin (GPIO1 to GPIO14; on the TFT board TX, RX, A4, A5, D5, D6, and D9 to D12), or on any hole or pin on its
+net, is a finger there until the mouse button is released, or with Shift until the next click, for `touchio` and `touchRead()`; the Nano ESP32's touch pins work
+too. Nothing is on
 the STEMMA QT connector.
 
 **File > Examples > Feather: six Adafruit I2C boards on STEMMA QT cables, in CircuitPython** opens a Feather with a BME280, LSM6DSOX,

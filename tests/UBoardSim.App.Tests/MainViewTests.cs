@@ -588,6 +588,118 @@ public class MainViewTests
         }
     }
 
+    [Fact(DisplayName = "App: a click on a Feather's touch pin, or on a hole wired to it, is a finger that touchio feels until the mouse button is released; Shift keeps it there")]
+    public void TouchPin()
+    {
+        string? romPath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF"), imagePath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_CIRCUITPYTHON");
+        Assert.SkipUnless(File.Exists(romPath) && File.Exists(imagePath), "UBOARDSIM_ESP32S3_ROM_ELF and UBOARDSIM_ESP32S3_CIRCUITPYTHON do not name the mask ROM and CircuitPython.");
+        string folder = Directory.CreateTempSubdirectory("uboardsim-touch").FullName;
+        try
+        {
+            var layout = UBoardSim.Circuit.Boards.EspParts.FeatherLayout(UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft)!;
+            File.Copy(romPath!, Path.Combine(folder, UBoardSim.Esp32.Firmware.FirmwareStore.Esp32S3Rom.Name));
+            File.Copy(imagePath!, Path.Combine(folder, UBoardSim.Circuit.Simulation.CircuitSimulation.CircuitPythonFor(layout).Name));
+            string code = Path.Combine(folder, "code.py");
+            // The first TouchIn of a pin after power-on reads as touched, as on the board; the second is good.
+            File.WriteAllText(code, """
+                import board, time, touchio
+                for pin in (board.D6, board.D9):
+                    touchio.TouchIn(pin).deinit()
+                time.sleep(0.1)
+                for pin in (board.D6, board.D9):
+                    touchio.TouchIn(pin).deinit()
+                foil = touchio.TouchIn(board.D6)
+                last = None
+                while True:
+                    if foil.value != last:
+                        last = foil.value
+                        print("touched" if last else "free")
+                    time.sleep(0.02)
+                """);
+            Gui.Run(window =>
+            {
+                var view = window.View;
+                view.Firmware = new(folder);
+                var project = Project.FromJson("""
+                    { "format": 1, "parts": [
+                        { "id": "bb", "type": "breadboard-400", "x": 0, "y": 0 },
+                        { "id": "feather", "type": "adafruit-feather-esp32s3-tft", "x": 4, "y": -15 } ],
+                      "wires": [ { "from": "feather.D6", "to": "bb.a10", "color": "green" } ] }
+                    """);
+                view.Show(project, "touch.ubsim", null);
+                view.SetEspProgram(project.Part("feather"), "code.py", code);
+                view.Board.FitToView();
+                Gui.Settle();
+                view.Run();
+                Assert.NotNull(view.Runner);
+                // The design also runs by itself while the window handles the mouse, so the last word printed is what counts.
+                bool Prints(string word)
+                {
+                    for (int i = 0; 100 > i && !view.SerialText.EndsWith(word + "\n", StringComparison.Ordinal); ++i)
+                    {
+                        view.Runner!.Advance(100);
+                        Gui.Settle();
+                    }
+                    return view.SerialText.EndsWith(word + "\n", StringComparison.Ordinal);
+                }
+                Point At(string part, string pin) => WindowPoint(window, view.Board.PinPoint(new PinRef(part, pin))!.Value);
+                Assert.True(Prints("free"));
+                window.MouseDown(At("bb", "c10"), MouseButton.Left); // a free hole of the column D6 is wired to
+                Assert.True(Prints("touched"));
+                window.MouseUp(At("bb", "c10"), MouseButton.Left);
+                Assert.True(Prints("free"));
+                window.MouseDown(At("feather", "D6"), MouseButton.Left, RawInputModifiers.Shift);
+                window.MouseUp(At("feather", "D6"), MouseButton.Left, RawInputModifiers.Shift);
+                Assert.True(Prints("touched"));
+                Gui.Screenshot(window, "touched-pin");
+                window.MouseDown(At("feather", "D6"), MouseButton.Left);
+                window.MouseUp(At("feather", "D6"), MouseButton.Left);
+                Assert.True(Prints("free"));
+                Assert.False(view.Runner!.Simulation.Touch(new PinRef("feather", "A0"), true)); // GPIO18 has no touch pad
+                view.Stop();
+            });
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact(DisplayName = "App: Help > About opens a panel with the build, leaves the bottom tab as it was, and closes with Escape or a click beside it")]
+    public void About() => Gui.Run(window =>
+    {
+        var tabs = window.View.FindControl<TabControl>("BottomTabs")!;
+        var item = window.GetVisualDescendants().OfType<Menu>().First().Items.OfType<MenuItem>().SelectMany(menu => menu.Items.OfType<MenuItem>())
+            .Single(entry => entry.Header is "_About uBoardSim");
+        AboutPanel? Open()
+        {
+            item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Gui.Settle();
+            return Shown();
+        }
+        AboutPanel? Shown() => window.GetVisualDescendants().OfType<AboutPanel>().SingleOrDefault();
+        Assert.NotNull(Open());
+        Assert.Contains(Shown()!.GetVisualDescendants().OfType<TextBlock>(), text => true == text.Text?.Contains(UBoardSim.Reporting.CrashLog.Build));
+        Assert.Equal(0, tabs.SelectedIndex);
+        Gui.Screenshot(window, "about");
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Gui.Settle();
+        Assert.Null(Shown());
+        Assert.NotNull(Open());
+        window.MouseDown(new Point(20, 450), MouseButton.Left);
+        window.MouseUp(new Point(20, 450), MouseButton.Left);
+        Gui.Settle();
+        Assert.Null(Shown());
+        // After a run it says where the time went.
+        window.View.OpenExample("lab1-555-clock");
+        window.View.Run();
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); 1500 > clock.ElapsedMilliseconds;) Gui.Settle();
+        window.View.Stop();
+        Assert.Contains(Open()!.GetVisualDescendants().OfType<TextBlock>(), text => true == text.Text?.Contains("to compute."));
+        Gui.Screenshot(window, "about-speed");
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+    });
+
     [Fact(DisplayName = "App: an Arduino Nano Every on the breadboard runs an assembled program, lights an LED, and starts again at a click on its RESET button")]
     public void NanoEveryOnBreadboard() => Gui.Run(window =>
     {

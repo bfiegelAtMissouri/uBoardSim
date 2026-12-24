@@ -24,13 +24,15 @@ same address cannot share a bus.
 
 ## The design runs slowly
 
-The status bar shows the speed. Below 100 %, the design takes longer than the real one, with the same results.
+When your computer cannot keep up, the status bar says about how fast the design runs. It takes longer than the real one, with the same results.
 
 - Plug a laptop in. Many slow down on the battery.
 - Close other busy programs, and stop the logic analyzer when you have your recording.
 - Stop pausing at breakpoints (**Program > Pause CircuitPython code at breakpoints**).
 - Use the desktop app rather than the browser.
 - Designs with several boards, or with capacitors that charge and discharge all the time, take the most work.
+
+**Help > About uBoardSim**, after a run, says where the time went. If simulating took most of it, the computer's processor is the limit.
 
 A program that waits on a phone or on the internet expects answers in real time, so there the speed matters.
 
@@ -47,7 +49,13 @@ Install Microsoft's **Python** extension. See [Debugging](debugging.md#circuitpy
 ## The touch input reads True at first
 
 The first `touchio.TouchIn` after a Feather is powered on takes its "untouched" level from pads that have not been measured yet, so
-it reads as touched. The real board does the same. Create it again after a moment, or set its `threshold`.
+it reads as touched. The real board does the same. Make each one twice, with a pause between:
+
+```python
+touchio.TouchIn(board.D6).deinit()
+time.sleep(0.1)
+pad = touchio.TouchIn(board.D6)
+```
 
 ## The app stopped
 

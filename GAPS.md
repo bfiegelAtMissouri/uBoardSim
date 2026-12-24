@@ -1017,9 +1017,8 @@ measurement; the others follow from the manual and the headers.
   threshold's hysteresis only a range was found (1.02 to 1.18 times the threshold with config3 at 2; 1.06 here). What a
   finger adds to a reading was not measured (5,000 here), the readings do not vary from scan to scan, and GPIO13's on
   the Feather is read, where the board's red LED kept the measurement from ending and stopped every scan it was in. The
-  denoise channel, the approach and waterproof modes, and the timeout are not modeled. Nothing in a design can touch a
-  pin yet, so there `touchRead()` always gives the untouched reading. The temperature sensor reads the set temperature
-  at once.
+  denoise channel, the approach and waterproof modes, and the timeout are not modeled. In a design, what a wire or a part on a
+  touch pin adds to its reading is not modeled either. The temperature sensor reads the set temperature at once.
 - **S3-20. GDMA and the cryptographic accelerators.** AES, SHA, and RSA take a Feather's times
   (`tools/measurements/s3_engine_times`), by the block or by DMA, within a turn of the cores (64 cycles) or 2 %, and so
   do copies from memory to memory (MEM_TRANS_EN), whose first 32 bytes took up to 90 cycles longer there. The result and

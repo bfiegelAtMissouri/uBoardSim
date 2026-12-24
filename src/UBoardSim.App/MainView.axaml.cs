@@ -1275,14 +1275,24 @@ public partial class MainView : UserControl
         foreach (var (id, terminal) in simulation.Terminals)
         {
             bool lineStart = true;
+            var decoder = Encoding.UTF8.GetDecoder();
+            var filter = new TerminalFilter();
+            var characters = new char[2];
             terminal.ByteReceived += value =>
             {
-                if (named && lineStart)
+                foreach (char character in characters.AsSpan(0, decoder.GetChars([value], characters, false)))
                 {
-                    serialPending.Append('[').Append(id).Append("] ");
+                    if (!filter.Shows(character))
+                    {
+                        continue;
+                    }
+                    if (named && lineStart)
+                    {
+                        serialPending.Append('[').Append(id).Append("] ");
+                    }
+                    serialPending.Append(character);
+                    lineStart = '\n' == character;
                 }
-                serialPending.Append((char)value);
-                lineStart = '\n' == value;
             };
         }
         foreach (var (id, avr) in simulation.Boards)
@@ -1348,9 +1358,7 @@ public partial class MainView : UserControl
                 Schematic.InvalidateVisual();
             }
             FlushSerial();
-            RunText.Text = string.Create(CultureInfo.InvariantCulture,
-                $"{(simulation.Halted ? "Halted by the debugger" : "Running")}   " +
-                $"{runner.SimulatedMilliseconds / 1000:0.0} s   speed {runner.Speed * 100:0} %{GdbText()}");
+            RunText.Text = $"{(simulation.Halted ? "Halted by the debugger" : "Running")}   {runner.TimeText}{GdbText()}";
         };
         Canvas.SetRun(run);
         Schematic.Run = run;
@@ -1398,6 +1406,8 @@ public partial class MainView : UserControl
             return;
         }
         runner.Stop();
+        lastPerformance = runner.Performance;
+        CrashLog.Note($"speed: {lastPerformance}");
         StopGdbServers();
         StopWifi();
         bluetooth?.Dispose();
@@ -2786,9 +2796,8 @@ public partial class MainView : UserControl
             single.MainView = new NanoEsp32View();
     }
 
-    private void OnAbout(object? sender, RoutedEventArgs e)
-    {
-        Message($"uBoardSim {CrashLog.Build}. A board and circuit simulator, written in collaboration with the generative AI model Claude Opus 5.5. MIT License.");
-        BottomTabs.SelectedIndex = 1;
-    }
+    private void OnAbout(object? sender, RoutedEventArgs e) => AboutPanel.Show(this, OpenManual, runner?.Performance ?? lastPerformance);
+
+    /// <summary>Where the last run's time went; null before the first.</summary>
+    private string? lastPerformance;
 }

@@ -13,6 +13,7 @@ not rewire them. **Reset** presses the board's reset button.
 | Rotary encoder | Click its left or right half to turn it, and its center to press it |
 | Potentiometer, sensor | Click it and move the sliders on the right, or use the mouse wheel over it |
 | PIR motion sensor, joystick press | Hold the mouse button down on it |
+| Touch pin of a Feather or Nano ESP32 (`touchio`, `touchRead`) | Hold the mouse button down on the pin, or on a hole wired to it |
 | Touch screen | Hold the mouse button down where you want to touch |
 | RFID reader | Click it to hold its card near, and again to take the card away |
 
@@ -31,9 +32,9 @@ It shows what the board sends and has a box for text to send back. For an Arduin
 
 ## Speed
 
-The status bar shows the time in the design and how fast it runs. At 100 % the design keeps up with the clock on your wall. A slower
-number does not make results wrong: a second in the design is still exactly a second to every part in it. It only takes longer to
-watch. [Troubleshooting](troubleshooting.md#the-design-runs-slowly) has ways to speed it up.
+The status bar shows the time in the design. When your computer cannot keep up, it adds about how fast the design runs, such as "about
+70 % of real time". That does not make results wrong: a second in the design is still exactly a second to every part in it. It only takes
+longer to watch. [Troubleshooting](troubleshooting.md#the-design-runs-slowly) has ways to speed it up.
 
 ## What a board remembers
 

@@ -79,6 +79,19 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         };
         ConnectConsoles();
         ConnectDedicatedGpio();
+        Bus.Peripherals.Rtc.IsTouched = touched.Contains;
+    }
+
+    readonly HashSet<int> touched = [];
+
+    /// <summary>The GPIOs that have a touch pad: GPIO1 to GPIO14.</summary>
+    public static bool IsTouchPad(int gpio) => gpio is >= 1 and <= 14;
+
+    /// <summary>Touches (true) or lets go of a pin used as a touch pad. A finger stays through a reset.</summary>
+    public void SetTouch(int gpio, bool touching)
+    {
+        if (touching) touched.Add(gpio);
+        else touched.Remove(gpio);
     }
 
     /// <summary>Called with each byte UART0 sends.</summary>
@@ -165,6 +178,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         }
         ConnectConsoles();
         ConnectDedicatedGpio();
+        Bus.Peripherals.Rtc.IsTouched = touched.Contains;
         ++Resets;
         Rebooted?.Invoke();
     }

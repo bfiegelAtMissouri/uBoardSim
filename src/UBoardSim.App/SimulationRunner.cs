@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using System.Diagnostics;
+using System.Globalization;
 using Avalonia.Threading;
 using UBoardSim.Circuit.Simulation;
 
@@ -24,8 +25,7 @@ public sealed class SimulationRunner
     private readonly Stopwatch wall = new();
     private double owedMilliseconds;
     private double simulatedMilliseconds;
-    private double measuredSince;
-    private double simulatedSince;
+    private readonly SpeedMeter speed = new();
     private double lastWall;
     private double lastDebugged = double.NegativeInfinity;
 
@@ -39,8 +39,32 @@ public sealed class SimulationRunner
     /// were any.</summary>
     public Func<bool>? PollDebuggers { get; set; }
 
-    /// <summary>Simulated time over real time, measured over about the last second (1 is real time).</summary>
-    public double Speed { get; private set; } = 1;
+    /// <summary>The simulated time, and the speed while the design cannot keep up, for the status line.</summary>
+    public string TimeText => speed.Text(simulatedMilliseconds / 1000);
+
+    private double simulatingMilliseconds, drawingMilliseconds;
+
+    /// <summary>
+    /// Where the run's time went, to tell a slow processor from a slow window: the simulated time against the clock, the shares
+    /// of the clock's time spent simulating and updating the views, the rest (the window's own drawing, input, and waiting),
+    /// and how long a simulated second took to compute.
+    /// </summary>
+    public string Performance
+    {
+        get
+        {
+            double clock = wall.Elapsed.TotalMilliseconds;
+            if (1000 > clock || 0 == simulatedMilliseconds)
+            {
+                return "The run was too short to measure.";
+            }
+            double simulating = 100 * simulatingMilliseconds / clock, updating = 100 * drawingMilliseconds / clock;
+            return string.Create(CultureInfo.InvariantCulture,
+                $"{simulatedMilliseconds / 1000:0} s simulated in {clock / 1000:0} s ({100 * simulatedMilliseconds / clock:0} % of real time). " +
+                $"Simulating took {simulating:0} % of the time, updating the views {updating:0} %, and the rest {Math.Max(0, 100 - simulating - updating):0} %. " +
+                $"A simulated second takes {simulatingMilliseconds / simulatedMilliseconds:0.00} s to compute.");
+        }
+    }
 
     /// <summary>The simulated time since the board was powered on.</summary>
     public double SimulatedMilliseconds => simulatedMilliseconds;
@@ -65,7 +89,12 @@ public sealed class SimulationRunner
                 Failed?.Invoke(exception);
                 return false;
             }
-        }, () => Ticked?.Invoke());
+        }, () =>
+        {
+            var drawing = Stopwatch.StartNew();
+            Ticked?.Invoke();
+            drawingMilliseconds += drawing.Elapsed.TotalMilliseconds;
+        });
     }
 
     /// <summary>Raised when the simulation throws and stops; a crash report has been written.</summary>
@@ -76,13 +105,16 @@ public sealed class SimulationRunner
         wall.Restart();
         lastWall = 0;
         lastDebugged = double.NegativeInfinity;
-        measuredSince = 0;
-        simulatedSince = simulatedMilliseconds;
+        speed.Restart(0, simulatedMilliseconds / 1000);
         owedMilliseconds = 0;
         timer.Start();
     }
 
-    public void Stop() => timer.Stop();
+    public void Stop()
+    {
+        timer.Stop();
+        wall.Stop();
+    }
 
     /// <summary>Runs <paramref name="milliseconds"/> of simulated time at once and updates the views, as tests do.</summary>
     public void Advance(double milliseconds)
@@ -144,11 +176,10 @@ public sealed class SimulationRunner
             simulatedMilliseconds += 1;
             owedMilliseconds -= 1;
         }
-        if (1000 <= now - measuredSince)
+        simulatingMilliseconds += budget.Elapsed.TotalMilliseconds;
+        if (speed.Sample(now, simulatedMilliseconds / 1000) && Simulation.Halted)
         {
-            Speed = (simulatedMilliseconds - simulatedSince) / (now - measuredSince);
-            measuredSince = now;
-            simulatedSince = simulatedMilliseconds;
+            speed.Restart(now, simulatedMilliseconds / 1000);
         }
         return 1 <= owedMilliseconds;
     }

@@ -97,7 +97,8 @@
 
     <Border DockPanel.Dock="Bottom" BorderBrush="#DDD" BorderThickness="0,1,0,0" Padding="8,3" Background="#F4F4F4">
       <DockPanel>
-        <TextBlock x:Name="RunText" DockPanel.Dock="Right" Foreground="#555" />
+        <TextBlock x:Name="RunText" DockPanel.Dock="Right" Foreground="#555"
+                   ToolTip.Tip="The time in the design. When this computer cannot keep up with real time, about how fast the design runs: its results are the same, and take longer to see." />
         <TextBlock x:Name="StatusText" Foreground="#333" />
       </DockPanel>
     </Border>

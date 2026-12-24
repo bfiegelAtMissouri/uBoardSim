@@ -45,6 +45,9 @@ public static partial class PartArt
     private static void DrawPressed(DrawingContext context, Point center, double radius) =>
         DrawPressed(context, new Rect(center.X - radius, center.Y - radius, 2 * radius, 2 * radius), radius);
 
+    /// <summary>Marks a pin that a finger is on.</summary>
+    public static void DrawTouched(DrawingContext context, Point pin) => DrawPressed(context, pin, 0.3);
+
     private static readonly IPen LeadPen = new Pen(LegBrush, 0.12, lineCap: PenLineCap.Round);
     private static readonly IPen RedRail = new Pen(Brushes.Red, 0.08);
     private static readonly IPen BlueRail = new Pen(Brushes.RoyalBlue, 0.08);

@@ -55,7 +55,8 @@ public sealed class FeatherView : UserControl
     private byte[]? savedDrive;
     private readonly RunLoop timer;
     private readonly Stopwatch wall = new();
-    private double owedSeconds, lastWall, measuredSince, simulatedSince;
+    private double owedSeconds, lastWall;
+    private readonly SpeedMeter speed = new();
     private FeatherSession? feather;
     private byte[]? rom, firmware;
 
@@ -177,9 +178,6 @@ public sealed class FeatherView : UserControl
     public IReadOnlyList<int> ScreenPixels => screenPixels;
 
     public bool Running => timer.IsEnabled;
-
-    /// <summary>Simulated time over real time, measured over about the last second.</summary>
-    public double Speed { get; private set; } = 1;
 
     /// <summary>The paths of the files and folders on the CIRCUITPY drive, as last listed.</summary>
     public IReadOnlyList<string> DriveFiles => driveItems.Select(item => item.Path).ToArray();
@@ -607,8 +605,8 @@ public sealed class FeatherView : UserControl
         }
         if (CreateBoard() is not { } board) return;
         wall.Restart();
-        lastWall = measuredSince = 0;
-        simulatedSince = board.Seconds;
+        lastWall = 0;
+        speed.Restart(0, board.Seconds);
         owedSeconds = 0;
         timer.Start();
         runButton.Content = "Stop";
@@ -627,7 +625,8 @@ public sealed class FeatherView : UserControl
             ? new FirmwareFeather(rom, program, layout)
             : new CircuitPythonFeather(rom, firmware,
                 new Dictionary<string, byte[]> { [EditedFile] = Encoding.UTF8.GetBytes(codeBox.Text ?? "") }, savedDrive, layout);
-        feather.SerialReceived += AppendSerial;
+        var filter = new TerminalFilter();
+        feather.SerialReceived += text => AppendSerial(filter.Text(text));
         feather.UartReceived += AppendUart;
         JoinWifi(feather);
         Apply();
@@ -675,13 +674,14 @@ public sealed class FeatherView : UserControl
             owedSeconds -= SliceSeconds;
             Gdb.Poll();
         }
-        if (1000 <= now - measuredSince)
+        if (speed.Sample(now, feather.Seconds))
         {
-            Speed = (feather.Seconds - simulatedSince) * 1000 / (now - measuredSince);
-            measuredSince = now;
-            simulatedSince = feather.Seconds;
             string state = chip.Execution.Halted ? "Cores halted by the debugger; " : "";
-            statusText.Text = $"{state}{feather.Seconds:0.0} s emulated, {100 * Speed:0}% of real time{Gdb.Text}";
+            if (chip.Execution.Halted)
+            {
+                speed.Restart(now, feather.Seconds);
+            }
+            statusText.Text = $"{state}{speed.Text(feather.Seconds)}{Gdb.Text}";
         }
         return SliceSeconds <= owedSeconds;
     }

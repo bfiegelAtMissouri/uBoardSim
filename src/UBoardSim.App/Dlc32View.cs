@@ -53,7 +53,8 @@ public sealed class Dlc32View : UserControl
     private readonly TextBlock cardText = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
     private readonly RunLoop timer;
     private readonly Stopwatch wall = new();
-    private double owedSeconds, lastWall, measuredSince, simulatedSince;
+    private double owedSeconds, lastWall;
+    private readonly SpeedMeter speed = new();
     private byte[]? rom;
     private MksDlc32? board;
     private FlashPlan? program;
@@ -142,9 +143,6 @@ public sealed class Dlc32View : UserControl
     public IReadOnlyList<(double X, double Y, double Laser)> PathPoints => plot.Points;
 
     public bool Running => timer.IsEnabled;
-
-    /// <summary>Simulated time over real time, measured over about the last second.</summary>
-    public double Speed { get; private set; } = 1;
 
     /// <summary>The files on the microSD card, with their sizes in bytes.</summary>
     public IReadOnlyList<(string Path, int Size)> CardFiles =>
@@ -766,8 +764,8 @@ public sealed class Dlc32View : UserControl
         }
         if (CreateBoard() is not { } created) return;
         wall.Restart();
-        lastWall = measuredSince = 0;
-        simulatedSince = created.Seconds;
+        lastWall = 0;
+        speed.Restart(0, created.Seconds);
         owedSeconds = 0;
         timer.Start();
         runButton.Content = "Stop";
@@ -821,13 +819,14 @@ public sealed class Dlc32View : UserControl
             owedSeconds -= SliceSeconds;
             Gdb.Poll();
         }
-        if (1000 <= now - measuredSince)
+        if (speed.Sample(now, board.Seconds))
         {
-            Speed = (board.Seconds - simulatedSince) * 1000 / (now - measuredSince);
-            measuredSince = now;
-            simulatedSince = board.Seconds;
             string state = chip.Execution.Halted ? "Cores halted by the debugger; " : "";
-            statusText.Text = $"{state}{board.Seconds:0.0} s emulated, {100 * Speed:0}% of real time{Gdb.Text}";
+            if (chip.Execution.Halted)
+            {
+                speed.Restart(now, board.Seconds);
+            }
+            statusText.Text = $"{state}{speed.Text(board.Seconds)}{Gdb.Text}";
         }
         return SliceSeconds <= owedSeconds;
     }

@@ -63,6 +63,12 @@ public sealed partial class RtcControl
     /// <summary>The reading of an untouched pad, about what a Feather's pads with nothing wired to them read.</summary>
     public const uint TouchUntouched = 16_000;
 
+    /// <summary>Whether a finger is on the touch pad of a GPIO, which raises its reading by <see cref="TouchIncrease"/>.</summary>
+    public Func<int, bool> IsTouched { get; set; } = _ => false;
+
+    /// <summary>How much a finger raises a pad's reading here; what it does on a board was not measured.</summary>
+    public const uint TouchIncrease = 5000;
+
     /// <summary>RTC_CNTL_TOUCH_SLP_THRES TOUCH_SLP_PAD (bits 27 to 31): the sleep pad, 1 to 14, or another value for
     /// none.</summary>
     int SleepPad => (int)(Ram.Read(0x114) >> 27) is >= 1 and < TouchPads and int pad ? pad : 0;
@@ -95,7 +101,7 @@ public sealed partial class RtcControl
         }
     }
 
-    uint TouchCount(int pad) => (uint)Math.Min(TouchNothing, (ulong)TouchReading(pad) * (Ram.Read(0x108) >> 16 is var charges and > 0 ? charges : TouchDefaultCharges) / TouchDefaultCharges);
+    uint TouchCount(int pad) => (uint)Math.Min(TouchNothing, (ulong)(TouchReading(pad) is var untouched && 0 != untouched && IsTouched(pad) ? untouched + TouchIncrease : untouched) * (Ram.Read(0x108) >> 16 is var charges and > 0 ? charges : TouchDefaultCharges) / TouchDefaultCharges);
 
     /// <summary>The value SENS_SAR_TOUCH_STATUSn has by TOUCH_DATA_SEL (SENS_SAR_TOUCH_CONF bits 16 and 17).</summary>
     uint TouchData(int pad)

@@ -170,7 +170,7 @@ public sealed class FeatherEsp32S3Tft
         peripherals.Rmt.FrameSent = RmtFrameSent;
         peripherals.Rtc.PinVolts = pin => pinVolts.TryGetValue(pin, out double volts) ? volts : 0;
         peripherals.Rtc.DieTemperature = dieTemperature;
-        peripherals.Rtc.TouchReading = pad => UntouchedReading(pad) + (touched.Contains(pad) ? TouchIncrease : 0);
+        peripherals.Rtc.TouchReading = UntouchedReading;
         ConnectAudio(peripherals);
         peripherals.Twai.FrameSent = frame => CanFrameSent?.Invoke(frame);
         peripherals.Twai.Acknowledged = () => CanNodes;
@@ -337,23 +337,14 @@ public sealed class FeatherEsp32S3Tft
     /// 8). The pin's digital level is not changed.</summary>
     public void SetVoltage(int pin, double volts) => pinVolts[pin] = volts;
 
-    readonly HashSet<int> touched = [];
-
     /// <summary>A header pin's untouched reading, as measured on a Feather ESP32-S3 TFT with nothing wired to it
     /// (tools/measurements/s3_touch).</summary>
     static uint UntouchedReading(int pad) =>
         pad switch { 5 => 15_380, 6 => 15_920, 8 => 14_090, 9 => 16_750, 10 => 16_890, 11 => 16_450, 12 => 15_320, _ => RtcControl.TouchUntouched };
 
-    /// <summary>How much a finger raises a touch pad's reading here; what it does on the board was not measured.</summary>
-    public const uint TouchIncrease = 5000;
-
     /// <summary>Touches (true) or lets go of a pin used as a touch pad (GPIO1 to GPIO14; on the Feather, TX, RX, A4,
     /// A5, D5, D6, and D9 to D12).</summary>
-    public void SetTouch(int pin, bool touching)
-    {
-        if (touching) touched.Add(pin);
-        else touched.Remove(pin);
-    }
+    public void SetTouch(int pin, bool touching) => Chip.SetTouch(pin, touching);
 
     /// <summary>The chip's die temperature in °C, which its temperature sensor measures.</summary>
     public double DieTemperature

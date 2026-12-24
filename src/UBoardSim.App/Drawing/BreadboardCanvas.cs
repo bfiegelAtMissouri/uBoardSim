@@ -47,6 +47,8 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private PushbuttonState? pressedButton;
     private (IPartControls Controls, int Index)? heldControl;
     private Ft6206? heldTouch;
+    private PinRef? heldPin;
+    private readonly HashSet<PinRef> touchedPins = [];
     private (UBoardSim.Esp32.Boards.FeatherEsp32S3Tft Board, UBoardSim.Esp32.Boards.FeatherButton Button)? heldFeatherButton;
     private PinRef? hoverPin;
     private Netlist? netlist;
@@ -118,8 +120,9 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
 
     public void SetRun(RunState? run)
     {
-        Run = run;
         CancelGesture();
+        touchedPins.Clear();
+        Run = run;
         InvalidateVisual();
     }
 
@@ -240,6 +243,13 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                 {
                     context.DrawEllipse(null, new Pen(Brushes.Gold, 0.12), point, 0.35, 0.35);
                 }
+            }
+        }
+        foreach (var pin in null == Run ? [] : touchedPins)
+        {
+            if (PinPoint(pin) is { } point)
+            {
+                PartArt.DrawTouched(context, point);
             }
         }
         if (Gesture.Wire == gesture && null != wireStart && PinPoint(wireStart.Value) is { } start)
@@ -828,7 +838,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     /// </summary>
     private void KeepPressed()
     {
-        if (null == pressedKey && null == pressedButton && null == heldControl && null == heldFeatherButton)
+        if (null == pressedKey && null == pressedButton && null == heldControl && null == heldFeatherButton && null == heldPin)
         {
             return;
         }
@@ -836,6 +846,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         pressedButton = null;
         heldControl = null;
         heldFeatherButton = null;
+        heldPin = null;
         Status?.Invoke("Held down. Click it without Shift to let it go.");
     }
 
@@ -862,6 +873,12 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             heldTouch.Touch = null;
             heldTouch = null;
+        }
+        if (null != heldPin)
+        {
+            Run?.Simulation.Touch(heldPin.Value, false);
+            touchedPins.Remove(heldPin.Value);
+            heldPin = null;
         }
         if (null != heldFeatherButton)
         {
@@ -1039,6 +1056,16 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                 return;
             }
             break;
+        }
+        // A finger on a pin, or on a hole that leads to it: an ESP32-S3's touch pads feel it.
+        if (PinAt(grid) is { } pin && true == Run?.Simulation.Touch(pin, true))
+        {
+            heldPin = pin;
+            touchedPins.Add(pin);
+            gesture = Gesture.PressKey;
+            Status?.Invoke($"Touching {pin}.");
+            InvalidateVisual();
+            return;
         }
         gesture = Gesture.Pan;
     }

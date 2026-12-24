@@ -126,6 +126,7 @@ public sealed partial class CircuitSimulation
         foreach (var (name, gpio) in ArduinoNanoEsp32.AnalogHeader.Concat(ArduinoNanoEsp32.DigitalHeader).Where(pin => 0 <= pin.Gpio))
         {
             var partPin = new PinRef(part.Id, name);
+            AddTouchPad(partPin, board.Chip, gpio);
             if (!IsWired(partPin))
             {
                 continue; // nothing on the net to drive or to read

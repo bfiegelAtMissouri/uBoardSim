@@ -50,7 +50,8 @@ public sealed class PicoView : UserControl
     private readonly FirmwareStore store;
     private readonly RunLoop timer;
     private readonly Stopwatch wall = new();
-    private double lastWall, owedSeconds, measuredSince, simulatedSince;
+    private double lastWall, owedSeconds;
+    private readonly SpeedMeter speed = new();
 
     private readonly ComboBox modelBox = new() { ItemsSource = new[] { "Raspberry Pi Pico (RP2040)", "Raspberry Pi Pico 2 (RP2350)" }, SelectedIndex = 1 };
     private readonly Button loadButton = new() { Content = "Load UF2..." };
@@ -443,8 +444,8 @@ public sealed class PicoView : UserControl
         if (CreateBoard() is not { } board) return;
         Gdb.Serve(board.DebugTarget, board.NewGdbStub);
         wall.Restart();
-        lastWall = measuredSince = 0;
-        simulatedSince = board.Seconds;
+        lastWall = 0;
+        speed.Restart(0, board.Seconds);
         owedSeconds = 0;
         timer.Start();
         runButton.Content = "Pause";
@@ -510,13 +511,14 @@ public sealed class PicoView : UserControl
             owedSeconds -= SliceSeconds;
             Gdb.Poll();
         }
-        if (1000 <= now - measuredSince)
+        if (speed.Sample(now, Board.Seconds))
         {
-            double speed = (Board.Seconds - simulatedSince) * 1000 / (now - measuredSince);
-            measuredSince = now;
-            simulatedSince = Board.Seconds;
             string state = Board.Halted ? "Cores halted by the debugger; " : "";
-            statusText.Text = $"{state}{Board.Seconds:0.0} s emulated, {100 * speed:0}% of real time{Gdb.Text}";
+            if (Board.Halted)
+            {
+                speed.Restart(now, Board.Seconds);
+            }
+            statusText.Text = $"{state}{speed.Text(Board.Seconds)}{Gdb.Text}";
         }
         return SliceSeconds <= owedSeconds;
     }

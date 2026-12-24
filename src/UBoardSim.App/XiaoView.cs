@@ -36,7 +36,8 @@ public sealed class XiaoView : UserControl
     private readonly FirmwareStore store;
     private readonly RunLoop timer;
     private readonly Stopwatch wall = new();
-    private double owedSeconds, lastWall, measuredSince, simulatedSince;
+    private double owedSeconds, lastWall;
+    private readonly SpeedMeter speed = new();
 
     private readonly Button loadButton = new() { Content = "Load program..." };
     private readonly Button reloadButton = new() { Content = "Reload", IsEnabled = false };
@@ -326,8 +327,8 @@ public sealed class XiaoView : UserControl
         var chip = board.Chip;
         Gdb.Serve(chip, () => new RiscVGdbStub(chip, RiscVGdbStub.Esp32C3CsrNames));
         wall.Restart();
-        lastWall = measuredSince = 0;
-        simulatedSince = Seconds;
+        lastWall = 0;
+        speed.Restart(0, Seconds);
         owedSeconds = 0;
         timer.Start();
         runButton.Content = "Pause";
@@ -369,13 +370,14 @@ public sealed class XiaoView : UserControl
             owedSeconds -= SliceSeconds;
             Gdb.Poll();
         }
-        if (1000 <= now - measuredSince)
+        if (speed.Sample(now, Seconds))
         {
-            double speed = (Seconds - simulatedSince) * 1000 / (now - measuredSince);
-            measuredSince = now;
-            simulatedSince = Seconds;
             string state = board.Chip.Execution.Halted ? "Core halted by the debugger; " : "";
-            statusText.Text = $"{state}{Seconds:0.0} s emulated, {100 * speed:0}% of real time{Gdb.Text}";
+            if (board.Chip.Execution.Halted)
+            {
+                speed.Restart(now, Seconds);
+            }
+            statusText.Text = $"{state}{speed.Text(Seconds)}{Gdb.Text}";
         }
         return SliceSeconds <= owedSeconds;
     }
