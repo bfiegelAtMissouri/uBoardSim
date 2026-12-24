@@ -326,14 +326,17 @@ public sealed partial class Gpio : EspDevice
     public bool? OutsideLevel(int pin) => 0 == (externalMask & 1ul << pin) ? null : 0 != (externalLevels & 1ul << pin);
 
     readonly Dictionary<uint, Func<bool>> signalSources = [], signalEnables = [];
+    readonly HashSet<uint> padEnabledSignals = [];
 
     /// <summary>Takes output signal <paramref name="signal"/>'s level from <paramref name="level"/>: a pin the matrix
     /// routes it to, with its output enabled, drives that level (inverted as GPIO_FUNCn_OUT_INV_SEL says; see
     /// <see cref="DrivenLevel"/>), and GPIO_IN reads it while nothing outside drives the pin. The signal is sampled when
     /// it is read; the peripheral reports its edges with <see cref="Report"/> while it is <see cref="Watched"/>.</summary>
     /// <param name="enabled">The peripheral's output enable of the signal; null for one that is always enabled.</param>
-    public void ConnectSignal(uint signal, Func<bool> level, Func<bool>? enabled = null)
+    /// <param name="padEnabled">GPIO_ENABLE enables the signal too, whatever OEN_SEL says.</param>
+    public void ConnectSignal(uint signal, Func<bool> level, Func<bool>? enabled = null, bool padEnabled = false)
     {
+        if (padEnabled) padEnabledSignals.Add(signal);
         signalSources[signal] = level;
         if (null != enabled) signalEnables[signal] = enabled;
         routesChanged = true;

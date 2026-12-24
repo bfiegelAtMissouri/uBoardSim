@@ -1000,9 +1000,17 @@ measurement; the others follow from the manual and the headers.
   there: CLKOUT and the C6's STANDBY signal, the wake-up of ESP-IDF's sleep, writes to the frame registers while a
   frame waits, the faults of the classic ESP32 that ESP-IDF works around (TWAI_ERRATA_FIX_*: bus-off recovery, a lost
   transmit interrupt, a corrupted receive buffer), and the BasicCAN mode that the classic CLOCK_DIVIDER's bit 7 leaves.
-  LCD_CAM's YUV and RGB converters, delay modes, and line interrupt are not modeled. The SD/MMC host transfers at
-  once, and its clock dividers, bus width, and FIFO mode are not modeled; STATUS, CDETECT, VERID, and HCON read the
-  model's values where the header gives 0 (which the chip reads is unverified).
+  LCD_CAM drives its LCD lines and takes its camera's a clock at a time, as a Feather did (`tools/measurements/s3_lcd_cam`):
+  the phases and blanks of i80 mode, RGB frames, the bit and byte orders, the delay modes, the converters to the last
+  bit, and the camera's frames, lines, VSYNC filter, and descriptors. Two of the camera's bits act on each other's
+  signal on the chip and here: CAM_DE_INV inverts VSYNC, and CAM_VSYNC_INV inverts DE. A transaction of data alone,
+  without a command, dummy, or setup cycle, has 00 in its first cycle. Left there: on the board only the first 16
+  converted bytes of an i80 transaction came out, then 00, where here all come; with LCD_CK_OUT_EDGE and
+  LCD_CK_IDLE_EDGE together the first clock pulse was missing and the clock rested low. Not measured: 16 data lines with
+  a converter, LCD_BYTE_ORDER with 8 lines, HSYNC's part in the line interrupt with CAM_VH_DE_MODE_EN, and the start's
+  delay at other clocks. LCD_UPDATE and CAM_UPDATE are not waited for: a setting acts when it is written. The SD/MMC host transfers at
+  once, and its clock dividers, bus width, and FIFO mode are not modeled; what a Feather's did is in
+  `tools/measurements/s3_sd_host`.
 - **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** The sigma-delta modulator drives its pins (S3-13); it
   and LEDC also report a frequency and a duty cycle. The RMT's transmitters drive their pins with their
   symbols and the carrier (between frames too without CARRIER_EFF_EN), and report a finished
@@ -1615,6 +1623,9 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   boards, and Adafruit's M0 boards use the family. The RP2040's Cortex-M0+ core serves it; the chip's peripherals
   (SERCOM, TC, TCC, the generic clocks, EIC, the event system, DMAC, ADC, DAC, and USB) are new work, from the data sheet
   and then checked on two QT Py boards.
+- **P7. Camera module and microphones.** After Adafruit's breakouts, chosen when they are built: a camera on the ESP32-S3's
+  camera controller (candidate: the OV5640), and microphones with PDM (MP34DT01), I2S (SPH0645), and analog outputs
+  (MAX4466 and MAX9814). A touchscreen is there already: the 2.8 in ILI9341 with the FT6206.
 - **P5. DC motor.** Built, narrowed to what it leaves out: the `dc-motor` part (docs/reference, "DC motor") is the Mabuchi
   RF-300FA-12350 "solar motor" that the Lab 8 H-bridge drives, and the `lab8-h-bridge` example builds that H-bridge.
   Its figures are the datasheet's, at the nominal 3 V: no load, 3500 r/min at 0.022 A; stall, 2.51 mN·m at 0.39 A
@@ -1784,18 +1795,19 @@ accuracy or appearance.
 
 What the simulator's own code still needs, first to last:
 
-1. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
+1. The ESP32-S3: the SD/MMC host, then the other S3 entries.
 2. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
-3. The ESP32-S3: the LCD and camera controller, the SD/MMC host, then the other S3 entries.
-4. The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-5. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
+3. The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
+4. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries.
-6. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-7. Small leftovers: the component limits, D4, D6 on the Xtensa chips, G24, M4, what is left of B1, and the circuit's N1 to N3 and MC3
+5. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+6. Small leftovers: the component limits, D4, D6 on the Xtensa chips, G24, M4, what is left of B1, and the circuit's N1 to N3 and MC3
    when a lab circuit or another board family meets them.
+7. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
 8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
 9. The SAMD21 (P6), checked on the QT Py boards.
 10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+11. A camera module and microphones (P7).
 
 What needs a person, another computer, or a decision:
 

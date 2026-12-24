@@ -276,6 +276,7 @@ public sealed class Esp32S3Peripherals
             };
         }
         Twai.Connect(Gpio, 116, 116, 117);
+        LcdCam.Connect(Gpio);
         Gpio.DirectOutput = FunctionSignal;
         Gpio.DirectInput = signal => signal switch
             {
@@ -359,6 +360,7 @@ public sealed class Esp32S3Peripherals
                 foreach (var i2c in I2c) i2c.FollowLines(Gpio.EdgeAge);
                 foreach (var i2s in I2s) i2s.PinChanged(Gpio, pin);
                 Twai.FollowLine(Gpio.EdgeAge);
+                LcdCam.PinChanged();
             }
             Rtc.PinChanged();
         };

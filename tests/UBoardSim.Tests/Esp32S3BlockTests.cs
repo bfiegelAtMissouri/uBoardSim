@@ -405,9 +405,15 @@ public class Esp32S3MoreBlockTests
         var lcd = new LcdCam();
         var transactions = new List<(uint?, byte[])>();
         lcd.Transaction = (command, data) => transactions.Add((command, data));
-        lcd.PullDma = wanted => Enumerable.Range(1, Math.Min(Math.Abs(wanted), 6)).Select(i => (byte)i).ToArray();
+        lcd.PullDma = (wanted, _) => ([.. Enumerable.Range(1, Math.Min(wanted, 6)).Select(i => (byte)i)], false);
+        lcd.Write(0x00, 1u << 31 | 3u << 29 | 2u << 9 | 7);  // 160 MHz / 2 / 8 = 10 MHz
         lcd.Write(0x28, 0x2C);                             // LCD_CMD_VALUE: RAMWR
         lcd.Write(0x14, 1u << 26 | 1u << 24 | 3 | 1u << 27); // command and data phases, 4 cycles, start
+        lcd.Tick(48);
+        Assert.Empty(transactions);                        // 5 cycles of 8 ticks, one of hold, and the start's 3.5 of LCD_CLK
+        Assert.NotEqual(0u, lcd.Read(0x14) & 1u << 27);
+        lcd.Tick(4);
+        Assert.Equal(0u, lcd.Read(0x14) & 1u << 27);
         Assert.Single(transactions);
         Assert.Equal(0x2Cu, transactions[0].Item1);
         Assert.Equal(new byte[] { 1, 2, 3, 4 }, transactions[0].Item2);

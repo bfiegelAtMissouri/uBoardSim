@@ -196,13 +196,18 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
             };
         }
         var lcd = Peripherals.LcdCam;
-        int cameraSinceEof = 0;
-        lcd.PullDma = wanted => gdma.OutFor(DmaTriggerLcdCam) is { } output
-            ? GatherStream(output, Math.Abs(wanted), 0 > wanted) : [];
-        lcd.PushDma = (data, eofEvery) =>
+        lcd.PullDma = (wanted, toEof) =>
         {
-            if (gdma.InFor(DmaTriggerLcdCam) is { } input)
-                ScatterStream(input, data, 0 == eofEvery ? data.Length : eofEvery, ref cameraSinceEof);
+            if (gdma.OutFor(DmaTriggerLcdCam) is not { } output) return ([], false);
+            byte[] data = GatherStream(output, wanted, toEof, out bool endOfFrame);
+            return (data, endOfFrame);
+        };
+        lcd.PushDma = (data, endOfFrame) =>
+        {
+            if (gdma.InFor(DmaTriggerLcdCam) is not { } input) return false;
+            bool ready = input.Running && 0 != input.Descriptor;
+            ScatterFrame(input, data, endOfFrame, closeLate: true);
+            return ready;
         };
         int adcSinceEof = 0;
         Peripherals.DigitalAdc.PushDma = (data, eofEvery) =>
@@ -287,9 +292,10 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     /// Writes streamed bytes into an IN channel, continuing inside the current descriptor. A descriptor is closed (its
     /// length written back, the CPU made its owner, IN_DONE raised) when its buffer is full or when
     /// <paramref name="eofEvery"/> bytes have arrived since the last EOF, which also marks it EOF and raises
-    /// IN_SUC_EOF. Bytes that find no descriptor are dropped with IN_DSCR_EMPTY.
+    /// IN_SUC_EOF. Bytes that find no descriptor are dropped with IN_DSCR_EMPTY. With <paramref name="closeLate"/> a full descriptor
+    /// is closed when more bytes or the EOF come, as the camera's are.
     /// </summary>
-    void ScatterStream(Gdma.Half channel, byte[] data, int eofEvery, ref int sinceEof)
+    void ScatterStream(Gdma.Half channel, byte[] data, int eofEvery, ref int sinceEof, bool closeLate = false)
     {
         bool checkOwner = 0 != (channel.Conf1 & CheckOwner);
         int done = 0;
@@ -316,7 +322,7 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
                     ++sinceEof;
                 }
                 bool eof = 0 != eofEvery && eofEvery <= sinceEof;
-                if (size > channel.BufferPosition && !eof) return;
+                if (!eof && (size > channel.BufferPosition || (closeLate && data.Length == done))) return;
                 Write32(at, (control & ~(DescriptorOwner | DescriptorEof | 0xFFF000u)) | channel.BufferPosition << 12
                     | (eof ? DescriptorEof : 0));
                 channel.InterruptRaw |= InDone;
@@ -346,12 +352,12 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     /// holds). With <paramref name="error"/> the current descriptor is closed with what it holds and its error flag
     /// (bit 28), not EOF, with IN_ERR_EOF. Bytes that find no descriptor are dropped with IN_DSCR_EMPTY.
     /// </summary>
-    void ScatterFrame(Gdma.Half channel, byte[] data, bool endOfFrame, bool error = false)
+    void ScatterFrame(Gdma.Half channel, byte[] data, bool endOfFrame, bool error = false, bool closeLate = false)
     {
         int sinceEof = 0;
         if (0 < data.Length && !error)
         {
-            ScatterStream(channel, data, endOfFrame ? data.Length : 0, ref sinceEof);
+            ScatterStream(channel, data, endOfFrame ? data.Length : 0, ref sinceEof, closeLate);
             return;
         }
         if (0 < data.Length) ScatterStream(channel, data, 0, ref sinceEof);

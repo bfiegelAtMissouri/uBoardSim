@@ -24,8 +24,8 @@ static class FeatherMeasurement
         return RunProgram(program!, first);
     }
 
-    /// <summary>As <see cref="Run"/>, for a program by its path.</summary>
-    public static List<string> RunProgram(string program, string first)
+    /// <summary>As <see cref="Run"/>, for a program by its path, to the line that is <paramref name="last"/>.</summary>
+    public static List<string> RunProgram(string program, string first, string last = "end")
     {
         string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF");
         Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_ESP32S3_ROM_ELF does not name the mask ROM.");
@@ -36,7 +36,7 @@ static class FeatherMeasurement
         var said = new List<string>();
         simulation.Terminal!.LineReceived += line => said.Add(line.TrimEnd());
         simulation.PowerOn();
-        for (int t = 0; 200 > t && !said.Contains("end"); ++t) simulation.RunMilliseconds(100);
+        for (int t = 0; 200 > t && !said.Contains(last); ++t) simulation.RunMilliseconds(100);
         return [.. said.SkipWhile(line => first != line)];
     }
 }

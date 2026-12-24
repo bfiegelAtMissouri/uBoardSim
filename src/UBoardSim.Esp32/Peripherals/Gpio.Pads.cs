@@ -132,7 +132,8 @@ public sealed partial class Gpio
         else
         {
             uint signal = OutputSignal(pin);
-            bool enabled = 0 != (FunctionOutSelect[pin] & 1u << Matrix.OutputEnableSelectBit) ? 0 != (Enable & bit) : PeripheralEnables(signal);
+            bool byPad = 0 != (FunctionOutSelect[pin] & 1u << Matrix.OutputEnableSelectBit), padOn = 0 != (Enable & bit);
+            bool enabled = byPad ? padOn : PeripheralEnables(signal) || (padOn && padEnabledSignals.Contains(signal));
             level = enabled == (0 == (enableInverts & bit)) ? SignalLevel(signal) : null;
             if (OutputInverted(pin)) level = !level;
         }

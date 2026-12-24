@@ -20,6 +20,7 @@ struct Descriptor { uint32_t head; uint8_t *buffer; Descriptor *next; };
 static DMA_ATTR uint8_t taken[256];
 static DMA_ATTR Descriptor lists[4];
 static uint8_t script[256];
+static int shown = 160;
 static gdma_channel_handle_t channel;
 static int channelNumber, clocks, events;
 static uint32_t lastRaw, lastDma, idle;
@@ -100,7 +101,7 @@ static void run(const struct Setting &c, const uint8_t *data, uint32_t inverted,
     Serial.print("\n ");
     int last = sizeof taken;
     while (last && 0xEE == taken[last - 1]) --last;
-    for (int n = 0; n < last && 160 > n; ++n) Serial.printf(" %02x", taken[n]);
+    for (int n = 0; n < last && shown > n; ++n) Serial.printf(" %02x", taken[n]);
     Serial.println();
     REG_WRITE(LCD_CAM_CAM_CTRL1_REG, c.control1);
 }
@@ -190,6 +191,33 @@ static void conversions(void)
     c.name = "8BITS_DATA_INV alone"; c.convert = none | 1u << 21; run(c, script, 0, false, false, true);
 }
 
+// 256 bytes from a generator (x = 1103515245 x + 12345, bits 16 to 23) through each conversion: YUV as it comes, and RGB565 as it comes and
+// with every pixel twice.
+static void tables(void)
+{
+    const uint32_t eof = LCD_CAM_CAM_VS_EOF_EN;
+    const uint32_t on = 1u << 31, toYuv = 1u << 30, eight = 1u << 29, fullIn = 1u << 28, fullOut = 1u << 27, bt709 = 1u << 26, none = 3u << 22;
+    shown = 256;
+    for (int kind = 0; kind < 3; ++kind)
+    {
+        uint32_t x = 1;
+        for (int n = 0; n < 256; ++n)
+        {
+            if (1 == kind && (n & 2)) { script[n] = script[n - 2]; continue; }
+            x = 1103515245 * x + 12345;
+            script[n] = x >> 16;
+        }
+        for (uint32_t range : { (uint32_t)0, fullIn, fullOut, fullIn | fullOut })
+            for (uint32_t standard : { (uint32_t)0, bt709 })
+            {
+                struct Setting c = { 0 == kind ? "table YUV422 to RGB" : 1 == kind ? "table RGB twice to YUV422" : "table RGB to YUV422", eof, 0,
+                    on | (0 == kind ? 0 : toYuv) | eight | none | range | standard, 256, 1, 1, 2, 0 };
+                run(c, script, 0, false, false, true);
+            }
+    }
+    shown = 160;
+}
+
 void setup()
 {
     Serial.begin(115200);
@@ -224,6 +252,7 @@ void loop()
     Serial.println("\nESP32-S3 camera controller");
     frames();
     conversions();
+    tables();
     Serial.println("done");
     delay(3000);
 }
