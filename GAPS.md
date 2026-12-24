@@ -1077,7 +1077,7 @@ measurement; the others follow from the manual and the headers.
   on GPIO46, B1 on GPIO0), its memory from the datasheet and u-blox's NORA-W10 data sheet (16 MB of quad SPI flash; the
   NORA-W106-10B's ESP32-S3R8 with 8 MB of octal PSRAM), and its RGB LED's polarity from variant.cpp (which turns the
   colors off by driving the pins high) and Arduino's support article on boards with swapped green and blue pins (LOW
-  turns a color on). Not checked or not modeled:
+  turns a color on). No board is at hand to compare it with. Not checked or not modeled:
   - Arduino builds for the board (esp32:esp32:nano_nora, core 3.3.12, default options) run on the breadboard: the QIO
     bootloader with OPI PSRAM, variant.cpp's fade of about 0.9 s before setup(), and Serial over TinyUSB. None has been
     run in the board's own window.
@@ -1808,7 +1808,7 @@ accuracy or appearance.
 
 ## Order of work
 
-What the simulator's own code still needs, first to last. Items 1 to 8 need no board that is not at hand; items 9 to 12 wait for one,
+What the simulator's own code still needs, first to last. Items 1 to 8 need no board that is not at hand; items 9 to 11 wait for one,
 and move up when it comes.
 
 1. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
@@ -1823,10 +1823,9 @@ and move up when it comes.
 8. A camera module, microphones, and small speakers with their amplifiers (P7), from their data sheets.
 9. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries, and D6 and B1 for that board.
-10. The Arduino Nano ESP32 (S3-25), checked on one.
-11. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
-12. The SAMD21 (P6), checked on the QT Py boards.
-13. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+10. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+11. The SAMD21 (P6), checked on the QT Py boards.
+12. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 
