@@ -567,19 +567,8 @@ public sealed class TimerGroup : EspDevice
 /// RTC_CNTL: the reset cause, the RTC slow clock time (latched by TIME_UPDATE), software resets, and the RTC watchdog
 /// (WDTCONFIG0 to WDTWPROTECT at 0x98 to 0xB0), which ESP-IDF's esp_restart() arms before it waits to be reset. In the
 /// SENS block at +0x800, the ADCs convert the voltages <see cref="PinVolts"/> gives (see <see cref="SarAdc"/>) and the
-/// temperature sensor reads <see cref="DieTemperature"/>, and the touch pads read <see cref="TouchReading"/>.
+/// temperature sensor reads <see cref="DieTemperature"/>, and the touch sensor (RtcControl.Touch.cs) measures the pads.
 /// RTC_CNTL_INT_RAW and INT_ENA (with INT_ENA_W1TS and W1TC) make the RTC_CORE interrupt to the main CPU.
-/// <para>
-/// The touch sensor's scan (RTC_CNTL_TOUCH_CTRL2 TOUCH_SLP_TIMER_EN, every TOUCH_SLEEP_CYCLES slow-clock cycles, or
-/// once on TOUCH_START_EN) measures the pads in TOUCH_SCAN_PAD_MAP. A pad is active while its reading exceeds the
-/// benchmark (fixed at the untouched reading, <see cref="TouchUntouched"/>) by more than its SENS_SAR_TOUCH_THRESn.
-/// A scan raises TOUCH_DONE and TOUCH_SCAN_DONE, and TOUCH_ACTIVE or TOUCH_INACTIVE when a pad's state changed, in
-/// RTC_CNTL_INT_RAW and in SENS_SAR_COCPU_INT_RAW, and records the last pad in SENS_SAR_TOUCH_STATUS0 TOUCH_SCAN_CURR.
-/// With touch wakeup enabled (RTC_TOUCH_TRIG_EN), a scan wakes a sleeping chip when the sleep pad
-/// (RTC_CNTL_TOUCH_SLP_THRES TOUCH_SLP_PAD) exceeds the benchmark by more than TOUCH_SLP_TH, or when a scanned pad is
-/// active while the RTC peripheral power domain stays on in sleep (RTC_CNTL_PWC PD_EN clear), as Espressif describes
-/// it; TOUCH_SCAN_CURR then names that pad. Measurements take no time.
-/// </para>
 /// <para>
 /// The ULP-RISC-V core's peripheral interrupt is raised while SENS_SAR_COCPU_INT_ST (SENS_SAR_COCPU_INT_RAW with
 /// INT_ENA) or RTC_GPIO_STATUS is not 0. SENS_SAR_COCPU_INT_RAW holds the software interrupt (RTC_CNTL_COCPU_CTRL
@@ -588,7 +577,7 @@ public sealed class TimerGroup : EspDevice
 /// RTC_GPIO_PINn INT_TYPE sets it: 1 rising edge, 2 falling edge, 3 either edge, 4 low level, 5 high level.
 /// </para>
 /// </summary>
-public sealed class RtcControl : EspDevice
+public sealed partial class RtcControl : EspDevice
 {
     public const uint ResetPowerOn = 1, ResetSoftwareSystem = 3, ResetDeepSleep = 5, ResetRtcWatchdogSystem = 9,
         ResetSoftwareCpu = 12, ResetRtcWatchdogCpu = 13, ResetRtcWatchdogRtc = 16;
@@ -627,10 +616,6 @@ public sealed class RtcControl : EspDevice
 
     public readonly RegRam Ram = new();
 
-    // RTC_CNTL_INT_RAW bits of the touch sensor.
-    const uint IntTouchScanDone = 1u << 4, IntTouchDone = 1u << 6, IntTouchActive = 1u << 7, IntTouchInactive = 1u << 8;
-    const uint IntTouchAll = IntTouchScanDone | IntTouchDone | IntTouchActive | IntTouchInactive;
-
     // SENS_SAR_COCPU_INT_RAW bits.
     const uint CocpuTouchDone = 1u << 0, CocpuTouchInactive = 1u << 1, CocpuTouchActive = 1u << 2,
         CocpuSaradc1 = 1u << 3, CocpuSaradc2 = 1u << 4, CocpuSoftware = 1u << 7, CocpuTouchScanDone = 1u << 11;
@@ -639,11 +624,6 @@ public sealed class RtcControl : EspDevice
 
     uint rtcGpioStatus;
     uint? rtcPadPrevious;
-
-    uint touchActivePrevious;
-    uint touchCurrent;
-    bool touchMeasured;
-    ulong touchElapsed;
 
     /// <summary>The RTC_CORE interrupt: RTC_CNTL_INT_RAW and INT_ENA.</summary>
     public override ulong InterruptSources => 0 != (Ram.Read(0x44) & Ram.Read(0x40)) ? 1ul : 0ul;
@@ -678,79 +658,6 @@ public sealed class RtcControl : EspDevice
 
     /// <summary>The conversions of ADC1 and ADC2 under way.</summary>
     public EngineTimers Conversions { get; } = new(2);
-
-    /// <summary>A touch pad's reading (pads 1 to 14 are GPIO1 to GPIO14): larger the more capacitance a finger adds.
-    /// </summary>
-    public Func<int, uint> TouchReading { get; set; } = _ => TouchUntouched;
-
-    /// <summary>The reading of an untouched pad, which is also the benchmark the sensor reports.</summary>
-    public const uint TouchUntouched = 20_000;
-
-    /// <summary>The pads whose readings exceed the benchmark by more than their thresholds (SENS_SAR_TOUCH_THRES1 to
-    /// 14, bits 0 to 21).</summary>
-    uint TouchActive
-    {
-        get
-        {
-            uint active = 0;
-            for (int pad = 1; 14 >= pad; ++pad)
-                if (TouchExceeds(pad, Ram.Read(0x864 + 4 * (uint)(pad - 1)) & 0x3F_FFFF)) active |= 1u << pad;
-            return active;
-        }
-    }
-
-    bool TouchExceeds(int pad, uint threshold) => TouchReading(pad) > TouchUntouched + (ulong)threshold;
-
-    /// <summary>RTC_CNTL_TOUCH_SLP_THRES TOUCH_SLP_PAD (bits 27 to 31): the sleep pad, 1 to 14, or another value for
-    /// none.</summary>
-    int SleepPad => (int)(Ram.Read(0x114) >> 27);
-
-    /// <summary>The touch scan's timer is on (RTC_CNTL_TOUCH_CTRL2 TOUCH_SLP_TIMER_EN).</summary>
-    bool TouchTimerOn => 0 != (Ram.Read(0x10C) & (1u << 13));
-
-    /// <summary>Slow-clock cycles between scans (RTC_CNTL_TOUCH_CTRL1 TOUCH_SLEEP_CYCLES), at least 1.</summary>
-    ulong TouchPeriod => Math.Max(1u, Ram.Read(0x108) & 0xFFFF);
-
-    /// <summary>A scan's results are wanted now: a touch interrupt is enabled, or a sleeping chip may wake by touch.
-    /// </summary>
-    bool TouchWatched => 0 != (Ram.Read(0x40) & IntTouchAll) || 0 != (Ram.Read(0x8EC) & CocpuTouchAll)
-        || (Sleeping && 0 != ((Ram.Read(0x3C) >> 15) & WakeTouch));
-
-    /// <summary>
-    /// One scan of the pads in TOUCH_SCAN_PAD_MAP (bits 10 to 24 of RTC_CNTL_TOUCH_SCAN_CTRL): raises the touch
-    /// interrupts, records the last pad measured, and wakes a sleeping chip whose touch wakeup source fired.
-    /// </summary>
-    void TouchScan()
-    {
-        touchMeasured = true;
-        uint map = (Ram.Read(0x110) >> 10) & 0x7FFE;
-        uint active = TouchActive & map;
-        uint interrupts = IntTouchDone | IntTouchScanDone, cocpu = CocpuTouchDone | CocpuTouchScanDone;
-        if (0 != (active & ~touchActivePrevious))
-        {
-            interrupts |= IntTouchActive;
-            cocpu |= CocpuTouchActive;
-        }
-        if (0 != (touchActivePrevious & ~active))
-        {
-            interrupts |= IntTouchInactive;
-            cocpu |= CocpuTouchInactive;
-        }
-        touchActivePrevious = active;
-        if (0 != map) touchCurrent = (uint)(31 - System.Numerics.BitOperations.LeadingZeroCount(map));
-        Ram.Set(0x44, Ram.Read(0x44) | interrupts);
-        cocpuInterruptRaw |= cocpu;
-        if (!Sleeping || 0 == ((Ram.Read(0x3C) >> 15) & WakeTouch)) return;
-        int sleepPad = SleepPad;
-        int waking = 0;
-        if (1 <= sleepPad && 14 >= sleepPad && TouchExceeds(sleepPad, Ram.Read(0x114) & 0x3F_FFFF)) waking = sleepPad;
-        // RTC_CNTL_PWC PD_EN (bit 20) powers the RTC peripherals down in sleep: then only the sleep pad wakes.
-        else if (0 != active && 0 == (Ram.Read(0x88) & (1u << 20)))
-            waking = System.Numerics.BitOperations.TrailingZeroCount(active);
-        if (0 == waking) return;
-        touchCurrent = (uint)waking;
-        EndSleep(WakeTouch);
-    }
 
     /// <summary>
     /// Records the RTC GPIO interrupts (RTC_GPIO_PINn INT_TYPE, bits 7 to 9) that the pads' levels raise: edges since
@@ -1046,12 +953,7 @@ public sealed class RtcControl : EspDevice
         {
             ulong? best = Sleeping && (runsAgainAt ?? wakeTime) is ulong t ? (t > slowTicks ? t - slowTicks : 0) : null;
             if (Ulp.Running) return 1;
-            if (TouchTimerOn && TouchWatched)
-            {
-                ulong period = TouchPeriod;
-                ulong touch = touchElapsed >= period ? 1 : period - touchElapsed;
-                best = null == best ? touch : Math.Min(best.Value, touch);
-            }
+            if (TouchWatched) best = Math.Min(best ?? ulong.MaxValue, TouchDeadline);
             if (0 != (Ram.Read(0xFC) & (1u << 31)))
             {
                 ulong ulp = ulpNextStart is ulong start ? (start > slowTicks ? start - slowTicks : 1) : 1;
@@ -1142,17 +1044,7 @@ public sealed class RtcControl : EspDevice
         bool sleeping = Sleeping;
         if (Sleeping && null != wakeTime) CheckWake();
         if (runsAgainAt <= slowTicks) Run();
-        if (TouchTimerOn)
-        {
-            touchElapsed += ticks;
-            ulong period = TouchPeriod;
-            if (touchElapsed >= period)
-            {
-                touchElapsed %= period;
-                TouchScan();
-            }
-        }
-        else touchElapsed = 0;
+        RunTouch(ticks);
         RunCoprocessor(ticks);
         uint conf0 = Ram.Read(WatchdogBase);
         // WDT_EN (bit 31) and WDT_PAUSE_IN_SLP (bit 9).
@@ -1198,9 +1090,8 @@ public sealed class RtcControl : EspDevice
         0x418 => rtcGpioStatus << 10,
         // SENS_SAR_TOUCH_STATUS0: TOUCH_SCAN_CURR (bits 22 to 25).
         0x8A0 => (Ram.Read(offset) & ~(0xFu << 22)) | touchCurrent << 22,
-        // SENS_SAR_TOUCH_SLP_STATUS: the sleep pad's reading, or its benchmark when TOUCH_DATA_SEL is 2.
-        0x8DC => 1 <= SleepPad && 14 >= SleepPad
-            ? 2 == ((Ram.Read(0x85C) >> 16) & 3) ? TouchUntouched : TouchReading(SleepPad) : 0,
+        // SENS_SAR_TOUCH_SLP_STATUS: the sleep pad's value.
+        0x8DC => 0 != SleepPad ? TouchData(SleepPad) : 0,
         // SENS_SAR_COCPU_INT_RAW and SENS_SAR_COCPU_INT_ST.
         0x8E8 => cocpuInterruptRaw,
         0x8F0 => cocpuInterruptRaw & Ram.Read(0x8EC),
@@ -1214,9 +1105,8 @@ public sealed class RtcControl : EspDevice
         0x85C => Ram.Read(offset) | 1u << 18,
         // SENS_SAR_TOUCH_CHN_ST: TOUCH_MEAS_DONE (bit 31) and the active pads.
         0x89C => (touchMeasured ? 1u << 31 : 0) | TouchActive,
-        // SENS_SAR_TOUCH_STATUS1 to 14: the pad's reading, or its benchmark when TOUCH_DATA_SEL (SENS_SAR_TOUCH_CONF
-        // bits 16 and 17) is 2.
-        >= 0x8A4 and <= 0x8D8 => 2 == ((Ram.Read(0x85C) >> 16) & 3) ? TouchUntouched : TouchReading((int)(offset - 0x8A4) / 4 + 1),
+        // SENS_SAR_TOUCH_STATUS1 to 14.
+        >= 0x8A4 and <= 0x8D8 => TouchData((int)(offset - 0x8A4) / 4 + 1),
         _ => Ram.Read(offset),
     };
 
@@ -1266,9 +1156,12 @@ public sealed class RtcControl : EspDevice
         else if (0x10C == offset)
         {
             bool start = 0 == (Ram.Read(offset) & (1u << 15)) && 0 != (value & (1u << 15));
+            if (TouchTimerOn && 0 == (value & 1u << 13)) StopTouch();
             Ram.Set(offset, value);
-            if (start) TouchScan();
+            if (start) StartTouch();
         }
+        // SENS_SAR_TOUCH_CHN_ST: TOUCH_CHANNEL_CLR (bits 15 to 29).
+        else if (0x89C == offset) ClearTouch(value >> 15 & 0x7FFF);
         // SENS_SAR_COCPU_INT_CLR, INT_ENA_W1TS, and INT_ENA_W1TC.
         else if (0x8F4 == offset) cocpuInterruptRaw &= ~value;
         else if (0x90C == offset) Ram.Set(0x8EC, Ram.Read(0x8EC) | value);

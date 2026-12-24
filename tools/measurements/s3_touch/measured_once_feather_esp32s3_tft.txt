@@ -1,0 +1,8 @@
+S3TouchOnce
+  one pad, without TOUCH_START_FORCE: MEAS_DONE 1 before, 1 after the start, low from 0 us, set after 0 us; TOUCH_DONE 0 us, TOUCH_SCAN_DONE 0 us
+  one pad: MEAS_DONE 1 before, 0 after the start, low from 2 us, set after 877 us; TOUCH_DONE 877 us, TOUCH_SCAN_DONE 877 us
+  one pad, 100 sleep: MEAS_DONE 1 before, 0 after the start, low from 2 us, set after 877 us; TOUCH_DONE 878 us, TOUCH_SCAN_DONE 878 us
+  one pad, 100 charges: MEAS_DONE 1 before, 0 after the start, low from 2 us, set after 188 us; TOUCH_DONE 188 us, TOUCH_SCAN_DONE 188 us
+  two pads: MEAS_DONE 1 before, 0 after the start, low from 2 us, set after 883 us; TOUCH_DONE 884 us, TOUCH_SCAN_DONE 0 us
+  two pads, 100 sleep: MEAS_DONE 1 before, 0 after the start, low from 2 us, set after 909 us; TOUCH_DONE 909 us, TOUCH_SCAN_DONE 909 us
+end

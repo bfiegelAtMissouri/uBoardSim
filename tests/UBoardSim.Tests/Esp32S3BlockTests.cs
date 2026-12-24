@@ -784,18 +784,22 @@ public class Esp32S3InterruptAndBridgeTests
         rtc.Write(0x864 + 4 * 5, 2000);                     // SENS_SAR_TOUCH_THRES6
         rtc.Write(0x10C, 1u << 13);                         // TOUCH_SLP_TIMER_EN
         rtc.Write(0x138, 1u << 7 | 1u << 8);                // INT_ENA_W1TS: TOUCH_ACTIVE, TOUCH_INACTIVE
-        Assert.Equal(100ul, device.NextDeadline);
-        device.Tick(100);
+        // A scan of one pad: 100 cycles of the slow clock, the setup, and the reading's time at 17.7 MHz.
+        ulong Scan() => 100 + (ulong)Math.Ceiling((116e-6 + rtc.TouchReading(6) / 17.7e6) * rtc.SlowClockHz);
+        void EndScan() => device.Tick(Scan() + 2);
+        device.Tick(1);
+        Assert.InRange(device.NextDeadline!.Value, Scan() - 2, Scan());
+        EndScan();
         Assert.Equal(0ul, device.InterruptSources);
         touching = true;
-        device.Tick(100);
+        EndScan();
         Assert.Equal(1u << 7, rtc.Read(0x48) & (3u << 7)); // INT_ST: TOUCH_ACTIVE
         Assert.Equal(1ul, device.InterruptSources);
         Assert.Equal(1u << 6, rtc.Read(0x89C) & 0x7FFE);    // SENS_SAR_TOUCH_CHN_ST: pad 6 active
         Assert.Equal(6u, (rtc.Read(0x8A0) >> 22) & 0xF);    // TOUCH_SCAN_CURR
         rtc.Write(0x4C, ~0u);
         touching = false;
-        device.Tick(100);
+        EndScan();
         Assert.Equal(1u << 8, rtc.Read(0x48) & (3u << 7));  // TOUCH_INACTIVE
         rtc.Write(0x4C, ~0u);
         // Deep sleep with touch wakeup from sleep pad 6.
@@ -806,12 +810,12 @@ public class Esp32S3InterruptAndBridgeTests
         rtc.Write(0x90, 1u << 31);                          // DG_WRAP_PD_EN: deep sleep
         rtc.Write(0x18, 1u << 31);                          // SLEEP_EN
         Assert.True(rtc.Sleeping && rtc.DeepSleep);
-        Assert.Equal(100ul, device.NextDeadline);
-        device.Tick(100);
+        Assert.InRange(device.NextDeadline!.Value, 1ul, Scan());
+        EndScan();
         Assert.True(rtc.Sleeping);
         touching = true;
+        EndScan();
         Assert.Equal(RtcControl.TouchUntouched + 5000, rtc.Read(0x8DC)); // SENS_SAR_TOUCH_SLP_STATUS
-        device.Tick(100);
         Assert.False(rtc.Sleeping);
         Assert.Equal(RtcControl.ResetDeepSleep, rtc.ResetRequest);
         Assert.Equal(1u << 8, rtc.Read(0x130));             // SLP_WAKEUP_CAUSE: touch

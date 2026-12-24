@@ -1001,12 +1001,15 @@ measurement; the others follow from the manual and the headers.
   interrupt again each time it is renewed under a lasting fault was not measured (here it does).
 - **S3-19. ADC, touch sensor, and temperature sensor.** Conversions that a program starts take a Feather's time by
   SAR_CLK_DIV (`tools/measurements/s3_analog_times`: `analogRead()` 48 us there and 45 here), and are exact, as the
-  README says; the digital controller's keep its sample rate. The first `touchRead()`, which waits for a scan, took 5.1
-  ms there and takes 2.0 ms here, and `temperatureRead()` 9 us there and 5 here. The digital controller's filters and
-  threshold monitors are not modeled, and its interrupt (APB_ADC) never rises (S3-8). The touch sensor's benchmark is
-  the untouched reading, 20,000; its filter (RTC_CNTL_TOUCH_FILTER_CTRL), the approach and waterproof modes, the
-  timeout, and the measurement time are not modeled, and the pads' readings are 20,000 at reset, where a Feather's hold
-  leftovers. The temperature sensor reads the set temperature at once.
+  README says; the digital controller's keep its sample rate. `temperatureRead()` took 9 us there and takes 5 here. The
+  digital controller's filters and threshold monitors are not modeled, and its interrupt (APB_ADC) never rises (S3-8).
+  The touch sensor's scan times and filters are a Feather's (`tools/measurements/s3_touch`), scan by scan. Of the active
+  threshold's hysteresis only a range was found (1.02 to 1.18 times the threshold with config3 at 2; 1.06 here). What a
+  finger adds to a reading was not measured (5,000 here), the readings do not vary from scan to scan, and GPIO13's on
+  the Feather is read, where the board's red LED kept the measurement from ending and stopped every scan it was in. The
+  denoise channel, the approach and waterproof modes, and the timeout are not modeled. Nothing in a design can touch a
+  pin yet, so there `touchRead()` always gives the untouched reading. The temperature sensor reads the set temperature
+  at once.
 - **S3-20. GDMA and the cryptographic accelerators.** AES, SHA, and RSA take a Feather's times
   (`tools/measurements/s3_engine_times`), by the block or by DMA, within a turn of the cores (64 cycles) or 2 %, and so
   do copies from memory to memory (MEM_TRANS_EN), whose first 32 bytes took up to 90 cycles longer there. The result and

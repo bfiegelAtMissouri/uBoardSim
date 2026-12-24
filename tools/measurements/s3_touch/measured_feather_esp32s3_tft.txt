@@ -1,0 +1,31 @@
+S3Touch
+The first touchRead(5) took 5004 us and gave 4194303
+  SCAN_CTRL f0008102, CTRL1 1f40004, CTRL2 81fe70c8, FILTER 85578a00, SLP_THRES 0, APPROACH 50000000, TIMEOUT 3fffff, DAC 1c000 0, threshold 228
+  pad 5: raw 15266, benchmark 4194303, smooth 4194303
+  one pad: 1021 us, 9 measurements in 8 scans; MAP 20, CTRL1 1f40004
+The first touchRead(6) took 6567 us and gave 4194303
+  pad 5: raw 15385, benchmark 15333, smooth 15368
+  pad 6: raw 15839, benchmark 4194303, smooth 4194303
+  two pads: 2078 us, 16 measurements in 8 scans; MAP 60, CTRL1 1f40004
+  six pads: 6407 us, 48 measurements in 8 scans; MAP 1e60, CTRL1 1f40004
+  pad 5: raw 15375, benchmark 15379, smooth 15377
+  pad 6: raw 15920, benchmark 15922, smooth 15922
+  pad 9: raw 16742, benchmark 16747, smooth 16746
+  pad 10: raw 16893, benchmark 16897, smooth 16895
+  pad 11: raw 16445, benchmark 16449, smooth 16448
+  pad 12: raw 15317, benchmark 15320, smooth 15319
+  six pads, 100 charges: 2052 us, 48 measurements in 8 scans; MAP 1e60, CTRL1 640004
+  pad 5: raw 3096, benchmark 3097, smooth 3097
+  pad 10: raw 3403, benchmark 3402, smooth 3402
+  six pads, 1000 charges: 11868 us, 49 measurements in 8 scans; MAP 1e60, CTRL1 3e80004
+  pad 5: raw 30742, benchmark 3097, smooth 30742
+  pad 10: raw 33771, benchmark 3402, smooth 33771
+  six pads, 2000 charges: 22776 us, 49 measurements in 8 scans; MAP 1e60, CTRL1 7d00004
+  pad 5: raw 61451, benchmark 3097, smooth 61442
+  pad 10: raw 67500, benchmark 3402, smooth 67507
+  six pads, 1 sleep: 6284 us, 49 measurements in 8 scans; MAP 1e60, CTRL1 1f40001
+  six pads, 100 sleep: 10439 us, 48 measurements in 8 scans; MAP 1e60, CTRL1 1f40064
+  six pads, 1000 sleep: 48224 us, 48 measurements in 8 scans; MAP 1e60, CTRL1 1f403e8
+RTC slow clock 136000 Hz; fifty readings of pad 5: 15378 to 15384
+touchRead(5) 253 times in 1000 us
+end

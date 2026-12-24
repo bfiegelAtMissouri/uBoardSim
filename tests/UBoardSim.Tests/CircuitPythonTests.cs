@@ -696,13 +696,13 @@ public class CircuitPythonTouchTests
             }
             return null;
         }
-        Assert.Equal("touch False 20000", Next());
+        Assert.Equal("touch False 15920", Next());
         board.SetTouch(6, true);
         board.RunSeconds(0.2);
-        Assert.Equal("touch True 25000", Next());
+        Assert.Equal("touch True 20920", Next());
         board.SetTouch(6, false);
         board.RunSeconds(0.2);
-        Assert.Equal("touch False 20000", Next());
+        Assert.Equal("touch False 15920", Next());
     }
 }
 
