@@ -28,7 +28,7 @@ makers' tools build. The simulator runs their machine code, instruction by instr
 | Adafruit Feather ESP32-S3 TFT and Reverse TFT | CircuitPython, Arduino, ESP-IDF |
 | Arduino Uno R3, Mega 2560, Nano, Nano Every | Arduino, C, assembly |
 | Raspberry Pi Pico and Pico 2 | Arduino, Pico SDK |
-| Arduino Nano ESP32, Seeed XIAO ESP32C3 | Arduino, ESP-IDF |
+| Arduino Nano ESP32, Seeed XIAO ESP32C3 and ESP32C6 | Arduino, ESP-IDF |
 
 **Wire up parts.** Sensors, displays, motors, keypads, logic chips, op-amps, transistors, and bare AVR chips go on the breadboard.
 You can also turn a design of your own into a part.

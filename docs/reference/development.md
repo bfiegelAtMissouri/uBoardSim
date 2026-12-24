@@ -108,7 +108,7 @@ Where things are in this repository. [Tests](tests.md) says how to run the tests
 | `tools/measurements/` | Sketches that measure on the validation hardware what the datasheets leave open, each named for its entry in `GAPS.md`, with the output the hardware printed (`measured.txt`, or `measured_<chip>.txt` for each chip) |
 | `tools/fetch_arduino_sources.sh` | Checks out the Arduino AVR core and the libraries that the test sketches use, from the bfiegelAtMissouri forks at fixed commits |
 | `.github/workflows/release.yml` | The Release workflow, started by hand: builds and publishes a GitHub release |
-| `.github/workflows/tests.yml` | The Tests workflow: runs every test on Linux after a push to main and for a pull request |
+| `.github/workflows/tests.yml` | The Tests workflow: runs every test on Linux and Windows after a push to main and for a pull request |
 | `tools/make_release.sh` | Publishes the desktop app for Windows, macOS, and Linux as self-contained zip files (macOS as app bundles) |
 | `tools/make_pages.sh`, `render_docs.cs`, `site.css` | Build the website: the browser versions of both apps, and the manual and the reference as web pages from their Markdown (Markdig, used only here) |
 | `tools/build_esp_idf_programs.sh` | Builds `tests/EspIdfPrograms` (a Wi-Fi station that serves TCP port 7) for the ESP32-S3 with ESP-IDF 6.0 |

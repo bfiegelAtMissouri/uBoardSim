@@ -8,19 +8,22 @@ using UBoardSim.Circuit.Simulation;
 namespace UBoardSim.Tests;
 
 /// <summary>
-/// The Seeed XIAO ESP32C3 on the breadboard, running tests/Sketches/XiaoCheck built with the Arduino-ESP32 core
+/// The Seeed XIAO ESP32C3 and XIAO ESP32C6 on the breadboard, running tests/Sketches/XiaoCheck built with the Arduino-ESP32 core
 /// (arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32C3 --output-dir ...): UBOARDSIM_XIAO_SKETCH names its
-/// .ino.merged.bin, and UBOARDSIM_ESP32C3_ROM_ELF the chip's mask ROM. Without them the sketch test is skipped.
+/// .ino.merged.bin, and UBOARDSIM_ESP32C3_ROM_ELF the chip's mask ROM; for the ESP32C6, UBOARDSIM_XIAO_C6_SKETCH and
+/// UBOARDSIM_ESP32C6_ROM_ELF. Without them the sketch tests are skipped.
 /// Reference: Seeed's XIAO ESP32C3 pin map.
 /// </summary>
 public class XiaoCircuitTests
 {
     private static readonly PartLibrary Library = PartLibrary.Builtin();
 
-    [Fact(DisplayName = "XIAO ESP32C3 part: 14 legs in two rows 0.6 in apart, D0 to D6 down one side and D7 to D10, 3V3, GND, and 5V back up the other")]
-    public void Pins()
+    [Theory(DisplayName = "XIAO part: 14 legs in two rows 0.6 in apart, D0 to D6 down one side and D7 to D10, 3V3, GND, and 5V back up the other")]
+    [InlineData(EspParts.XiaoEsp32C3)]
+    [InlineData(EspParts.XiaoEsp32C6)]
+    public void Pins(string type)
     {
-        var definition = Library.Definition(EspParts.XiaoEsp32C3);
+        var definition = Library.Definition(type);
         Assert.Equal(PartLibrary.MicrocontrollerBoards, definition.Category);
         Assert.Equal(14, definition.Pins.Count);
         Assert.Equal((0, 6), (definition.Pin("D0").X, definition.Pin("D0").Y));
@@ -29,11 +32,24 @@ public class XiaoCircuitTests
         Assert.Equal((0, 0), (definition.Pin("5V").X, definition.Pin("5V").Y));
     }
 
-    [Fact(DisplayName = "XIAO ESP32C3 part: without the mask ROM the board does nothing, and the design still runs")]
-    public void NoRom()
+    /// <summary>The chip's mask ROM and a sketch built for the board, by the environment variables that name them.</summary>
+    private static (byte[] Rom, string Program) Firmware(string type, string sketch)
+    {
+        bool c6 = EspParts.XiaoEsp32C6 == type;
+        string romVariable = c6 ? "UBOARDSIM_ESP32C6_ROM_ELF" : "UBOARDSIM_ESP32C3_ROM_ELF", variable = $"UBOARDSIM_XIAO_{(c6 ? "C6_" : "")}{sketch}";
+        string? rom = Environment.GetEnvironmentVariable(romVariable), program = Environment.GetEnvironmentVariable(variable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{romVariable} does not name the mask ROM.");
+        Assert.SkipUnless(null != program && File.Exists(program), $"{variable} does not name a built sketch.");
+        return (File.ReadAllBytes(rom!), program!);
+    }
+
+    [Theory(DisplayName = "XIAO part: without the mask ROM the board does nothing, and the design still runs")]
+    [InlineData(EspParts.XiaoEsp32C3)]
+    [InlineData(EspParts.XiaoEsp32C6)]
+    public void NoRom(string type)
     {
         var project = new Project();
-        project.Parts.Add(new PartInstance { Id = "xiao", Type = EspParts.XiaoEsp32C3, X = 0, Y = 0 });
+        project.Parts.Add(new PartInstance { Id = "xiao", Type = type, X = 0, Y = 0 });
         var simulation = new CircuitSimulation(project, Library);
         Assert.Contains(simulation.Warnings, warning => warning.Contains("mask ROM", StringComparison.Ordinal));
         simulation.PowerOn();
@@ -43,12 +59,9 @@ public class XiaoCircuitTests
 
     /// <summary>The board with an LED behind 330 Ω on D10, a pushbutton from D6 to GND, 100 kΩ from D7 and from D5 to
     /// GND, and 1.00 V from a bench supply on D0 (A0).</summary>
-    private static CircuitSimulation Bench()
+    private static CircuitSimulation Bench(string type)
     {
-        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32C3_ROM_ELF");
-        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_ESP32C3_ROM_ELF does not name the mask ROM.");
-        string? program = Environment.GetEnvironmentVariable("UBOARDSIM_XIAO_SKETCH");
-        Assert.SkipUnless(null != program && File.Exists(program), "UBOARDSIM_XIAO_SKETCH does not name a built sketch.");
+        var (rom, program) = Firmware(type, "SKETCH");
         var project = new Project();
         void Add(string id, string partType, (int X, int Y) at, params (string Name, object Value)[] settings)
         {
@@ -66,7 +79,7 @@ public class XiaoCircuitTests
             }
             project.Parts.Add(part);
         }
-        Add("xiao", EspParts.XiaoEsp32C3, (0, 0));
+        Add("xiao", type, (0, 0));
         project.Part("xiao").Program = program;
         Add("r1", "resistor", (100, 0), ("ohms", 330));
         Add("led1", "led", (200, 0), ("color", "red"));
@@ -83,14 +96,15 @@ public class XiaoCircuitTests
         {
             project.Wires.Add(new Wire { From = from, To = to });
         }
-        byte[] romImage = File.ReadAllBytes(rom!);
-        return new CircuitSimulation(project, Library, espFirmware: _ => romImage);
+        return new CircuitSimulation(project, Library, espFirmware: _ => rom);
     }
 
-    [Fact(DisplayName = "XIAO ESP32C3 sketch: digitalWrite lights an LED on the breadboard on time, INPUT_PULLUP reads a pushbutton, analogWrite drives PWM on the net, analogRead reads the net, and Serial answers")]
-    public void Sketch()
+    [Theory(DisplayName = "XIAO sketch: digitalWrite lights an LED on the breadboard on time, INPUT_PULLUP reads a pushbutton, analogWrite drives PWM on the net, analogRead reads the net, and Serial answers")]
+    [InlineData(EspParts.XiaoEsp32C3)]
+    [InlineData(EspParts.XiaoEsp32C6)]
+    public void Sketch(string type)
     {
-        var simulation = Bench();
+        var simulation = Bench(type);
         Assert.Empty(simulation.Warnings);
         var lines = new List<string>();
         simulation.Terminal!.LineReceived += lines.Add;
@@ -132,7 +146,7 @@ public class XiaoCircuitTests
             }
         }
         Assert.InRange(high, samples / 4 - 8, samples / 4 + 8);
-        // 1.00 V on A0 at the core's 11 dB attenuation reads 1316 at 12 bits by a XIAO's calibration curve. millis() keeps time: two readings 200 ms apart.
+        // 1.00 V on A0 at the core's 11 dB attenuation reads 1316 at 12 bits by a XIAO ESP32C3's calibration curve, and 975 by an ESP32-C6's. millis() keeps time: two readings 200 ms apart.
         lines.Clear();
         simulation.Terminal.Send("r");
         simulation.RunMilliseconds(200);
@@ -140,20 +154,17 @@ public class XiaoCircuitTests
         simulation.RunMilliseconds(20);
         Assert.Equal(2, lines.Count);
         string[] first = lines[0].Split(','), second = lines[1].Split(',');
-        Assert.InRange(int.Parse(first[0]), 1311, 1321);
+        Assert.InRange(int.Parse(first[0]) - (EspParts.XiaoEsp32C6 == type ? 975 : 1316), -5, 5);
         Assert.InRange(long.Parse(second[1]) - long.Parse(first[1]), 199, 201);
     }
 
     /// <summary>The board running tests/Sketches/XiaoBus (UBOARDSIM_XIAO_BUS_SKETCH), alone or with D6 wired to D7,
     /// D2 to D3, and a BME280 module on D4 (SDA) and D5 (SCL), powered from 3V3.</summary>
-    private static CircuitSimulation BusBench(bool wired)
+    private static CircuitSimulation BusBench(string type, bool wired)
     {
-        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32C3_ROM_ELF");
-        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_ESP32C3_ROM_ELF does not name the mask ROM.");
-        string? program = Environment.GetEnvironmentVariable("UBOARDSIM_XIAO_BUS_SKETCH");
-        Assert.SkipUnless(null != program && File.Exists(program), "UBOARDSIM_XIAO_BUS_SKETCH does not name a built sketch.");
+        var (rom, program) = Firmware(type, "BUS_SKETCH");
         var project = new Project();
-        project.Parts.Add(new PartInstance { Id = "xiao", Type = EspParts.XiaoEsp32C3, X = 0, Y = 0, Program = program });
+        project.Parts.Add(new PartInstance { Id = "xiao", Type = type, X = 0, Y = 0, Program = program });
         if (wired)
         {
             project.Parts.Add(new PartInstance { Id = "bme", Type = "bme280", X = 100, Y = 0 });
@@ -166,8 +177,7 @@ public class XiaoCircuitTests
                 project.Wires.Add(new Wire { From = from, To = to });
             }
         }
-        byte[] romImage = File.ReadAllBytes(rom!);
-        return new CircuitSimulation(project, Library, espFirmware: _ => romImage);
+        return new CircuitSimulation(project, Library, espFirmware: _ => rom);
     }
 
     private static string BusReport(CircuitSimulation simulation)
@@ -182,27 +192,33 @@ public class XiaoCircuitTests
         return Assert.Single(lines);
     }
 
-    [Fact(DisplayName = "XIAO ESP32C3 sketch: with nothing wired, the UARTs receive nothing and I2C gets no acknowledge, as on a XIAO")]
-    public void BusUnwired()
+    [Theory(DisplayName = "XIAO sketch: with nothing wired, the UARTs receive nothing and I2C gets no acknowledge, as on a XIAO")]
+    [InlineData(EspParts.XiaoEsp32C3)]
+    [InlineData(EspParts.XiaoEsp32C6)]
+    public void BusUnwired(string type)
     {
         // tools/measurements/xiao_bus: the same line from a XIAO ESP32C3 with nothing on its pins.
-        Assert.Equal("u0=,u1=,id=FFFFFFFF,write=0,none=2", BusReport(BusBench(false)));
+        Assert.Equal("u0=,u1=,id=FFFFFFFF,write=0,none=2", BusReport(BusBench(type, false)));
     }
 
-    [Fact(DisplayName = "XIAO ESP32C3 sketch: Serial0 through the IO MUX and Serial1 through the GPIO matrix loop back over wires, and Wire reads a BME280 module on the breadboard")]
-    public void BusWired()
+    [Theory(DisplayName = "XIAO sketch: Serial0 through the IO MUX and Serial1 through the GPIO matrix loop back over wires, and Wire reads a BME280 module on the breadboard")]
+    [InlineData(EspParts.XiaoEsp32C3)]
+    [InlineData(EspParts.XiaoEsp32C6)]
+    public void BusWired(string type)
     {
-        Assert.Equal("u0=uart0,u1=uart1,id=60,write=0,none=2", BusReport(BusBench(true)));
+        Assert.Equal("u0=uart0,u1=uart1,id=60,write=0,none=2", BusReport(BusBench(type, true)));
     }
 
-    [Fact(DisplayName = "XIAO ESP32C3 in a design: a debugger halts it, and the whole design waits, until it continues; two Unos have a server each")]
-    public void Debugger()
+    [Theory(DisplayName = "XIAO in a design: a debugger halts it, and the whole design waits, until it continues; two Unos have a server each")]
+    [InlineData(EspParts.XiaoEsp32C3)]
+    [InlineData(EspParts.XiaoEsp32C6)]
+    public void Debugger(string type)
     {
-        var simulation = Bench();
+        var simulation = Bench(type);
         simulation.PowerOn();
         simulation.RunMilliseconds(5);
         var (id, stub) = Assert.Single(simulation.DebugStubs());
-        Assert.Equal(simulation.EspBoards.Keys.Single(), id);
+        Assert.Equal("xiao", id);
         stub.Attach();
         Assert.True(simulation.Halted);
         double time = simulation.Time;

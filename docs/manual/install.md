@@ -44,7 +44,7 @@ the browser, with nothing to download. That is the easiest way to use them on a 
 ## The first run of some boards
 
 Real boards have a small program built into the chip, the boot ROM, and uBoardSim runs the same one. Be online the first time you run a
-design with a Feather, a Nano ESP32, a XIAO ESP32C3, a Pico, or a Pico 2: the download starts by itself, and later runs work offline.
+design with a Feather, a Nano ESP32, a XIAO, a Pico, or a Pico 2: the download starts by itself, and later runs work offline.
 
 An Arduino Uno, Mega, Nano, or Nano Every needs no download.
 

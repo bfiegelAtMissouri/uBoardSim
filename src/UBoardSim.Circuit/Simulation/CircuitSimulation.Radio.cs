@@ -12,7 +12,8 @@ namespace UBoardSim.Circuit.Simulation;
 public sealed partial class CircuitSimulation
 {
     /// <summary>The Wi-Fi and Bluetooth of every ESP32 board that runs, by part id.</summary>
-    public IReadOnlyDictionary<string, BoardRadio> EspRadios => esps.ToDictionary(pair => pair.Key, pair => pair.Value.Radio);
+    public IReadOnlyDictionary<string, BoardRadio> EspRadios => esps.Where(pair => null != pair.Value.Radio)
+        .ToDictionary(pair => pair.Key, pair => pair.Value.Radio!);
 
     private WirelessNetwork? wifiNetwork;
 
@@ -61,7 +62,7 @@ public sealed partial class CircuitSimulation
     public BluetoothGateway OfferBluetooth(IComputerBluetooth computer)
     {
         var gateway = new BluetoothGateway(BluetoothAir, computer, address =>
-            esps.Values.FirstOrDefault(esp => address == esp.Radio.BluetoothAddress)?.PressReset());
+            esps.Values.FirstOrDefault(esp => null != esp.Radio && address == esp.Radio.BluetoothAddress)?.PressReset());
         const double StepSeconds = 0.001;
         void Step()
         {

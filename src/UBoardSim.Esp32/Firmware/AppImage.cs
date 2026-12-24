@@ -37,6 +37,10 @@ public sealed record EspChip(string Name, ushort ChipId, IReadOnlyList<(uint Sta
     public static readonly EspChip Esp32C3 = new("ESP32-C3", 5, [(0x3C00_0000, 0x3C80_0000), (0x4200_0000, 0x4280_0000)],
         0, 199);
 
+    /// <summary>The ESP32-C6: one bus maps 16 MB of flash at 0x42000000; the bootloader is at 0. The highest revision, v0.99, is the
+    /// one esptool gives a chip of major revision 0, as Arduino's builds for it do.</summary>
+    public static readonly EspChip Esp32C6 = new("ESP32-C6", 13, [(0x4200_0000, 0x4300_0000)], 0, 99);
+
     public bool IsFlashAddress(uint address) => FlashRanges.Any(r => r.Start <= address && r.End > address);
 }
 

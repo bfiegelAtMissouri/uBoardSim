@@ -31,6 +31,7 @@ public static class DebugSetup
         PicoParts.Pico => new("arm-none-eabi-gdb", "rp2040", "pqt-gcc", "rp2040:rp2040:rpipico"),
         PicoParts.Pico2 => new("arm-none-eabi-gdb", "rp2040", "pqt-gcc", "rp2040:rp2040:rpipico2"),
         EspParts.XiaoEsp32C3 => new("riscv32-esp-elf-gdb", "esp32", "riscv32-esp-elf-gdb", "esp32:esp32:XIAO_ESP32C3"),
+        EspParts.XiaoEsp32C6 => new("riscv32-esp-elf-gdb", "esp32", "riscv32-esp-elf-gdb", "esp32:esp32:XIAO_ESP32C6"),
         EspParts.FeatherS3Tft => new("xtensa-esp32s3-elf-gdb", "esp32", "xtensa-esp-elf-gdb", "esp32:esp32:adafruit_feather_esp32s3_tft"),
         EspParts.FeatherS3ReverseTft => new("xtensa-esp32s3-elf-gdb", "esp32", "xtensa-esp-elf-gdb", "esp32:esp32:adafruit_feather_esp32s3_reversetft"),
         EspParts.NanoEsp32 => new("xtensa-esp32s3-elf-gdb", "esp32", "xtensa-esp-elf-gdb", "esp32:esp32:nano_nora"),

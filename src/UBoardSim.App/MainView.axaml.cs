@@ -832,7 +832,8 @@ public partial class MainView : UserControl
             }
             else
             {
-                FlashLoader.FromFile(localPath, EspChip.Esp32C3, XiaoEsp32C3.FlashSize);
+                bool c6 = EspParts.XiaoEsp32C6 == board.Type;
+                FlashLoader.FromFile(localPath, c6 ? EspChip.Esp32C6 : EspChip.Esp32C3, c6 ? XiaoEsp32C6.FlashSize : XiaoEsp32C3.FlashSize);
             }
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException)
@@ -1184,6 +1185,10 @@ public partial class MainView : UserControl
         {
             esp.PressReset();
         }
+        else if (simulation.C6Boards.Values.FirstOrDefault() is { } c6)
+        {
+            c6.PressReset();
+        }
         else if (simulation.Feathers.Values.FirstOrDefault() is { } feather)
         {
             feather.Board.PressReset();
@@ -1211,7 +1216,7 @@ public partial class MainView : UserControl
             {
                 continue;
             }
-            var needed = new List<FirmwareFile> { EspParts.HasEsp32S3(part.Type) ? FirmwareStore.Esp32S3Rom : FirmwareStore.Esp32C3Rom };
+            var needed = new List<FirmwareFile> { EspParts.Rom(part.Type) };
             if (EspParts.FeatherLayout(part.Type) is { } layout && null != part.Program && CircuitSimulation.IsCircuitPythonCode(part.Program))
             {
                 needed.Add(CircuitSimulation.CircuitPythonFor(layout));
@@ -1930,7 +1935,7 @@ public partial class MainView : UserControl
             if (EspParts.IsEsp(part.Type))
             {
                 EditButton(part);
-                WifiFields(editing);
+                if (EspParts.HasRadio(part.Type)) WifiFields(editing);
             }
             switch (part.Type)
             {

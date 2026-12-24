@@ -119,6 +119,18 @@ public sealed class Esp32C6Peripherals
     public readonly Esp32C6PowerClockReset Clocks = new();
     public readonly Esp32C6CacheController Cache = new();
     public readonly RegRam IoMux = new();
+
+    /// <summary>IO_MUX_GPIO0 to IO_MUX_GPIO30 as an ESP32-C6 read them at the start of an Arduino sketch's setup()
+    /// (tools/measurements/c6_pads): GPIO9, the USB pins GPIO12 and 13 at drive strength 3 (GPIO13 pulled up), UART0's GPIO16 and 17 pulled
+    /// up, and the SPI flash's pins GPIO24 to 30.</summary>
+    public static readonly uint[] IoMuxAtStart =
+    [
+        0x0802, 0x0802, 0x0A02, 0x0A02, 0x0A02, 0x0A02, 0x0A02, 0x0A02, 0x0A02, 0x0B02, 0x0A02, 0x0A02, 0x0E02, 0x0F02, 0x0A02, 0x0A02,
+        0x0B00, 0x0B00, 0x0A02, 0x0A02, 0x0A02, 0x0A02, 0x0A02, 0x0A02, 0x0700, 0x0702, 0x1702, 0x1802, 0x1702, 0x0702, 0x0702,
+    ];
+
+    /// <summary>The current a pad's output is rated for at FUN_DRV 0 to 3: about 5, 10, 20, and 40 mA, as the ESP32-C3's.</summary>
+    public int DriveMilliamps(int pin) => 5 << (int)((IoMux.Read(0x04 + 4 * (uint)pin) >> 10) & 3);
     public readonly SpiMemory Spi0 = new(false, FlashChip.Esp32C6Board);
     public readonly SpiMemory Spi1 = new(true, FlashChip.Esp32C6Board);
     public readonly Esp32C6AnalogMaster AnalogMaster = new();
@@ -308,6 +320,11 @@ public sealed class Esp32C6Peripherals
             Uart[n].FunctionClock = () => Clocks.Ram.Read(uartClock);
         }
         ConnectLines();
+        for (int pin = 0; IoMuxAtStart.Length > pin; ++pin)
+        {
+            IoMux.Set(0x04 + 4 * (uint)pin, IoMuxAtStart[pin]);
+            Gpio.SetPad(pin, IoMuxAtStart[pin]);
+        }
         // The low-power blocks appear in three entries; each device is clocked once.
         clocked = Domains.Select(c => entries.Select(e => e.Device is OffsetMappedDevice mapped ? mapped.Device : e.Device)
             .Distinct().Where(d => c == d.Clock).ToArray()).ToArray();

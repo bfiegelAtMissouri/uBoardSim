@@ -86,7 +86,7 @@ public static partial class PartArt
                 return Boards[definition.Type].Body;
             case var type when PicoParts.IsPico(type):
                 return PicoBody;
-            case EspParts.XiaoEsp32C3:
+            case var type when EspParts.IsXiao(type):
                 return XiaoBody;
             case EspParts.NanoEsp32:
                 return NanoEsp32Body;
@@ -146,7 +146,7 @@ public static partial class PartArt
             case var type when PicoParts.IsPico(type):
                 DrawPico(context, part, definition, run);
                 return;
-            case EspParts.XiaoEsp32C3:
+            case var type when EspParts.IsXiao(type):
                 DrawXiao(context, definition);
                 return;
             case EspParts.NanoEsp32:
@@ -346,7 +346,7 @@ public static partial class PartArt
         context.DrawRectangle(XiaoBrush, Outline, XiaoBody, 0.4, 0.4);
         context.DrawRectangle(Brushes.Silver, Outline, new Rect(-1.9, 1.9, 2.9, 2.2), 0.4, 0.4);
         context.DrawRectangle(Brushes.Silver, Outline, new Rect(1.6, 1.0, 4.4, 4.0), 0.1, 0.1);
-        Label(context, "ESP32-C3", new Point(2.2, 2.6), 0.5, Brushes.DimGray);
+        Label(context, EspParts.XiaoEsp32C6 == definition.Type ? "ESP32-C6" : "ESP32-C3", new Point(2.2, 2.6), 0.5, Brushes.DimGray);
         Label(context, "XIAO", new Point(2.6, 1.3), 0.55, Brushes.DimGray);
         foreach (var pin in definition.Pins)
         {

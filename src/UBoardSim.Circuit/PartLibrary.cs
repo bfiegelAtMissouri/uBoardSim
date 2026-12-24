@@ -62,7 +62,8 @@ public sealed class PartLibrary
         library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico, "Raspberry Pi Pico (RP2040)"), MicrocontrollerBoards));
         library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico2, "Raspberry Pi Pico 2 (RP2350)"), MicrocontrollerBoards));
         library.Add(Categorized(ArduinoNanoEsp32(), MicrocontrollerBoards));
-        library.Add(Categorized(XiaoEsp32C3(), MicrocontrollerBoards));
+        library.Add(Categorized(Xiao(Boards.EspParts.XiaoEsp32C3, "Seeed XIAO ESP32C3 (ESP32-C3)"), MicrocontrollerBoards));
+        library.Add(Categorized(Xiao(Boards.EspParts.XiaoEsp32C6, "Seeed XIAO ESP32C6 (ESP32-C6)"), MicrocontrollerBoards));
         library.Add(Feather(Boards.EspParts.FeatherS3Tft, "Adafruit Feather ESP32-S3 TFT"));
         library.Add(Feather(Boards.EspParts.FeatherS3ReverseTft, "Adafruit Feather ESP32-S3 Reverse TFT"));
         // The ATmega328P in its 28-pin DIP, pin 1 first (datasheet "Pin Configurations"). Its two GND pins (8 and 22)
@@ -382,10 +383,10 @@ public sealed class PartLibrary
     }
 
     /// <summary>
-    /// The Seeed Studio XIAO ESP32C3: two rows of seven pins 0.6 in apart, numbered around the board from D0 (the
+    /// A Seeed Studio XIAO, with an ESP32-C3 or an ESP32-C6: two rows of seven pins 0.6 in apart, numbered around the board from D0 (the
     /// USB connector's end) as Seeed's pin map gives them.
     /// </summary>
-    private static PartDefinition XiaoEsp32C3() => Dip(Boards.EspParts.XiaoEsp32C3, "Seeed XIAO ESP32C3 (ESP32-C3)", 6,
+    private static PartDefinition Xiao(string type, string title) => Dip(type, title, 6,
         ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "3V3", "GND", "5V"]);
 
     /// <summary>

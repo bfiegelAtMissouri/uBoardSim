@@ -7,12 +7,13 @@ using UBoardSim.Components;
 using UBoardSim.Esp32;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.C3;
+using UBoardSim.Esp32.C6;
 using UBoardSim.Esp32.Firmware;
 
 namespace UBoardSim.Circuit.Simulation;
 
 /// <summary>
-/// The ESP32 boards in a design: the Seeed Studio XIAO ESP32C3 here, the Feather ESP32-S3 boards in
+/// The ESP32 boards in a design: the Seeed Studio XIAO ESP32C3 and XIAO ESP32C6 here, the Feather ESP32-S3 boards in
 /// CircuitSimulation.Feather.cs, and the Arduino Nano ESP32 in CircuitSimulation.NanoEsp32.cs. Each runs with the other microcontrollers in turns (see the class summary), a round
 /// of its chip at a time. After each round the pads of the header pins that something is wired to drive their
 /// nets: an output (GPIO_OUT, or an output signal the GPIO matrix routes there that is modeled as a level, such as an
@@ -34,11 +35,15 @@ public sealed partial class CircuitSimulation
     public static double Esp32C3OutputOhms(int milliamps) => 660.0 / milliamps;
 
     /// <summary>The 3V3 pin of an ESP32 board: its regulator's output. The ESP32-S3's pads share the ESP32-C3's
-    /// thresholds, pull resistors, and drive (ESP32-S3 datasheet v2.2, DC characteristics).</summary>
+    /// thresholds, pull resistors, and drive (ESP32-S3 datasheet v2.2, DC characteristics), and the ESP32-C6's are taken to.</summary>
     public const double Xiao3V3Volts = 3.3;
 
     /// <summary>Every XIAO ESP32C3 that runs, by part id.</summary>
-    public IReadOnlyDictionary<string, XiaoEsp32C3> EspBoards => esps.Values.OfType<XiaoInCircuit>()
+    public IReadOnlyDictionary<string, XiaoEsp32C3> EspBoards => esps.Values.OfType<XiaoC3InCircuit>()
+        .ToDictionary(esp => esp.Id, esp => esp.Board);
+
+    /// <summary>Every XIAO ESP32C6 that runs, by part id.</summary>
+    public IReadOnlyDictionary<string, XiaoEsp32C6> C6Boards => esps.Values.OfType<XiaoC6InCircuit>()
         .ToDictionary(esp => esp.Id, esp => esp.Board);
 
     /// <summary>Every Feather ESP32-S3 board that runs, by part id.</summary>
@@ -80,7 +85,8 @@ public sealed partial class CircuitSimulation
         /// <summary>Runs one round of the chip.</summary>
         protected abstract void RunRound();
 
-        public abstract BoardRadio Radio { get; }
+        /// <summary>The board's Wi-Fi and Bluetooth; null for a board whose radios are not modeled.</summary>
+        public abstract BoardRadio? Radio { get; }
 
         /// <summary>The flash chip's contents.</summary>
         public abstract byte[] Flash { get; }
@@ -128,7 +134,7 @@ public sealed partial class CircuitSimulation
                 if (nextRadioPoll <= TimeSeconds)
                 {
                     nextRadioPoll = TimeSeconds + RadioPollSeconds;
-                    Radio.Poll();
+                    Radio?.Poll();
                 }
                 UpdatePins();
                 if (Halted)
@@ -231,8 +237,27 @@ public sealed partial class CircuitSimulation
         }
     }
 
+    /// <summary>A XIAO in the design.</summary>
+    private abstract class XiaoInCircuit(string id) : EspInCircuit(id)
+    {
+        /// <summary>The GPIO of each header pin D0 to D10.</summary>
+        public abstract int[] HeaderPins { get; }
+
+        public abstract EspChip Kind { get; }
+
+        public abstract void LoadFlash(uint offset, byte[] image);
+
+        public abstract void SetVoltage(int gpio, double volts);
+
+        public abstract void SendUsbSerial(byte[] data);
+
+        /// <summary>Calls <paramref name="sent"/> with what the board sends over USB, and has the board take its pins' levels again
+        /// after each reset.</summary>
+        public abstract void Connect(Action<byte[]> sent);
+    }
+
     /// <summary>A XIAO ESP32C3 in the design.</summary>
-    private sealed class XiaoInCircuit(string id, XiaoEsp32C3 board) : EspInCircuit(id)
+    private sealed class XiaoC3InCircuit(string id, XiaoEsp32C3 board) : XiaoInCircuit(id)
     {
         public XiaoEsp32C3 Board { get; } = board;
 
@@ -257,6 +282,75 @@ public sealed partial class CircuitSimulation
         public override BoardRadio Radio => Board.Radio;
 
         public override byte[] Flash => Chip.Bus.Flash;
+
+        public override int[] HeaderPins => XiaoEsp32C3.HeaderPins;
+
+        public override EspChip Kind => EspChip.Esp32C3;
+
+        public override void LoadFlash(uint offset, byte[] image) => Board.LoadFlash(offset, image);
+
+        public override void SetVoltage(int gpio, double volts) => Board.SetVoltage(gpio, volts);
+
+        public override void SendUsbSerial(byte[] data) => Board.SendUsbSerial(data);
+
+        public override void Connect(Action<byte[]> sent)
+        {
+            Chip.Rebooted += Reconnect;
+            Chip.UsbConsoleWritten += sent;
+        }
+
+        public override void PressReset() => Board.PressReset();
+
+        public override void PowerOn()
+        {
+            PressReset();
+            origin = Chip.Cycles;
+            Reconnect();
+        }
+    }
+
+    /// <summary>A XIAO ESP32C6 in the design, whose radios are not modeled.</summary>
+    private sealed class XiaoC6InCircuit(string id, XiaoEsp32C6 board) : XiaoInCircuit(id)
+    {
+        public XiaoEsp32C6 Board { get; } = board;
+
+        private ulong origin;
+
+        private Esp32C6 Chip => Board.Chip;
+
+        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32C6Peripherals.ReferenceHz - EdgeAge;
+
+        public override bool Halted => Chip.Execution.Halted;
+
+        protected override UBoardSim.Esp32.Peripherals.Gpio Gpio => Chip.Bus.Peripherals.Gpio;
+
+        protected override uint Pad(int gpio) => Chip.Bus.Peripherals.IoMux.Read(0x04 + 4 * (uint)gpio);
+
+        protected override int DriveMilliamps(int gpio) => Chip.Bus.Peripherals.DriveMilliamps(gpio);
+
+        protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
+
+        protected override void RunRound() => Chip.RunRound();
+
+        public override BoardRadio? Radio => null;
+
+        public override byte[] Flash => Chip.Bus.Flash;
+
+        public override int[] HeaderPins => XiaoEsp32C6.HeaderPins;
+
+        public override EspChip Kind => EspChip.Esp32C6;
+
+        public override void LoadFlash(uint offset, byte[] image) => Board.LoadFlash(offset, image);
+
+        public override void SetVoltage(int gpio, double volts) => Board.SetVoltage(gpio, volts);
+
+        public override void SendUsbSerial(byte[] data) => Board.SendUsbSerial(data);
+
+        public override void Connect(Action<byte[]> sent)
+        {
+            Chip.Rebooted += Reconnect;
+            Chip.UsbConsoleWritten += sent;
+        }
 
         public override void PressReset() => Board.PressReset();
 
@@ -335,17 +429,18 @@ public sealed partial class CircuitSimulation
             AddNanoEsp32(part);
             return;
         }
-        if (espFirmware?.Invoke(FirmwareStore.Esp32C3Rom) is not { } rom)
+        bool c6 = EspParts.XiaoEsp32C6 == part.Type;
+        string name = c6 ? "XIAO ESP32C6" : "XIAO ESP32C3";
+        if (espFirmware?.Invoke(EspParts.Rom(part.Type)) is not { } rom)
         {
-            Warnings.Add($"{part.Id}: the ESP32-C3's mask ROM is not available, so the board does nothing. The XIAO " +
-                "window (Boards > Seeed XIAO ESP32C3) downloads it.");
+            Warnings.Add($"{part.Id}: the mask ROM of the {name}'s chip is not available, so the board does nothing. Run downloads it.");
             return;
         }
-        var board = new XiaoEsp32C3(rom, NextMac());
+        XiaoInCircuit esp = c6 ? new XiaoC6InCircuit(part.Id, new XiaoEsp32C6(rom, NextMac())) : new XiaoC3InCircuit(part.Id, new XiaoEsp32C3(rom, NextMac()));
         if (null == part.Program)
         {
-            Warnings.Add($"{part.Id} has no program. Program > Load program gives it one compiled for the XIAO " +
-                "ESP32C3 (Arduino's .ino.merged.bin, or ESP-IDF's application .bin or flasher_args.json).");
+            Warnings.Add($"{part.Id} has no program. Program > Load program gives it one compiled for the {name} " +
+                "(Arduino's .ino.merged.bin, or ESP-IDF's application .bin or flasher_args.json).");
         }
         else if (!File.Exists(ProgramPath(part.Program)))
         {
@@ -355,14 +450,14 @@ public sealed partial class CircuitSimulation
         {
             try
             {
-                var plan = FlashLoader.FromFile(ProgramPath(part.Program), EspChip.Esp32C3, XiaoEsp32C3.FlashSize);
+                var plan = FlashLoader.FromFile(ProgramPath(part.Program), esp.Kind, esp.Flash.Length);
                 foreach (var flash in plan.Parts)
                 {
-                    board.LoadFlash(flash.Offset, flash.Data);
+                    esp.LoadFlash(flash.Offset, flash.Data);
                 }
-                if (FirmwareSymbols.Beside(ProgramPath(part.Program)) is { } symbols)
+                if (esp.Radio is { } radio && FirmwareSymbols.Beside(ProgramPath(part.Program)) is { } symbols)
                 {
-                    GiveRadio(part.Id, board.Radio, symbols);
+                    GiveRadio(part.Id, radio, symbols);
                 }
             }
             catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException)
@@ -370,38 +465,36 @@ public sealed partial class CircuitSimulation
                 Warnings.Add($"{part.Id}'s program {part.Program} cannot be loaded: {e.Message}");
             }
         }
-        var esp = new XiaoInCircuit(part.Id, board);
         esps[part.Id] = esp;
         RememberEspFlash(part, esp.Flash);
         roundBoards.Add(esp);
-        behaviors[part.Id] = board;
-        for (int index = 0; XiaoEsp32C3.HeaderPins.Length > index; ++index)
+        behaviors[part.Id] = esp is XiaoC6InCircuit withC6 ? withC6.Board : ((XiaoC3InCircuit)esp).Board;
+        for (int index = 0; esp.HeaderPins.Length > index; ++index)
         {
             var partPin = new PinRef(part.Id, $"D{index}");
             if (!IsWired(partPin))
             {
                 continue; // nothing on the net to drive or to read
             }
-            int gpio = XiaoEsp32C3.HeaderPins[index];
+            int gpio = esp.HeaderPins[index];
             var node = NodeOf(partPin);
             var level = Esp32C3Gpio.Input(node);
             esp.WiredPins.Add((gpio, Network.Add(new Driver(node)), level));
             level.Changed += signal => esp.Apply(gpio, signal.Level, Time);
-            // The ADC reads the net's voltage (A0 to A2 are D0 to D2; GPIO5, D3, is ADC2's channel 0).
-            node.Changed += changed => board.SetVoltage(gpio, changed.Volts);
-            analogUpdates.Add(() => board.SetVoltage(gpio, node.Volts));
+            // The ADC reads the net's voltage (A0 to A2 are D0 to D2; on the ESP32-C3, GPIO5, D3, is ADC2's channel 0).
+            node.Changed += changed => esp.SetVoltage(gpio, changed.Volts);
+            analogUpdates.Add(() => esp.SetVoltage(gpio, node.Volts));
         }
-        board.Chip.Rebooted += esp.Reconnect;
         // The Serial Monitor: the board's USB serial port, the computer's only link to the chip (UART0 goes to D6 and
         // D7, not to the USB connector).
-        var serial = new ByteSerialConnection(text => board.SendUsbSerial(System.Text.Encoding.Latin1.GetBytes(text)));
-        board.Chip.UsbConsoleWritten += data =>
+        var serial = new ByteSerialConnection(text => esp.SendUsbSerial(System.Text.Encoding.Latin1.GetBytes(text)));
+        esp.Connect(data =>
         {
             foreach (byte value in data)
             {
                 serial.Receive(value);
             }
-        };
+        });
         terminals[part.Id] = serial;
         Terminal ??= serial;
     }

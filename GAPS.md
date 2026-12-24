@@ -1553,9 +1553,11 @@ ESP32-S3 TFT and Reverse TFT, the Nano ESP32, and the MKS DLC32 open from the Bo
 each with its own program loader and run loop, and their pins reach no net. All but the DLC32
 are also parts on the breadboard; a lab built on the DLC32 cannot be simulated with its circuit.
 
-- **B1. The ESP32 boards on the breadboard.** The XIAO ESP32C3 (`CircuitSimulation.Esp.cs`), the Feather ESP32-S3 TFT
+- **B1. The ESP32 boards on the breadboard.** The XIAO ESP32C3 and XIAO ESP32C6 (`CircuitSimulation.Esp.cs`), the Feather ESP32-S3 TFT
   and Reverse TFT (`CircuitSimulation.Feather.cs`), and the Arduino Nano ESP32 (`CircuitSimulation.NanoEsp32.cs`) are on
-  the breadboard. The MKS DLC32 is not, though its classic ESP32 has its UARTs, I2C, SPI, I2S, and RMT on its pads
+  the breadboard. The XIAO ESP32C6 has no Wi-Fi or Bluetooth, no window of its own, and no drawn LED (GPIO15; which level lights it is not
+  known here); its pads' thresholds, pulls, and drive are the ESP32-C3's, not checked against its data sheet; and the ESP32-C6-DevKitC-1 is
+  simulated but not in the parts list. The MKS DLC32 is not, though its classic ESP32 has its UARTs, I2C, SPI, I2S, and RMT on its pads
   (ESP32-10). The Fio is simulated but not in the parts list either. On the Feathers:
   - SPI2, SPI3, and the RMT's transmitters drive the pins edge by edge, and SPI reads MISO from its pin (S3-17, S3-18). A
     chip select, clock, or data line wired on the breadboard makes every transfer on that bus go bit by bit, the board's
@@ -1624,9 +1626,11 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   boards, and Adafruit's M0 boards use the family. The RP2040's Cortex-M0+ core serves it; the chip's peripherals
   (SERCOM, TC, TCC, the generic clocks, EIC, the event system, DMAC, ADC, DAC, and USB) are new work, from the data sheet
   and then checked on two QT Py boards.
-- **P7. Camera module and microphones.** After Adafruit's breakouts, chosen when they are built: a camera on the ESP32-S3's
+- **P7. Camera module, microphones, and small speakers.** After Adafruit's breakouts, chosen when they are built: a camera on the ESP32-S3's
   camera controller (candidate: the OV5640), and microphones with PDM (MP34DT01), I2S (SPH0645), and analog outputs
   (MAX4466 and MAX9814). A touchscreen is there already: the 2.8 in ILI9341 with the FT6206.
+  Small speakers (an 8 ohm, 1 W oval one) come with the amplifiers that drive them, one with an analog input (PAM8302)
+  and one with an I2S input (MAX98357A). The piezo buzzer is on the breadboard already.
 - **P8. Bare chips that are not DIPs.** A microcontroller in a surface-mount package (an RP2040, RP2350, ESP32-S3, ESP32-C3, ESP32-C6,
   or ATmega4809, among others) on a plain breakout board, for the breadboard: a "virtual DIP", with the package's pins split between
   two sides. Its name, its drawing, and its properties must say that no such DIP exists, and give the real package and each pin's number on
@@ -1804,23 +1808,24 @@ accuracy or appearance.
 
 ## Order of work
 
-What the simulator's own code still needs, first to last:
+What the simulator's own code still needs, first to last. Items 1 to 8 need no board that is not at hand; items 9 to 12 wait for one,
+and move up when it comes.
 
-1. The ESP32-S3: the other S3 entries.
-2. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
+1. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
+2. Small leftovers on the boards at hand, the Feathers first: what is left of B1 for the Feathers and the XIAOs, D4 and D6 on the Feather,
+   the component limits, G24, M4, and the circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
+3. The ESP32-S3: the other S3 entries.
+4. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
    The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-3. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-4. Small leftovers on the boards at hand: the component limits, D4 and D6 on the Feather, G24, M4, what is left of B1 for the Feathers
-   and the XIAO, and the circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
-5. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
-6. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
-   SD/MMC host), then the other ESP32 entries.
-7. Small leftovers for boards on their way: the Arduino Nano ESP32 (S3-25), and D6 and B1 for the classic ESP32 (an ESP32-DevKitC-32E).
-8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
-9. The SAMD21 (P6), checked on the QT Py boards.
-10. A camera module and microphones (P7).
-11. Bare chips on breakout boards (P8).
-12. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
+5. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+6. Bare chips on breakout boards (P8), the RP2040 first.
+7. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
+8. A camera module, microphones, and small speakers with their amplifiers (P7), from their data sheets.
+9. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
+   SD/MMC host), then the other ESP32 entries, and D6 and B1 for that board.
+10. The Arduino Nano ESP32 (S3-25), checked on one.
+11. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+12. The SAMD21 (P6), checked on the QT Py boards.
 13. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:

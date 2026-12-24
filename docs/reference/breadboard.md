@@ -8,6 +8,7 @@ How each board, chip, and part of the parts list behaves in a design. [The app](
   - [Arduino Nano Every](#arduino-nano-every)
   - [Raspberry Pi Pico and Pico 2](#raspberry-pi-pico-and-pico-2)
   - [Seeed XIAO ESP32C3](#seeed-xiao-esp32c3)
+  - [Seeed XIAO ESP32C6](#seeed-xiao-esp32c6)
   - [Arduino Nano ESP32](#arduino-nano-esp32)
   - [Adafruit Feathers](#adafruit-feathers)
   - [The Feather sensor example](#the-feather-sensor-example)
@@ -35,7 +36,7 @@ How each board, chip, and part of the parts list behaves in a design. [The app](
 ## Boards
 
 The boards are the Uno R3, the Mega 2560 R3, the Nano, the Nano Every, the Raspberry Pi Pico, the Raspberry
-Pi Pico 2, the Arduino Nano ESP32, the Seeed XIAO ESP32C3, and the Adafruit Feather ESP32-S3 TFT and Reverse TFT. The
+Pi Pico 2, the Arduino Nano ESP32, the Seeed XIAO ESP32C3 and XIAO ESP32C6, and the Adafruit Feather ESP32-S3 TFT and Reverse TFT. The
 Mega's headers are in the Uno's places, with the communication header, A8 to A15, and the double header (D22 to D53)
 added; its SPI is on D50 to D53. The Nano has 30 legs 0.6 in apart and sits across the breadboard's center gap; A6 and
 A7 are analog inputs only. The Fio is simulated but not yet in the parts list.
@@ -92,6 +93,13 @@ and a pin with no pull and nothing driving it reads low. The Serial Monitor show
 port (Arduino's Serial, and the ROM's and bootloader's messages) and sends to it; Run > Press Reset presses RESET.
 The board runs a round of its chip at a time (64 instructions, or 3.2 µs while the core waits) in turns with the
 design's other microcontrollers. See GAPS.md, B1, for what does not reach the pins yet.
+
+### Seeed XIAO ESP32C6
+
+The XIAO ESP32C6 has the XIAO ESP32C3's shape and pin names, and works as described above, with an ESP32-C6 whose header pins D0 to D10
+are GPIO0, 1, 2, 21, 22, 23, 16, 17, 19, 20, and 18. It runs programs compiled for the XIAO ESP32C6, with the ESP32-C6's mask ROM, which
+Run downloads the first time. The pads start as an ESP32-C6's did at the start of an Arduino sketch (tools/measurements/c6_pads), and take
+the ESP32-C3's thresholds, pulls, and drive. Its Wi-Fi and Bluetooth are not modeled, and the board's drawing does not show its LED.
 
 ### Arduino Nano ESP32
 

@@ -8,7 +8,7 @@ file again after you build it anew.
 | Uno, Mega 2560, Nano, Nano Every, and AVR chips | `.hex`, or an assembly source file (`.S`, `.s`, `.asm`) |
 | Raspberry Pi Pico, Pico 2 | `.uf2` |
 | Feather ESP32-S3 TFT, Reverse TFT | `code.py`, or a compiled program as for the XIAO |
-| XIAO ESP32C3, Nano ESP32 | `.ino.merged.bin` from the Arduino IDE, or ESP-IDF's build |
+| XIAO ESP32C3 and ESP32C6, Nano ESP32 | `.ino.merged.bin` from the Arduino IDE, or ESP-IDF's build |
 
 ## From the Arduino IDE
 

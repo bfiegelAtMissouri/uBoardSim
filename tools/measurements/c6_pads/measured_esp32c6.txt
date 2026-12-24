@@ -1,0 +1,45 @@
+C6Pads
+GPIO_ENABLE 00000000
+start GPIO0 0802
+start GPIO1 0802
+start GPIO2 0a02
+start GPIO3 0a02
+start GPIO4 0a02
+start GPIO5 0a02
+start GPIO6 0a02
+start GPIO7 0a02
+start GPIO8 0a02
+start GPIO9 0b02
+start GPIO10 0a02
+start GPIO11 0a02
+start GPIO12 0e02
+start GPIO13 0f02
+start GPIO14 0a02
+start GPIO15 0a02
+start GPIO16 0b00
+start GPIO17 0b00
+start GPIO18 0a02
+start GPIO19 0a02
+start GPIO20 0a02
+start GPIO21 0a02
+start GPIO22 0a02
+start GPIO23 0a02
+start GPIO24 0700
+start GPIO25 0702
+start GPIO26 1702
+start GPIO27 1802
+start GPIO28 1702
+start GPIO29 0702
+start GPIO30 0702
+GPIO0 1a02 reads -1 1b02 reads 1 1a82 reads 0 1a02 reads 1
+GPIO1 1a02 reads -1 1b02 reads 1 1a82 reads 0 1a02 reads 1
+GPIO2 1a02 reads -1 1b02 reads 1 1a82 reads 0 1a02 reads 1
+GPIO16 1a00 reads -1 1b00 reads 1 1a80 reads 1 1a00 reads 1
+GPIO17 1a00 reads -1 1b00 reads 1 1a80 reads 1 1a00 reads 1
+GPIO18 1a02 reads -1 1b02 reads 1 1a82 reads 0 1a02 reads 1
+GPIO19 1a02 reads -1 1b02 reads 1 1a82 reads 0 1a02 reads 1
+GPIO20 1a02 reads -1 1b02 reads 1 1a82 reads 0 1a02 reads 1
+GPIO21 1a02 reads -1 1b02 reads 1 1a82 reads 0 1a02 reads 1
+GPIO22 1a02 reads -1 1b02 reads 1 1a82 reads 0 1a02 reads 1
+GPIO23 1a02 reads -1 1b02 reads 1 1a82 reads 0 1a02 reads 1
+end
