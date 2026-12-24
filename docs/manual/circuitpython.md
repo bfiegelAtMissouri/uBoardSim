@@ -11,6 +11,7 @@ A real Feather shows up as a drive named CIRCUITPY. Here, the folder that holds 
 my-project/
     code.py
     settings.toml       (optional: the Wi-Fi name and password)
+    helper.py           (optional: a module of your own that code.py imports)
     lib/
         adafruit_bme280/
         ...
@@ -19,8 +20,8 @@ my-project/
 Select the Feather, press **Load program**, and choose the `code.py`.
 
 - **Edit program**, in the Feather's settings, opens the file.
-- **Saving it restarts the program** while the design runs.
-- **A changed library** needs **Stop** and **Run**.
+- **Saving it restarts the program** while the design runs. So does saving `settings.toml`, a module of your own, or a file in `lib`.
+- **Other files** beside `code.py`, such as pictures and data, stay on your computer. A program can open those in `lib`.
 
 To move a project to a real Feather, copy the contents of the folder to its CIRCUITPY drive.
 

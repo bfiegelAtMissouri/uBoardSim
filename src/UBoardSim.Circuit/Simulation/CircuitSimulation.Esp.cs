@@ -99,11 +99,36 @@ public sealed partial class CircuitSimulation
         /// <summary>Starts the board again, as its RESET button does.</summary>
         public abstract void PressReset();
 
-        /// <summary>Holds the board's RESET button down (true) or lets it go. A board that is not drawn with the button starts again
-        /// when it goes down.</summary>
+        // A low reset line resets the chip once, which frees its pins; the chip starts when the line is high again.
+        private bool resetAsked, buttonDown;
+
+        /// <summary>How long the chip has stood in reset, which its own cycles do not count.</summary>
+        protected double HeldSeconds { get; set; }
+
+        /// <summary>Whether the chip's reset line is low.</summary>
+        protected virtual bool ResetLow => buttonDown;
+
+        /// <summary>The chip's reset line went low.</summary>
+        protected void AskReset() => resetAsked = true;
+
+        /// <summary>Holds the board's RESET button down (true) or lets it go.</summary>
         public virtual void HoldResetButton(bool down)
         {
-            if (down) PressReset();
+            if (down && !ResetLow) AskReset();
+            buttonDown = down;
+        }
+
+        /// <summary>Resets the chip when its reset line has gone low, and passes the time while it stays so: then true.</summary>
+        protected bool StandsInReset()
+        {
+            if (resetAsked)
+            {
+                resetAsked = false;
+                PressReset();
+            }
+            if (!ResetLow) return false;
+            HeldSeconds += Math.Max(Limit - TimeSeconds, 1e-9);
+            return true;
         }
 
         // The access point's and its clients' timers (DHCP, TCP) and Bluetooth's connections, in the board's time.
@@ -270,6 +295,31 @@ public sealed partial class CircuitSimulation
 
         public abstract void SendUsbSerial(byte[] data);
 
+        /// <summary>The BOOT button's contact to ground, when something is wired to its pin; null when the pin has only the button.
+        /// </summary>
+        public Driver? BootButton { get; set; }
+
+        /// <summary>Whether the BOOT button is down.</summary>
+        public bool BootHeld { get; private set; }
+
+        public void HoldBootButton(bool down)
+        {
+            BootHeld = down;
+            if (null == BootButton) SetBoot(down);
+            else if (down) BootButton.Drive(0, ClosedOhms);
+            else BootButton.Release();
+        }
+
+        /// <summary>Holds the BOOT button's pin low, or lets it go.</summary>
+        protected abstract void SetBoot(bool down);
+
+        /// <summary>The chip's pins are new after a reset.</summary>
+        protected void Restarted()
+        {
+            Reconnect();
+            if (BootHeld && null == BootButton) SetBoot(true);
+        }
+
         /// <summary>Calls <paramref name="sent"/> with what the board sends over USB, and has the board take its pins' levels again
         /// after each reset.</summary>
         public abstract void Connect(Action<byte[]> sent);
@@ -284,7 +334,7 @@ public sealed partial class CircuitSimulation
 
         private Esp32C3 Chip => Board.Chip;
 
-        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32C3Peripherals.ReferenceHz - EdgeAge;
+        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32C3Peripherals.ReferenceHz - EdgeAge + HeldSeconds;
 
         public override bool Halted => Chip.Execution.Halted;
 
@@ -296,7 +346,12 @@ public sealed partial class CircuitSimulation
 
         protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
 
-        protected override void RunRound() => Chip.RunRound();
+        protected override void RunRound()
+        {
+            if (!StandsInReset()) Chip.RunRound();
+        }
+
+        protected override void SetBoot(bool down) => Board.SetBootButton(down);
 
         public override BoardRadio Radio => Board.Radio;
 
@@ -314,7 +369,7 @@ public sealed partial class CircuitSimulation
 
         public override void Connect(Action<byte[]> sent)
         {
-            Chip.Rebooted += Reconnect;
+            Chip.Rebooted += Restarted;
             Chip.UsbConsoleWritten += sent;
         }
 
@@ -324,6 +379,7 @@ public sealed partial class CircuitSimulation
         {
             PressReset();
             origin = Chip.Cycles;
+            HeldSeconds = 0;
             Reconnect();
         }
     }
@@ -337,7 +393,7 @@ public sealed partial class CircuitSimulation
 
         private Esp32C6 Chip => Board.Chip;
 
-        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32C6Peripherals.ReferenceHz - EdgeAge;
+        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32C6Peripherals.ReferenceHz - EdgeAge + HeldSeconds;
 
         public override bool Halted => Chip.Execution.Halted;
 
@@ -349,7 +405,12 @@ public sealed partial class CircuitSimulation
 
         protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
 
-        protected override void RunRound() => Chip.RunRound();
+        protected override void RunRound()
+        {
+            if (!StandsInReset()) Chip.RunRound();
+        }
+
+        protected override void SetBoot(bool down) => Board.SetBootButton(down);
 
         public override BoardRadio? Radio => null;
 
@@ -367,7 +428,7 @@ public sealed partial class CircuitSimulation
 
         public override void Connect(Action<byte[]> sent)
         {
-            Chip.Rebooted += Reconnect;
+            Chip.Rebooted += Restarted;
             Chip.UsbConsoleWritten += sent;
         }
 
@@ -377,6 +438,7 @@ public sealed partial class CircuitSimulation
         {
             PressReset();
             origin = Chip.Cycles;
+            HeldSeconds = 0;
             Reconnect();
         }
     }
@@ -388,23 +450,7 @@ public sealed partial class CircuitSimulation
 
         private ulong origin;
 
-        // A low reset line resets the chip once, which frees its pins; the chip starts when the line is high again.
-        private bool resetAsked, buttonDown;
-        private double heldSeconds;
-
-        /// <summary>Whether the chip's reset line is low.</summary>
-        protected virtual bool ResetLow => buttonDown;
-
-        /// <summary>The chip's reset line went low.</summary>
-        protected void AskReset() => resetAsked = true;
-
-        public override void HoldResetButton(bool down)
-        {
-            if (down && !ResetLow) AskReset();
-            buttonDown = down;
-        }
-
-        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32S3Peripherals.CpuHz - EdgeAge + heldSeconds;
+        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32S3Peripherals.CpuHz - EdgeAge + HeldSeconds;
 
         public override bool Halted => Chip.Execution.Halted;
 
@@ -425,16 +471,7 @@ public sealed partial class CircuitSimulation
 
         protected override void RunRound()
         {
-            if (resetAsked)
-            {
-                resetAsked = false;
-                PressReset();
-            }
-            if (ResetLow)
-            {
-                heldSeconds += Math.Max(Limit - TimeSeconds, 1e-9);
-                return;
-            }
+            if (StandsInReset()) return;
             // An idle chip skips no further than its turn.
             double left = (Limit - TimeSeconds) * Esp32S3Peripherals.CpuHz;
             Chip.IdleChunk = (ulong)Math.Clamp(left, 64, 4096);
@@ -445,7 +482,7 @@ public sealed partial class CircuitSimulation
         public override void PowerOn()
         {
             origin = Chip.Cycles;
-            heldSeconds = 0;
+            HeldSeconds = 0;
             Reconnect();
         }
     }
@@ -532,6 +569,7 @@ public sealed partial class CircuitSimulation
             var node = NodeOf(partPin);
             var level = Esp32C3Gpio.Input(node);
             esp.WiredPins.Add((gpio, Network.Add(new Driver(node)), level));
+            if (XiaoEsp32C3.BootButton == gpio && !c6) esp.BootButton = Network.Add(new Driver(node));
             level.Changed += signal => esp.Apply(gpio, signal.Level, Time);
             // The ADC reads the net's voltage (A0 to A2 are D0 to D2; on the ESP32-C3, GPIO5, D3, is ADC2's channel 0).
             node.Changed += changed => esp.SetVoltage(gpio, changed.Volts);

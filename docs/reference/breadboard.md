@@ -90,7 +90,8 @@ While the pin is not an output, the net reaches it through the datasheet's thres
 at or above 2.475 V) and reaches the ADC as a voltage. The pads start as a XIAO's did at the start of an Arduino
 sketch (tools/measurements/c3_pads): GPIO9, 20, and 21 (D9, D7, and D6) pulled up, the other header pins with no pull,
 and a pin with no pull and nothing driving it reads low. The Serial Monitor shows what the board sends over its USB
-port (Arduino's Serial, and the ROM's and bootloader's messages) and sends to it; Run > Press Reset presses RESET.
+port (Arduino's Serial, and the ROM's and bootloader's messages) and sends to it; Run > Press Reset presses RESET. The R button on the drawing holds the board in reset while it is down, and B, BOOT, pulls GPIO9
+(D9) low: down while the board starts, it leaves the ROM waiting for a download.
 The board runs a round of its chip at a time (64 instructions, or 3.2 µs while the core waits) in turns with the
 design's other microcontrollers. See GAPS.md, B1, for what does not reach the pins yet.
 

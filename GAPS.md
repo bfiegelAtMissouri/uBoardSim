@@ -1567,8 +1567,8 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     wired loopbacks and a BME280. Only the unwired case was measured on a Feather (tools/measurements/feather_bus).
   - The STEMMA QT socket is powered from 3V whatever TFT_I2C_POWER is; on the board that pin switches the socket's supply and the
     pull-ups (which are simulated).
-  - Saving a CircuitPython program while the design runs reloads it; saving another file of its folder (settings.toml, or one in
-    lib) does not, as it would on a real CIRCUITPY drive.
+  - Of a CircuitPython program's folder, only settings.toml, boot.py, lib, and the modules the program imports go to the CIRCUITPY drive. Another
+    file (a picture or data beside code.py) does not, and what the program writes to its drive does not come back.
   - Wi-Fi joins at the driver's edge (S3-24). Three ESP32 boards and the simulator gave the same events and reasons at
     about the same times (tools/measurements/wifi_boards). Not simulated: ESP-NOW, promiscuous mode, a signal that
     weakens, and frames on the air (a beacon is not sent). A program asks its access point's driver, not
@@ -1597,8 +1597,8 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     (tools/measurements/xiao_bus); the wired line is not checked on a XIAO.
   - FUN_IE (IO_MUX bit 9) is storage: a pin with it clear still reads its level in GPIO_IN. GPIO0, 1, 11, 18, and
     19 start with it clear on the XIAO; what GPIO_IN reads on them is not measured.
-  - The BOOT and RESET buttons are not on the drawing (Run > Press Reset presses RESET), and the board is always
-    powered from USB.
+  - The board is always powered from USB. Which of its two buttons is RESET, and how BOOT pulls GPIO9 low (here straight to ground), were
+    not checked against a schematic.
 - **B2. Speed.** In a Release build a sketch that polls in a loop without sleeping runs about 3 times slower than
   real time on the Pico and about 10 times slower on the Pico 2 (the chips' own speed: the breadboard adds 10 to 15%).
   A sketch that waits in delay() sleeps its cores, which the simulator skips ahead. The XIAO ESP32C3 ran its

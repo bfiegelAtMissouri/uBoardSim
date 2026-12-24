@@ -53,6 +53,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private (UBoardSim.Esp32.Boards.FeatherEsp32S3Tft Board, UBoardSim.Esp32.Boards.FeatherButton Button)? heldFeatherButton;
     private PicoBoard? heldBootsel;
     private (UBoardSim.Circuit.Simulation.CircuitSimulation Simulation, string Id)? heldReset;
+    private (UBoardSim.Circuit.Simulation.CircuitSimulation Simulation, string Id)? heldBoot;
     private PinRef? hoverPin;
     private Netlist? netlist;
     private bool moved;
@@ -842,7 +843,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     /// </summary>
     private void KeepPressed()
     {
-        if (null == pressedKey && null == pressedButton && null == heldControl && null == heldFeatherButton && null == heldBootsel && null == heldReset && null == heldPin)
+        if (null == pressedKey && null == pressedButton && null == heldControl && null == heldFeatherButton && null == heldBootsel && null == heldReset && null == heldBoot && null == heldPin)
         {
             return;
         }
@@ -852,6 +853,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         heldFeatherButton = null;
         heldBootsel = null;
         heldReset = null;
+        heldBoot = null;
         heldPin = null;
         Status?.Invoke("Held down. Click it without Shift to let it go.");
     }
@@ -901,6 +903,12 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             heldReset.Value.Simulation.HoldReset(heldReset.Value.Id, false);
             heldReset = null;
+            InvalidateVisual();
+        }
+        if (null != heldBoot)
+        {
+            heldBoot.Value.Simulation.HoldBoot(heldBoot.Value.Id, false);
+            heldBoot = null;
             InvalidateVisual();
         }
         gesture = Gesture.None;
@@ -1173,6 +1181,20 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         if (Run?.Part<UBoardSim.Esp32.Boards.ArduinoNanoEsp32>(part.Id) is not null && PartArt.NanoEsp32Reset.Contains(local))
         {
             return HoldReset(part);
+        }
+        if (UBoardSim.Circuit.Boards.EspParts.IsXiao(part.Type))
+        {
+            if (PartArt.XiaoReset.Contains(local))
+            {
+                return HoldReset(part);
+            }
+            if (PartArt.XiaoBoot.Contains(local) && true == Run?.Simulation.HoldBoot(part.Id, true))
+            {
+                heldBoot = (Run.Simulation, part.Id);
+                gesture = Gesture.PressKey;
+                InvalidateVisual();
+                return true;
+            }
         }
         if ("pushbutton" == part.Type && Run?.Pushbutton(part.Id) is { } button)
         {

@@ -210,29 +210,11 @@ public sealed partial class CircuitSimulation
         Terminal ??= serial;
     }
 
-    /// <summary>
-    /// The CIRCUITPY drive's files for a CircuitPython program: the program as code.py, and settings.toml (the Wi-Fi
-    /// network's name and password, among others) and the files of the lib folder beside it, as a student's copy of the
-    /// drive holds them.
-    /// </summary>
+    /// <summary>The CIRCUITPY drive's files for a CircuitPython program (see <see cref="CircuitPythonFolder"/>).</summary>
     private static Dictionary<string, byte[]> DriveFiles(string program)
     {
-        var files = new Dictionary<string, byte[]> { ["code.py"] = File.ReadAllBytes(program) };
-        string folder = Path.GetDirectoryName(Path.GetFullPath(program)) ?? "";
-        string settings = Path.Combine(folder, "settings.toml");
-        if (File.Exists(settings))
-        {
-            files["settings.toml"] = File.ReadAllBytes(settings);
-        }
-        string lib = Path.Combine(folder, "lib");
-        if (Directory.Exists(lib))
-        {
-            foreach (string path in Directory.EnumerateFiles(lib, "*", SearchOption.AllDirectories))
-            {
-                string relative = Path.GetRelativePath(Path.GetDirectoryName(lib)!, path).Replace('\\', '/');
-                files[relative] = File.ReadAllBytes(path);
-            }
-        }
+        var files = CircuitPythonFolder.Files(program).ToDictionary(file => file.Drive, file => File.ReadAllBytes(file.Local));
+        files["code.py"] = File.ReadAllBytes(program);
         return files;
     }
 }

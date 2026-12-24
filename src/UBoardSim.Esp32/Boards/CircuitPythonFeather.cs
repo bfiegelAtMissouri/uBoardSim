@@ -150,9 +150,14 @@ public sealed class CircuitPythonFeather : FeatherSession
         UseDrive(drive => drive.WriteAllText(path, text), true, done);
 
     /// <summary>Saves files to the CIRCUITPY drive by path, making the folders they need.</summary>
-    public void SaveFiles(IReadOnlyList<(string Path, byte[] Bytes)> files, Action<bool>? done = null) =>
+    public void SaveFiles(IReadOnlyList<(string Path, byte[] Bytes)> files, Action<bool>? done = null) => ChangeFiles(files, [], done);
+
+    /// <summary>Saves files to the CIRCUITPY drive as <see cref="SaveFiles"/> does, and deletes others.</summary>
+    public void ChangeFiles(IReadOnlyList<(string Path, byte[] Bytes)> files, IReadOnlyList<string> deleted, Action<bool>? done = null) =>
         UseDrive(drive =>
         {
+            foreach (string path in deleted)
+                if (drive.FileExists(path)) drive.Delete(path);
             foreach (var (path, bytes) in files)
             {
                 int slash = path.LastIndexOf('/');

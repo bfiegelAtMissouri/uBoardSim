@@ -235,4 +235,46 @@ public class XiaoCircuitTests
         project.Parts.Add(new PartInstance { Id = "a", Type = "arduino-uno-r3", X = 0, Y = 50 });
         Assert.Equal(["a", "b"], new CircuitSimulation(project, PartLibrary.Builtin()).DebugStubs().Select(entry => entry.Id));
     }
+
+    [Theory(DisplayName = "XIAO part: RESET holds the board while it is down, and BOOT down as it comes up leaves the ROM waiting for a download")]
+    [InlineData(EspParts.XiaoEsp32C3, false)]
+    [InlineData(EspParts.XiaoEsp32C3, true)]
+    [InlineData(EspParts.XiaoEsp32C6, false)]
+    public void Buttons(string type, bool bootWired)
+    {
+        var (rom, program) = Firmware(type, "SKETCH");
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "xiao", Type = type, X = 0, Y = 0, Program = program });
+        project.Parts.Add(new PartInstance { Id = "load", Type = "resistor", X = 100, Y = 0, Legs = new() { ["1"] = new(100, 0), ["2"] = new(110, 0) }, Params = new() { ["ohms"] = Project.Value(1e6) } });
+        // GPIO9, BOOT's pin, is D9 on the XIAO ESP32C3.
+        project.Wires.Add(new Wire { From = bootWired ? "xiao.D9" : "xiao.D1", To = "load.1" });
+        project.Wires.Add(new Wire { From = "load.2", To = "xiao.3V3" });
+        var simulation = new CircuitSimulation(project, Library, espFirmware: _ => rom);
+        var said = new System.Text.StringBuilder();
+        simulation.Terminal!.LineReceived += line => said.AppendLine(line);
+        simulation.PowerOn();
+        simulation.RunMilliseconds(700);
+        Assert.NotEqual(0, said.Length);
+
+        Assert.True(simulation.HoldReset("xiao", true) && simulation.ResetHeld("xiao"));
+        simulation.RunMilliseconds(5);
+        int before = said.Length;
+        simulation.RunMilliseconds(300);
+        Assert.Equal(before, said.Length);
+        Assert.Equal(1.005, simulation.Time, 6);
+
+        Assert.True(simulation.HoldBoot("xiao", true) && simulation.BootHeld("xiao"));
+        simulation.HoldReset("xiao", false);
+        simulation.RunMilliseconds(300);
+        // With GPIO8 low as well, which floats here, the ESP32-C3's ROM takes only USB.
+        Assert.Matches("waiting for download|wait usb download", said.ToString()[before..]);
+        simulation.HoldBoot("xiao", false);
+
+        before = said.Length;
+        simulation.HoldReset("xiao", true);
+        simulation.RunMilliseconds(5);
+        simulation.HoldReset("xiao", false);
+        simulation.RunMilliseconds(700);
+        Assert.Contains("SPI_FAST_FLASH_BOOT", said.ToString()[before..]);
+    }
 }

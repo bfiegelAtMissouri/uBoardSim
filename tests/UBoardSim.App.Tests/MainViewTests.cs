@@ -437,8 +437,22 @@ public class MainViewTests
             }
         }
         Assert.True(sawOn && sawOff);
+        // Its buttons: RESET holds it, with the LED dark, and BOOT can be held down too.
+        Gui.Settle();
+        var origin = view.Board.PartBounds(project.Part("xiao")).TopLeft - PartArt.Body(PartLibrary.Builtin().Definition(UBoardSim.Circuit.Boards.EspParts.XiaoEsp32C3)).TopLeft;
+        Point At(Rect button) => WindowPoint(window, button.Center + origin);
+        window.MouseDown(At(PartArt.XiaoBoot), MouseButton.Left, RawInputModifiers.Shift);
+        window.MouseUp(At(PartArt.XiaoBoot), MouseButton.Left, RawInputModifiers.Shift);
+        window.MouseDown(At(PartArt.XiaoReset), MouseButton.Left);
+        view.Runner.Advance(100);
+        Assert.Equal((true, true, false), (view.Runner.Simulation.ResetHeld("xiao"), view.Runner.Simulation.BootHeld("xiao"), led.IsOn));
         Gui.Settle();
         Gui.Screenshot(window, "xiao-breadboard");
+        window.MouseUp(At(PartArt.XiaoReset), MouseButton.Left);
+        Assert.False(view.Runner.Simulation.ResetHeld("xiao"));
+        window.MouseDown(At(PartArt.XiaoBoot), MouseButton.Left);
+        window.MouseUp(At(PartArt.XiaoBoot), MouseButton.Left);
+        Assert.False(view.Runner.Simulation.BootHeld("xiao"));
         view.Stop();
     });
 

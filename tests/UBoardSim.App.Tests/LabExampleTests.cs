@@ -502,7 +502,7 @@ public class LabExampleTests
         }
     }
 
-    [Fact(DisplayName = "Feather: saving code.py while the design runs has CircuitPython start it anew, once for each change")]
+    [Fact(DisplayName = "Feather: saving code.py while the design runs has CircuitPython start it anew, once for each change, as does saving a module it imports or one in lib, or deleting one")]
     public void ReloadOnSave()
     {
         string? romPath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF"), imagePath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_CIRCUITPYTHON");
@@ -534,7 +534,34 @@ public class LabExampleTests
             File.WriteAllText(code, "import time\nwhile True:\n    print('second')\n    time.sleep(0.2)\n");
             File.SetLastWriteTimeUtc(code, DateTime.UtcNow.AddSeconds(2)); // a later save, whatever the file system's resolution
             Until("second");
-            Assert.Contains("runs it anew", Assert.Single(told));
+            Assert.Contains("code.py was saved, so CircuitPython runs", Assert.Single(told));
+
+            // A module beside the program that it comes to import, one of lib, and an unrelated file.
+            string folder = Path.GetDirectoryName(code)!, module = Path.Combine(folder, "helper.py"), library = Path.Combine(folder, "lib", "word.py");
+            int saves = 2;
+            void Save(string path, string text)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, text);
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(2 * ++saves));
+            }
+            Save(library, "WORD = 'third'\n");
+            Save(module, "import word\ndef say():\n    print(word.WORD)\n");
+            Save(Path.Combine(folder, "unrelated.py"), "print('unrelated')\n");
+            Save(code, "import time, helper\nwhile True:\n    helper.say()\n    time.sleep(0.2)\n");
+            Until("third");
+            Save(library, "WORD = 'fourth'\n");
+            Until("fourth");
+            Save(module, "def say():\n    print('fifth')\n");
+            Until("fifth");
+            Assert.Contains("helper.py was saved", told[^1]);
+            File.Delete(module);
+            Until("no module named 'helper'");
+            Assert.Contains("helper.py was deleted", told[^1]);
+            string? unrelated = "not asked";
+            ((UBoardSim.Esp32.Boards.CircuitPythonFeather)simulation.Feathers["feather"]).ReadFile("unrelated.py", text => unrelated = text);
+            for (int t = 0; 100 > t && "not asked" == unrelated; ++t) simulation.RunMilliseconds(20);
+            Assert.Null(unrelated);
         }
         finally
         {

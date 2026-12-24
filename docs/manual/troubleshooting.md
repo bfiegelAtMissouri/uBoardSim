@@ -20,7 +20,7 @@ same address cannot share a bus.
 
 ## A library is not found
 
-`ImportError: no module named ...` means that the library is not in the `lib` folder beside `code.py`. After you add it, press **Stop** and **Run**.
+`ImportError: no module named ...` means that the library is not in the `lib` folder beside `code.py`. Add it, and the program starts again.
 
 ## The design runs slowly
 

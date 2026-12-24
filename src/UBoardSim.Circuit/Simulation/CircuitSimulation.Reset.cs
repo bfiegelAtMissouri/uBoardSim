@@ -23,4 +23,15 @@ public sealed partial class CircuitSimulation
         else heldResets.Remove(partId);
         return true;
     }
+
+    /// <summary>Whether a XIAO's BOOT button is down.</summary>
+    public bool BootHeld(string partId) => esps.TryGetValue(partId, out var esp) && esp is XiaoInCircuit { BootHeld: true };
+
+    /// <summary>Holds a XIAO's BOOT button down (true), or lets it go. False when the part is not a running XIAO.</summary>
+    public bool HoldBoot(string partId, bool down)
+    {
+        if (!esps.TryGetValue(partId, out var esp) || esp is not XiaoInCircuit xiao) return false;
+        xiao.HoldBootButton(down);
+        return true;
+    }
 }
