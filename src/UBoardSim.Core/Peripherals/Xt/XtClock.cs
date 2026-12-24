@@ -102,6 +102,9 @@ public sealed class XtClock : XtPeripheral
     /// <summary>The frequency of the CPU and the peripherals, in hertz.</summary>
     public double Frequency { get; private set; }
 
+    /// <summary>The frequency of the 16/20 MHz oscillator, before the prescaler.</summary>
+    public double OscillatorHertz => fastHertz * (1 + CalibrationStep * (calibration.Value - factoryCalibration));
+
     /// <summary>The frequency of a clock on the EXTCLK pin, or 0 for none.</summary>
     public double ExternalHertz { get; set; }
 
@@ -177,7 +180,7 @@ public sealed class XtClock : XtPeripheral
 
     private double SourceHertz => Source switch
     {
-        XtClockSource.Osc20M => fastHertz * (1 + CalibrationStep * (calibration.Value - factoryCalibration)),
+        XtClockSource.Osc20M => OscillatorHertz,
         XtClockSource.ExtClk => ExternalHertz,
         _ => SlowHertz,
     };

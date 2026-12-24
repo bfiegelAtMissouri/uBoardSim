@@ -10,6 +10,9 @@ public readonly record struct XtPinDrive(bool? Level, bool? Output = null)
 {
     /// <summary>An output that only pulls low, for a line that others share.</summary>
     public static XtPinDrive OpenDrain(bool high) => new(false, !high);
+
+    /// <summary>An input, whatever the port's DIR says.</summary>
+    public static readonly XtPinDrive Input = new(null, false);
 }
 
 /// <summary>One pin of a port: what the port and the peripherals drive it with, what is outside it, and what the chip reads.
@@ -43,8 +46,30 @@ public sealed class XtPin
     /// <summary>The level as the chip's peripherals read it: inverted by INVEN, and low while the digital input is off.</summary>
     public bool Input => input;
 
+    /// <summary>Whether the port's DIR makes the pin an output, whatever a peripheral does with it.</summary>
+    public bool PortDrives => port.IsOutput(Bit);
+
     /// <summary>The voltage from outside, for the analog inputs; null where only a level is known.</summary>
-    public double? Volts { get; set; }
+    public double? Volts
+    {
+        get => volts;
+        set
+        {
+            if (volts != value)
+            {
+                volts = value;
+                VoltsChanged?.Invoke();
+            }
+        }
+    }
+
+    private double? volts;
+
+    /// <summary>Raised when <see cref="Volts"/> changes.</summary>
+    public event Action? VoltsChanged;
+
+    /// <summary>The voltage on the pin, for an analog input of a chip with this supply.</summary>
+    public double AnalogVolts(double supplyVolts) => Math.Clamp(volts ?? (level ? supplyVolts : 0), 0, supplyVolts);
 
     /// <summary>Raised when <see cref="State"/> changes.</summary>
     public event Action? StateChanged;

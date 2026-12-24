@@ -12,6 +12,7 @@ namespace UBoardSim.Core.Peripherals.Xt;
 public sealed class XtEventSignal(AvrCpu cpu, bool synchronous)
 {
     private bool level;
+    private Action<bool>? changed;
 
     public bool Synchronous => synchronous;
 
@@ -23,18 +24,37 @@ public sealed class XtEventSignal(AvrCpu cpu, bool synchronous)
             if (level != value)
             {
                 level = value;
-                Changed?.Invoke(value);
+                changed?.Invoke(value);
             }
         }
     }
 
     /// <summary>Raised with the new level.</summary>
-    public event Action<bool>? Changed;
+    public event Action<bool> Changed
+    {
+        add
+        {
+            changed += value;
+            FollowersChanged?.Invoke();
+        }
+        remove
+        {
+            changed -= value;
+            FollowersChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Whether a channel or a peripheral follows the signal. A generator need not time the edges of one that no one
+    /// follows.</summary>
+    public bool Followed => null != changed;
+
+    /// <summary>Raised when something begins or stops following the signal.</summary>
+    public event Action? FollowersChanged;
 
     /// <summary>Raises the level for a number of cycles. Nothing happens while no one follows it.</summary>
     public void Pulse(long cycles = 1)
     {
-        if (null == Changed)
+        if (!Followed)
         {
             return;
         }
@@ -90,17 +110,13 @@ public sealed class XtEvents : XtPeripheral
         }
     }
 
-    /// <summary>Gives a user of the event system its signal: calls <paramref name="changed"/> with each new level.</summary>
+    /// <summary>Gives a user of the event system its signal, synchronized to the peripheral clock: calls
+    /// <paramref name="changed"/> with each new level.</summary>
     /// <param name="number">The user's USERn register.</param>
-    /// <param name="asynchronous">Whether the user takes a signal as it comes, rather than synchronized to the peripheral
-    /// clock.</param>
-    public void Use(int number, bool asynchronous, Action<bool> changed) => users[number].Add(asynchronous, changed);
+    public void Use(int number, Action<bool> changed) => users[number].Synchronized = changed;
 
-    /// <summary>The level that a user has now.</summary>
-    public bool Level(int number) => users[number].Level;
-
-    /// <summary>Whether a user listens to a channel.</summary>
-    public bool Listens(int number) => users[number].Listens;
+    /// <summary>Gives a user of the event system its signal as it comes. A user can take it both ways.</summary>
+    public void UseDirectly(int number, Action<bool> changed) => users[number].Direct = changed;
 
     public override void Reset()
     {
@@ -193,42 +209,50 @@ public sealed class XtEvents : XtPeripheral
     private sealed class User
     {
         private Channel? channel;
-        private bool asynchronous;
-        private Action<bool>? changed;
+        private bool directLevel, synchronizedLevel;
 
-        public bool Level => null != channel && (asynchronous ? channel.Direct : channel.Synchronized);
+        public Action<bool>? Direct { get; set; }
 
-        public bool Listens => null != channel;
-
-        public void Add(bool takesAsynchronous, Action<bool> action)
-        {
-            asynchronous = takesAsynchronous;
-            changed = action;
-        }
+        public Action<bool>? Synchronized { get; set; }
 
         public void Listen(Channel? selected)
         {
-            bool before = Level;
-            if (null != channel && null != changed)
+            if (null != channel)
             {
-                channel.DirectChanged -= changed;
-                channel.SynchronizedChanged -= changed;
+                channel.DirectChanged -= TakeDirect;
+                channel.SynchronizedChanged -= TakeSynchronized;
             }
             channel = selected;
-            if (null != channel && null != changed)
+            if (null != channel)
             {
-                if (asynchronous)
+                if (null != Direct)
                 {
-                    channel.DirectChanged += changed;
+                    channel.DirectChanged += TakeDirect;
                 }
-                else
+                if (null != Synchronized)
                 {
-                    channel.SynchronizedChanged += changed;
+                    channel.SynchronizedChanged += TakeSynchronized;
                 }
             }
-            if (before != Level)
+            TakeDirect(channel?.Direct ?? false);
+            TakeSynchronized(channel?.Synchronized ?? false);
+        }
+
+        private void TakeDirect(bool level)
+        {
+            if (level != directLevel)
             {
-                changed?.Invoke(Level);
+                directLevel = level;
+                Direct?.Invoke(level);
+            }
+        }
+
+        private void TakeSynchronized(bool level)
+        {
+            if (level != synchronizedLevel)
+            {
+                synchronizedLevel = level;
+                Synchronized?.Invoke(level);
             }
         }
     }

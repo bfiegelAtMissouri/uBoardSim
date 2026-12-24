@@ -18,12 +18,16 @@ public abstract class XtChip : IAvrDebugTarget
     /// <summary>The time from the release of a reset to the first instruction, without the SUT fuse's.</summary>
     private const double ResetNanos = 200_000;
 
+    /// <summary>The supply voltages at which the chip loses its state, and at which it starts again (POR).</summary>
+    private const double PowerLostVolts = 1.2, PowerBackVolts = 1.6;
+
     private readonly IEepromBackend eeprom;
-    private bool powered, resetPinLow;
+    private bool powered, resetPinLow, powerLost;
 
     /// <param name="map">Where the memories are.</param>
     /// <param name="eeprom">The EEPROM's contents.</param>
-    protected XtChip(XtMemoryMap map, XtFuses fuses, IEepromBackend eeprom)
+    /// <param name="monitorVector">The vector of the BOD's voltage level monitor.</param>
+    protected XtChip(XtMemoryMap map, XtFuses fuses, IEepromBackend eeprom, int monitorVector)
     {
         this.eeprom = eeprom;
         var flash = new ushort[map.FlashBytes / 2];
@@ -33,6 +37,9 @@ public abstract class XtChip : IAvrDebugTarget
         ResetControl = new XtResetControl(System, 0x40);
         ResetControl.Requested += cause => pendingReset = cause;
         Sleep = new XtSleepControl(System, 0x50);
+        BrownOut = new XtBod(System, 0x80, monitorVector, Sleep, ResetControl);
+        Watchdog = new XtWatchdog(System, 0x100, ResetControl);
+        Crc = new XtCrc(System, 0x120, 1);
         Execution = new CoreExecutionControl(1, address => IAvrDebugTarget.BreakOpcode == Cpu.ProgramWord((int)(address >> 1)),
             resumesPastBreak: true);
         Cpu.Execution = Execution;
@@ -55,13 +62,44 @@ public abstract class XtChip : IAvrDebugTarget
 
     public XtSleepControl Sleep { get; }
 
+    public XtBod BrownOut { get; }
+
+    public XtWatchdog Watchdog { get; }
+
+    public XtCrc Crc { get; }
+
     public CoreExecutionControl Execution { get; }
 
-    /// <summary>The supply voltage, which is also the analog supply.</summary>
-    public double SupplyVolts { get; set; } = 5;
+    /// <summary>The supply voltage, which is also the analog supply. The chip loses its state when it falls too low, and starts
+    /// again when it is back.</summary>
+    public double SupplyVolts
+    {
+        get => BrownOut.SupplyVolts;
+        set
+        {
+            BrownOut.SupplyVolts = value;
+            if (powered && powerLost != value < (powerLost ? PowerBackVolts : PowerLostVolts))
+            {
+                powerLost = !powerLost;
+                if (powerLost)
+                {
+                    System.Reset();
+                }
+                else
+                {
+                    Begin();
+                }
+            }
+            SupplyChanged?.Invoke();
+        }
+    }
 
-    /// <summary>Whether the chip is held in reset: its RESET pin is low, or it has no power.</summary>
-    public bool HeldInReset => !powered || resetPinLow;
+    /// <summary>Raised when the supply voltage changes.</summary>
+    public event Action? SupplyChanged;
+
+    /// <summary>Whether the chip is held in reset: its RESET pin is low, it has no power or too little, or the check of its
+    /// flash has failed.</summary>
+    public bool HeldInReset => !powered || powerLost || resetPinLow || BrownOut.HoldsReset || Crc.HoldsStart;
 
     /// <summary>The time since power-on, in seconds.</summary>
     public double TimeSeconds => Clock.TimeNanos / 1e9;
@@ -70,7 +108,13 @@ public abstract class XtChip : IAvrDebugTarget
     public event Action<XtResetCause>? HasReset;
 
     /// <summary>Loads the fuses into the peripherals that take them, before their registers are reset.</summary>
-    protected virtual void LoadFuses() => Clock.SetFuses(Fuses.OscillatorHertz, Fuses.CalibrationLocked, FactoryCalibration);
+    protected virtual void LoadFuses()
+    {
+        Clock.SetFuses(Fuses.OscillatorHertz, Fuses.CalibrationLocked, FactoryCalibration);
+        BrownOut.SetFuse(Fuses.Bodcfg);
+        Watchdog.SetFuse(Fuses.Wdtcfg);
+        Crc.Fuses = Fuses;
+    }
 
     /// <summary>CAL20M as the factory set it.</summary>
     protected abstract byte FactoryCalibration { get; }
@@ -84,10 +128,16 @@ public abstract class XtChip : IAvrDebugTarget
     public void PowerOn()
     {
         powered = true;
+        powerLost = PowerBackVolts > SupplyVolts;
+        Begin();
+        Clock.RestartTime();
+    }
+
+    private void Begin()
+    {
         System.Space.ClearSram();
         Cpu.GeneralRegisters.Clear();
         Reset(XtResetCause.PowerOn);
-        Clock.RestartTime();
     }
 
     /// <summary>Turns the power off: the pins go to high impedance.</summary>

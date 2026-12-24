@@ -22,26 +22,32 @@ public sealed class XtWordRegister
         high = space.Add(address + 1, (byte)(writable >> 8), (byte)(atReset >> 8));
         low.OnRead(() =>
         {
+            if (SeparateBytes)
+            {
+                return (byte)(read?.Invoke() ?? Value);
+            }
             ushort value = read?.Invoke() ?? Value;
             temp.Value = (byte)(value >> 8);
             LowRead?.Invoke();
             return (byte)value;
         });
-        high.OnRead(() => temp.Value);
-        low.OnWrite(value => temp.Value = value);
-        high.OnWrite(value =>
+        high.OnRead(() => SeparateBytes ? (byte)((read?.Invoke() ?? Value) >> 8) : temp.Value);
+        low.OnWrite(value =>
         {
-            ushort word = (ushort)(value << 8 | temp.Value & low.WritableBits);
-            if (null == write)
+            if (SeparateBytes)
             {
-                Value = word;
+                Store((ushort)((read?.Invoke() ?? Value) & 0xFF00 | value));
             }
             else
             {
-                write(word);
+                temp.Value = value;
             }
         });
+        high.OnWrite(value => Store((ushort)(value << 8 | (SeparateBytes ? read?.Invoke() ?? Value : temp.Value & low.WritableBits) & 0xFF)));
     }
+
+    /// <summary>Whether the bytes are two registers now, each read and written by itself without TEMP.</summary>
+    public bool SeparateBytes { get; set; }
 
     /// <summary>What the register holds, as the chip changes it.</summary>
     public ushort Value
@@ -51,6 +57,18 @@ public sealed class XtWordRegister
         {
             low.Value = (byte)value;
             high.Value = (byte)(value >> 8);
+        }
+    }
+
+    private void Store(ushort word)
+    {
+        if (null == write)
+        {
+            Value = word;
+        }
+        else
+        {
+            write(word);
         }
     }
 

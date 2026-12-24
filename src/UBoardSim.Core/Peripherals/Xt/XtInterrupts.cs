@@ -9,7 +9,7 @@ namespace UBoardSim.Core.Peripherals.Xt;
 
 /// <summary>
 /// The interrupt controller (CPUINT). An interrupt waits while its flag and its enable bit are both 1; taking it clears
-/// neither, nor SREG's I bit. A handler of priority level 0 can be interrupted by the one vector that LVL1VEC raises to level
+/// neither, but for the few flags whose peripheral says so, nor SREG's I bit. A handler of priority level 0 can be interrupted by the one vector that LVL1VEC raises to level
 /// 1, and either by a non-maskable interrupt, which does not need I. RETI ends the highest level that runs.
 /// </summary>
 public sealed class XtInterrupts : IAvrInterruptUnit
@@ -26,6 +26,8 @@ public sealed class XtInterrupts : IAvrInterruptUnit
     private readonly XtProtection protection;
     private readonly AvrRegister control, status, lowestPriority, level1Vector;
     private readonly int vectorWords;
+
+    private readonly Dictionary<int, Action> taken = [];
 
     /// <summary>One bit for each vector whose interrupt waits.</summary>
     private ulong waiting;
@@ -72,6 +74,9 @@ public sealed class XtInterrupts : IAvrInterruptUnit
         }
         Update();
     }
+
+    /// <summary>Does <paramref name="action"/> when the CPU takes an interrupt, for the few flags that this clears.</summary>
+    public void OnTaken(int vector, Action action) => taken[vector] = action;
 
     /// <summary>Makes a vector's interrupt non-maskable.</summary>
     public void SetNonMaskable(int vector) => nonMaskable |= 1UL << vector;
@@ -127,6 +132,10 @@ public sealed class XtInterrupts : IAvrInterruptUnit
             }
         }
         AvrInterrupt.Raise(cpu, (control.Has(VectorSelect) ? 0 : ApplicationVectors) + slot * vectorWords);
+        if (taken.TryGetValue(vector, out var action))
+        {
+            action();
+        }
     }
 
     public void Leave(AvrCpu cpu) =>
