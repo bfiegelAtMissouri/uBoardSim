@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Globalization;
+using System.Text.RegularExpressions;
+using UBoardSim.Esp32.C3;
+using UBoardSim.Esp32.C6;
+
+namespace UBoardSim.Tests;
+
+/// <summary>Runs the measurement sketches that serve both the ESP32-C3 and the ESP32-C6 (tools/measurements/c3_c6_*) and compares what they
+/// print with what a XIAO ESP32C3 and an ESP32-C6 board printed. Skipped unless UBOARDSIM_ESP32C3_ROM_ELF and UBOARDSIM_ESP32C6_ROM_ELF
+/// name the mask ROMs and UBOARDSIM_C3_C6_SKETCHES a folder with c3/NAME.ino.merged.bin and c6/NAME.ino.merged.bin.</summary>
+public partial class Esp32C3C6MeasurementTests
+{
+    const string Boards = "ESP32-C3 and ESP32-C6: ";
+
+    /// <summary>What a sketch prints from its name to "end" on a simulated chip.</summary>
+    static string[] Run(string chip, string sketch, double seconds = 30)
+    {
+        string romVariable = $"UBOARDSIM_ESP32{chip.ToUpperInvariant()}_ROM_ELF";
+        string? rom = Environment.GetEnvironmentVariable(romVariable), folder = Environment.GetEnvironmentVariable("UBOARDSIM_C3_C6_SKETCHES");
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{romVariable} does not name the mask ROM.");
+        string program = Path.Combine(folder ?? "", chip, $"{sketch}.ino.merged.bin");
+        Assert.SkipUnless(null != folder && File.Exists(program), "UBOARDSIM_C3_C6_SKETCHES does not name the folder of the built sketches.");
+        byte[] romImage = File.ReadAllBytes(rom!), flash = File.ReadAllBytes(program);
+        ulong limit = (ulong)(seconds * 160_000_000);
+        string printed;
+        if ("c3" == chip)
+        {
+            var c3 = new Esp32C3();
+            c3.LoadRom(romImage);
+            c3.LoadFlash(0, flash);
+            c3.Reset();
+            while (limit > c3.Cycles && !c3.UsbConsole.ToString().Contains("\nend", StringComparison.Ordinal)) c3.RunRound();
+            printed = c3.UsbConsole.ToString();
+        }
+        else
+        {
+            var c6 = new Esp32C6();
+            c6.LoadRom(romImage);
+            c6.LoadFlash(0, flash);
+            c6.Reset();
+            while (limit > c6.Cycles && !c6.UsbConsole.ToString().Contains("\nend", StringComparison.Ordinal)) c6.RunRound();
+            printed = c6.UsbConsole.ToString();
+        }
+        return [.. printed.Split('\n').Select(line => line.TrimEnd()).SkipWhile(line => sketch != line).TakeWhile(line => "end" != line)];
+    }
+
+    static string Printout(string chip, string more = "") => "c3" == chip ? $"measured_{more}xiao_esp32c3.txt" : $"measured_{more}esp32c6.txt";
+
+    [GeneratedRegex(@"\b\d+(\.\d+)?\b")]
+    private static partial Regex Number();
+
+    static double[] Numbers(string text) => [.. Number().Matches(text).Select(m => double.Parse(m.Value, CultureInfo.InvariantCulture))];
+
+    /// <summary>Compares line by line: the text must be the same, and each number within the tolerance. Lines that
+    /// <paramref name="apart"/> names are not modeled.</summary>
+    static void Compare(string[] board, string[] simulated, Func<double, double> tolerance, Func<string, bool>? apart = null)
+    {
+        board = [.. board.TakeWhile(line => "end" != line)];
+        Assert.True(board.Length == simulated.Length, $"{board.Length} lines on the board: {string.Join('\n', simulated)}");
+        var wrong = new List<string>();
+        foreach (var (real, own) in board.Zip(simulated))
+        {
+            if (real == own || true == apart?.Invoke(real)) continue;
+            bool agree = Number().Replace(real, "#") == Number().Replace(own, "#")
+                && Numbers(real).Zip(Numbers(own)).All(p => tolerance(p.First) >= Math.Abs(p.First - p.Second));
+            if (!agree) wrong.Add($"{real} | {own}");
+        }
+        Assert.True(0 == wrong.Count, string.Join('\n', wrong));
+    }
+
+    [Theory(DisplayName = Boards + "SHA, AES, RSA, the C6's ECC, and memory-to-memory DMA take the real ones' times and give their results")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void EngineTimes(string chip) =>
+        // A copy of one word is quicker on the chips.
+        Compare(FeatherMeasurement.Printed("c3_c6_engine_times", Printout(chip)), Run(chip, "EngineTimes"), cycles => Math.Max(45, 0.02 * cycles),
+            line => line.StartsWith("memory to memory in bursts, bytes") && Regex.IsMatch(line, "bytes [14]:"));
+
+    [Theory(DisplayName = Boards + "RSA's memory without power, copies with bursts on one side, and the C6's protection against power analysis are as measured")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void EngineStates(string chip) =>
+        // The AES's OUT channel reports its end when it has fetched the blocks here, not near the end of the work. The C6's
+        // SHA by DMA took from 2885 to 2949 cycles for the same work.
+        Compare(FeatherMeasurement.Printed("c3_c6_engine_times", Printout(chip, "more_")), Run(chip, "EngineMore"), cycles => Math.Max(65, 0.02 * cycles),
+            line => line.StartsWith("AES state") || line.StartsWith("RSA memory cleared, power back 0"));
+
+    [Theory(DisplayName = Boards + "ADC conversions, by their clocks and waits, the temperature sensor, and the analog I2C bus take the real ones' times")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void AnalogTimes(string chip)
+    {
+        // The value of an analog register, and the first functions' times, which hang on the flash cache.
+        static bool Apart(string line) => line.StartsWith("the first") || line.StartsWith("analog register 0") || line.StartsWith("CTRL");
+        static string[] Lines(string[] lines) => [.. lines.Select(line => Regex.Replace(line, @"^(analog register \d+): [0-9a-f]+ ", "$1 "))];
+        // With the SAR clock divided by 4 and 8, the chips' clocks between them do not follow the divider evenly.
+        Compare(Lines(FeatherMeasurement.Printed("c3_c6_analog_times", Printout(chip))), Lines(Run(chip, "AnalogTimes")), t => Math.Max(5, 0.03 * t),
+            line => Apart(line) || line.StartsWith("SAR clock divider 4") || line.StartsWith("SAR clock divider 8"));
+    }
+
+    [Theory(DisplayName = Boards + "the RMT's clocks, receive filter, short levels, and carrier, and the C6's pulse counter's filter are the real ones'")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void RmtAndPcnt(string chip)
+    {
+        // Levels of 1 to 9 ticks at the full clock, too short for the transmitter, which repeats them (GAPS.md S3-18). The CPU comes to its
+        // loop after the shortest high's rise, and into a carrier on a low at any of its cycles; and each chip's RC_FAST clock is its own.
+        static bool Apart(string line) => Regex.IsMatch(line, @"FILTER_THRES 1, 1:|FILTER_THRES [012], .*pulses|^  DIV_CNT \d, [1-9]:|(80 MHz / [12]|XTAL / 1), DIV_CNT 1:|CARRIER_OUT_LV 0: \d+ |RC_FAST|A 0, B 0");
+        string[] board = FeatherMeasurement.Printed("c3_c6_rmt_pcnt", Printout(chip)), simulated = Run(chip, "RmtPcnt");
+        static bool Long(string line) => Regex.IsMatch(line, @"^  (A \d|XTAL|80 MHz)|CARRIER_OUT_LV \d: \d+ ");
+        Compare([.. board.Where(line => !Long(line))], [.. simulated.Where(line => !Long(line))], _ => 3, Apart);
+        // Lengths as the CPU's loop sees them.
+        Compare([.. board.Where(Long)], [.. simulated.Where(Long)], cycles => 60 + cycles / 60, Apart);
+    }
+
+    // The registers after a reset that hold a state, not a setting: the interrupts and lines of UART and I2C, the RMT's and GDMA's status,
+    // and RSA's, which it does not give yet while it clears its memory.
+    static readonly Dictionary<string, uint[]> States = new()
+    {
+        ["UART0"] = [0x04, 0x1C], ["UART1"] = [0x04, 0x1C], ["I2C0"] = [0x20], ["RMT"] = [0x2C, 0x30, 0x34], ["GDMA"] = [0x78, 0xD8], ["RSA"] = [0x18, 0x20, 0x2C],
+    };
+
+    /// <summary>The registers that the lines "NAME after its reset: OFFSET=VALUE ..." and "NAME and: ..." list.</summary>
+    static Dictionary<(string Name, uint Offset), uint> AfterReset(IEnumerable<string> lines) =>
+        lines.Select(line => Regex.Match(line, @"^(\S+) (?:after its reset|and):(.*)$")).Where(m => m.Success)
+            .SelectMany(m => m.Groups[2].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(r => (m.Groups[1].Value, r.Split('='))))
+            .ToDictionary(r => (r.Value, Convert.ToUInt32(r.Item2[0], 16)), r => Convert.ToUInt32(r.Item2[1], 16));
+
+    static bool ListsRegisters(string line) => Regex.IsMatch(line, @"^\S+ (after its reset|and):");
+
+    [Theory(DisplayName = Boards + "registers without a clock and in reset, the counters, and the values after a reset are the real ones'")]
+    [InlineData("c3", "ClockGates", "")]
+    [InlineData("c6", "ClockGates", "")]
+    [InlineData("c3", "ClockMore", "more_")]
+    [InlineData("c6", "ClockMore", "more_")]
+    public void ClockGates(string chip, string sketch, string more)
+    {
+        string[] board = FeatherMeasurement.Printed("c3_c6_clock_gates", Printout(chip, more)), simulated = Run(chip, sketch);
+        // The clocks' settings that a sketch before left, as the reset between two sketches does not reach them.
+        string Settled(string line) => Regex.Replace(line, @"^(\S+) \([0-9a-f]+\)", "$1");
+        Compare([.. board.Where(line => !ListsRegisters(line)).Select(Settled)], [.. simulated.Where(line => !ListsRegisters(line)).Select(Settled)],
+            count => Math.Max(30, count / 500), line => line.StartsWith("SYSTEM clocks"));
+        var real = AfterReset(board);
+        foreach (var ((name, offset), value) in AfterReset(simulated))
+        {
+            // The C3's ADC controller keeps its settings.
+            if (States.GetValueOrDefault(name, []).Contains(offset) || "c3" == chip && "SARADC" == name) continue;
+            Assert.True(real.GetValueOrDefault((name, offset)) == value, $"{name} {offset:x}: {value:x}, {real.GetValueOrDefault((name, offset)):x} on the board");
+        }
+    }
+}

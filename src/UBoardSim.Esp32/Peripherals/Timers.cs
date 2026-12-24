@@ -279,7 +279,7 @@ public sealed class TimerGroup : EspDevice
 
         public ulong? Deadline((ulong Ticks, ulong Per) rate)
         {
-            if (0 == (Config & On) || 0 == (Config & AlarmOn)) return null;
+            if (0 == (Config & On) || 0 == (Config & AlarmOn) || 0 == rate.Ticks) return null;
             if (Reached) return 0;
             ulong steps = 0 != (Config & Increase) ? Alarm - Count : Count - Alarm;
             // An alarm too far off to count in clock ticks comes in no run.
@@ -376,8 +376,16 @@ public sealed class TimerGroup : EspDevice
     /// <summary>Whether bit 9 of TnCONFIG chooses the crystal; the ESP32-C6 chooses its timers' clock in PCR.</summary>
     public bool CrystalByConfig { get; init; } = true;
 
+    /// <summary>The clock that the timers count, as its ticks in a number of the ticks counted here, 0 for one that is off; null for the APB
+    /// clock or the crystal by each timer's configuration.</summary>
+    public Func<(ulong Ticks, ulong Per)>? TimerClock { get; set; }
+
+    /// <summary>As <see cref="TimerClock"/>, for the watchdog.</summary>
+    public Func<(ulong Ticks, ulong Per)>? WatchdogClock { get; set; }
+
     (ulong Ticks, ulong Per) RateOf(Timer timer)
     {
+        if (TimerClock is { } clock) return clock();
         if (!CrystalByConfig || !timer.OnCrystal) return (1, 1);
         ulong apb = ApbHz(), common = (ulong)System.Numerics.BigInteger.GreatestCommonDivisor(apb, XtalHz);
         return (XtalHz / common, apb / common);
@@ -415,9 +423,9 @@ public sealed class TimerGroup : EspDevice
 
     long WatchdogPrescale => 0 == watchdogConfig1 >> 16 ? 0x10000 : watchdogConfig1 >> 16;
 
-    /// <summary>The APB ticks of each tick the prescaler counts: 1, or 2 when it counts the 40 MHz crystal
+    /// <summary>The ticks the prescaler counts in a number of APB ticks: as many, or half as many when it counts the 40 MHz crystal
     /// (USE_XTAL, WDTCONFIG0 bit 21).</summary>
-    long WatchdogClockLength => WatchdogCrystalByConfig && 0 != (watchdogConfig0 & (1u << 21)) ? 2 : 1;
+    (ulong Ticks, ulong Per) WatchdogRate => WatchdogClock?.Invoke() ?? (1, WatchdogCrystalByConfig && 0 != (watchdogConfig0 & (1u << 21)) ? 2ul : 1);
 
     uint WatchdogAction(int stage) => watchdogConfig0 >> (29 - 2 * stage) & 3;
 
@@ -445,8 +453,9 @@ public sealed class TimerGroup : EspDevice
 
     void StepWatchdog(ulong apbTicks)
     {
-        watchdogPrescaleTicks += (long)apbTicks;
-        long length = WatchdogPrescale * WatchdogClockLength;
+        var (rate, per) = WatchdogRate;
+        watchdogPrescaleTicks += (long)(apbTicks * rate);
+        long length = WatchdogPrescale * (long)per;
         if (watchdogPrescaleTicks < length) return;
         ulong ticks = (ulong)(watchdogPrescaleTicks / length);
         watchdogPrescaleTicks %= length;
@@ -491,9 +500,9 @@ public sealed class TimerGroup : EspDevice
             if (Stopped) return null;
             ulong? a = timers[0].Deadline(RateOf(timers[0])), b = 1 < Timers ? timers[1].Deadline(RateOf(timers[1])) : null;
             ulong? best = null == a ? b : null == b ? a : Math.Min(a.Value, b.Value);
-            if (WatchdogOn && WatchdogActs(watchdogStage))
+            if (WatchdogOn && WatchdogActs(watchdogStage) && WatchdogRate is (> 0 and var rate, var per))
             {
-                long left = (long)WatchdogLeft * WatchdogPrescale * WatchdogClockLength - watchdogPrescaleTicks;
+                long left = ((long)WatchdogLeft * WatchdogPrescale * (long)per - watchdogPrescaleTicks) / (long)rate;
                 best = Math.Min(best ?? ulong.MaxValue, (ulong)Math.Max(0, left));
             }
             return best;
@@ -543,7 +552,8 @@ public sealed class TimerGroup : EspDevice
             {
                 // WDT_DIVCNT_RST (bit 0) does not restart the prescaler of a watchdog that runs.
                 watchdogConfig1 = value & 0xFFFF_0000;
-                if (watchdogPrescaleTicks >= WatchdogPrescale * WatchdogClockLength) watchdogPrescaleTicks -= 0x10000 * WatchdogClockLength;
+                long per = (long)WatchdogRate.Per;
+                if (watchdogPrescaleTicks >= WatchdogPrescale * per) watchdogPrescaleTicks -= 0x10000 * per;
             }
             else if (0x60 == offset) (watchdogStage, watchdogHeld) = (0, 0); // the prescaler goes on
             else watchdogHold[(offset - 0x50) / 4] = value;

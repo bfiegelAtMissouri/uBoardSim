@@ -19,9 +19,12 @@ public sealed partial class Mcpwm : EspDevice
     // Within an operator: GENn_TSTMP_A and _B, GENn_FORCE, GENn_A and GENn_B.
     const uint CompareA = 0x04, CompareB = 0x08, Force = 0x10, GeneratorA = 0x14;
     const uint CapTimerCfg = 0xE8, CapChannelCfg = 0xF0, CapChannel = 0xFC, CapStatus = 0x108;
-    const uint IntEna = 0x110, IntRaw = 0x114, IntSt = 0x118, IntClr = 0x11C, Version = 0x124;
+    const uint IntEna = 0x110, IntRaw = 0x114, IntSt = 0x118, IntClr = 0x11C, Version = 0x124, VersionOnC6 = 0x12C;
 
-    const double PwmSourceHz = 160_000_000, ApbHz = 80_000_000;
+    const double ApbHz = 80_000_000;
+
+    /// <summary>The clock that CLK_CFG divides: PLL_F160M, or on the ESP32-C6 what the PCR gives.</summary>
+    public Func<double> SourceHz { get; init; } = () => 160_000_000;
 
     /// <summary>GPIO matrix output signal of operator 0's generator A (ESP-IDF soc/gpio_sig_map.h: PWMn_OUT0A_IDX);
     /// the six generators follow in order 0A, 0B, 1A, 1B, 2A, 2B.</summary>
@@ -51,7 +54,7 @@ public sealed partial class Mcpwm : EspDevice
     double captureOwed;
     readonly int[] captureEdges = new int[3];
 
-    readonly uint version;
+    readonly uint version, versionOffset = Version;
 
     public Mcpwm(int unit)
         : this(0 == unit ? 160u : 166u, 0 == unit ? 166 : 175, 0 == unit ? 160 : 169, 0x0150_9110) { }
@@ -67,11 +70,16 @@ public sealed partial class Mcpwm : EspDevice
     public static Mcpwm ForEsp32(int unit) =>
         new(0 == unit ? 32u : 108u, 0 == unit ? 109 : 112, 0 == unit ? 31 : 103, 34_632_240);
 
+    /// <summary>The ESP32-C6's unit: the same registers but for the version, below which it has the event task matrix's EVT_EN and TASK_EN,
+    /// and that chip's signals.</summary>
+    public Mcpwm(uint outputSignal0, int captureSignal0, int syncSignal0) : this(outputSignal0, captureSignal0, syncSignal0, 0x0220_1240) =>
+        versionOffset = VersionOnC6;
+
     /// <summary>SYSTEM_PWMn_RST: the registers' reset values, with those that are not 0 (soc/mcpwm_reg.h), and every timer
     /// stopped.</summary>
     protected override void Clear()
     {
-        for (uint offset = 0; Version >= offset; offset += 4) registers.Set(offset, 0);
+        for (uint offset = 0; VersionOnC6 >= offset; offset += 4) registers.Set(offset, 0);
         for (int t = 0; 3 > t; ++t) timers[t] = new Timer();
         interruptRaw = interruptEnable = 0;
         foreach (uint[] active in new[] { activeCompare, activeActions, continuousForce, activeRising, activeFalling }) Array.Clear(active);
@@ -98,7 +106,7 @@ public sealed partial class Mcpwm : EspDevice
     /// <summary>Timer ticks a second: the 160 MHz source over (CLK_CFG PRESCALE + 1) over (TIMERn PRESCALE + 1).
     /// </summary>
     public double TimerHz(int t) =>
-        PwmSourceHz / ((registers.Read(ClkCfg) & 0xFF) + 1) / ((TimerConfig0(t) & 0xFF) + 1);
+        SourceHz() / ((registers.Read(ClkCfg) & 0xFF) + 1) / ((TimerConfig0(t) & 0xFF) + 1);
 
     /// <summary>The active register of TIMERn_PERIOD (bits 8 to 23 of CFG0).</summary>
     uint Period(int t) => timers[t].Period;
@@ -154,10 +162,10 @@ public sealed partial class Mcpwm : EspDevice
             IntRaw => interruptRaw,
             IntSt => interruptRaw & interruptEnable,
             IntEna => interruptEnable,
-            Version => version,
             FaultDetect => registers.Read(offset) & 0x3F | FaultEvents,
             >= OperatorBase and < OperatorBase + 3 * OperatorStride when FaultStatus == (offset - OperatorBase) % OperatorStride =>
                 FaultStatusOf((int)((offset - OperatorBase) / OperatorStride)),
+            _ when versionOffset == offset => version,
             >= OperatorBase and < OperatorBase + 3 * OperatorStride when 0 == (offset - OperatorBase) % OperatorStride =>
                 registers.Read(offset) | ShadowsFull((int)((offset - OperatorBase) / OperatorStride)),
             _ => registers.Read(offset),

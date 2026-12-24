@@ -125,6 +125,10 @@ public sealed class Gdma : EspDevice
     readonly RegRam other = new();
     uint misc;
 
+    /// <summary>The reset values of every channel, from those that each has from its IN_CONF0 on.</summary>
+    public (uint Offset, uint Value)[] AtReset((uint Offset, uint Value)[] channel) =>
+        [.. Enumerable.Range(0, Channels).SelectMany(n => channel.Select(r => (Layout.ChannelBase + ChannelStride * (uint)n + r.Offset, r.Value)))];
+
     protected override void Clear()
     {
         other.ModuleReset();
@@ -205,9 +209,13 @@ public sealed class Gdma : EspDevice
         return channel * ChannelStride + (output ? 0x68u : 0x08u) + relative % 0x10;
     }
 
+    // The last register of a half in the C3's and C6's channels, PERI_SEL.
+    const uint LastInHalf = 0x30;
+
     public override uint Read(uint offset)
     {
         if (0 == Layout.ChannelBase) return ReadS3(offset);
+        if (Layout.ChannelBase <= offset && LastInHalf < (offset - Layout.ChannelBase) % 0x60) return other.Read(offset);
         if (Layout.ChannelBase <= offset && Layout.ChannelBase + Channels * ChannelStride > offset)
             return ReadS3(ToS3ChannelOffset(offset));
         if (GdmaInterrupts.PerChannel == Layout.Interrupts && Channels * 0x10 > offset)
@@ -230,6 +238,7 @@ public sealed class Gdma : EspDevice
     public override WriteEffect Write(uint offset, uint value)
     {
         if (0 == Layout.ChannelBase) return WriteS3(offset, value);
+        if (Layout.ChannelBase <= offset && LastInHalf < (offset - Layout.ChannelBase) % 0x60) return other.Write(offset, value);
         if (Layout.ChannelBase <= offset && Layout.ChannelBase + Channels * ChannelStride > offset)
             return WriteS3(ToS3ChannelOffset(offset), value);
         if (GdmaInterrupts.PerChannel == Layout.Interrupts && Channels * 0x10 > offset)
@@ -263,11 +272,12 @@ public sealed class Gdma : EspDevice
 
     public Half? InFor(uint peripheral) => Find(In, peripheral);
 
-    // A channel that copies from memory to memory serves no peripheral.
+    // A channel that copies from memory to memory serves no peripheral. With MEM_TRANS_EN but no IN list under way its OUT half still
+    // does (an ESP32-C3's and ESP32-C6's SHA took its blocks so).
     Half? Find(Half[] halves, uint peripheral)
     {
         for (int n = 0; Channels > n; ++n)
-            if (halves[n].Running && peripheral == halves[n].PeripheralSelect && 0 == (In[n].Conf0 & MemoryToMemory)) return halves[n];
+            if (halves[n].Running && peripheral == halves[n].PeripheralSelect && (0 == (In[n].Conf0 & MemoryToMemory) || !In[n].Running)) return halves[n];
         return null;
     }
 

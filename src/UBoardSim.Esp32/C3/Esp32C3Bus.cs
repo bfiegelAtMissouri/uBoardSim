@@ -107,15 +107,19 @@ public sealed class Esp32C3Bus : IRiscVBus
     /// </summary>
     public void AddTicks(ulong ticks) => pendingTicks += ticks;
 
+    /// <summary>Brings the bus the ticks of the turn under way (<see cref="AddTicks"/>), up to the instruction that runs.</summary>
+    public Action? CatchUp { get; set; }
+
     /// <summary>Delivers the pending ticks to the devices.</summary>
     public void FlushTicks()
     {
+        CatchUp?.Invoke();
         if (0 == pendingTicks) return;
         Peripherals.Tick(pendingTicks);
         pendingTicks = 0;
         InterruptsDirty = true;
         // A transaction that ended has data for the DMA controller to store before its interrupt is taken.
-        if (null != Peripherals.Spi2.DmaRx) GdmaTransfers.Service(Peripherals.Gdma, Peripherals.Spi2, this);
+        if (null != Peripherals.Spi2.DmaRx) GdmaTransfers.Service(Peripherals.Gdma, Peripherals.GdmaClients, this);
     }
 
     /// <summary>The flash offset an MMU-mapped address reaches, or -1.</summary>
@@ -200,7 +204,7 @@ public sealed class Esp32C3Bus : IRiscVBus
             Peripherals.SpiExecutePending = false;
             Peripherals.Spi1.Execute(Flash, []);
         }
-        GdmaTransfers.Service(Peripherals.Gdma, Peripherals.Spi2, this);
+        GdmaTransfers.Service(Peripherals.Gdma, Peripherals.GdmaClients, this);
     }
 
     /// <summary>A narrow write to a peripheral register: dropped, as a XIAO ESP32C3 dropped byte and halfword writes to

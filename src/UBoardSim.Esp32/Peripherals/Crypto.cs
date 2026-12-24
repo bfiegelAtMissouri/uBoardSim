@@ -79,6 +79,15 @@ public sealed class Aes : EspDevice
         return WriteEffect.None;
     }
 
+    protected override void Clear()
+    {
+        registers.ModuleReset();
+        timer.Cancel();
+        state = StateIdle;
+        interrupt = false;
+        DmaBlocksPending = null;
+    }
+
     byte[] Bytes(uint offset, int count)
     {
         var bytes = new byte[count];
@@ -235,11 +244,47 @@ public sealed class Rsa : EspDevice
     /// <summary>The APB ticks of a modular power by its words, exponent, the exponent's bits that it uses, and CONSTANT_TIME.</summary>
     public Func<long, BigInteger, long, bool, ulong>? PowerTime { get; init; }
 
+    /// <summary>Whether RSA_QUERY_INTERRUPT_REG reads 1 whenever the engine is idle, as the ESP32-C3's and ESP32-C6's do, instead of from
+    /// an operation's end until the program clears the interrupt.</summary>
+    public bool QueryReadsIdle { get; init; }
+
     readonly EngineTimer timer = new();
+
+    /// <summary>The APB ticks for which the engine clears its memory after a reset and after the memory's power comes back; writes are
+    /// lost after a reset until it is done.</summary>
+    public (ulong Reset, ulong Power) ClearingTime { get; init; }
+
+    readonly EngineTimer clearing = new();
+    bool resetting;
+
+    protected override void Clear()
+    {
+        registers.ModuleReset();
+        Array.Clear(memory);
+        timer.Cancel();
+        done = false;
+        registers.Set(ConstantTime, 1);
+        registers.Set(InterruptEnable, 1);
+        resetting = true;
+        clearing.Cancel();
+    }
+
+    /// <summary>A reset is over: the engine clears its memory.</summary>
+    public void Released() => clearing.Start(ClearingTime.Reset, () => resetting = false);
+
+    /// <summary>The memory's power is back; the memory still holds what it held.</summary>
+    public void PowerOn()
+    {
+        if (!resetting) clearing.Start(ClearingTime.Power, () => { });
+    }
 
     public override ClockDomain? Clock => ClockDomain.Apb;
 
-    public override void Tick(ulong ticks) => timer.Tick(ticks);
+    public override void Tick(ulong ticks)
+    {
+        timer.Tick(ticks);
+        clearing.Tick(ticks);
+    }
 
     public override ulong? NextDeadline => timer.Deadline;
 
@@ -256,8 +301,8 @@ public sealed class Rsa : EspDevice
         if (0x800 > offset) return memory[offset / 4];
         return offset switch
         {
-            QueryClean => 1,
-            QueryInterrupt => done ? 1u : 0u,
+            QueryClean => resetting || clearing.Busy ? 0u : 1u,
+            QueryInterrupt => (QueryReadsIdle ? !timer.Busy : done) ? 1u : 0u,
             Date => 0x2019_1210,
             _ => registers.Read(offset),
         };
@@ -265,6 +310,7 @@ public sealed class Rsa : EspDevice
 
     public override WriteEffect Write(uint offset, uint value)
     {
+        if (resetting) return WriteEffect.None;
         if (0x800 > offset)
         {
             memory[offset / 4] = value;

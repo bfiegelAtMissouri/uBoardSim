@@ -1,0 +1,8 @@
+ClockMore
+RSA after its reset, M' written at once 0 and later 2222; memory cleared: 233
+RSA after its power, M' written at once 1111 and later 2222; memory cleared: 35
+RSA after both, M' written at once 0 and later 2222; memory cleared: 233
+RSA after its reset, M' written at once 0 and later 2222; memory cleared: 234
+RSA after its power, M' written at once 1111 and later 2222; memory cleared: 36
+RSA after both, M' written at once 0 and later 2222; memory cleared: 233
+end

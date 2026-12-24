@@ -45,7 +45,7 @@ public sealed partial class Mcpwm
     static bool CarrierOn(uint config) => 0 != (config & 1);
 
     /// <summary>An eighth of a carrier period, in APB ticks.</summary>
-    double CarrierStep(uint config) => ApbHz * ((registers.Read(ClkCfg) & 0xFF) + 1) / PwmSourceHz * ((config >> 1 & 0xF) + 1);
+    double CarrierStep(uint config) => ApbHz * ((registers.Read(ClkCfg) & 0xFF) + 1) / SourceHz() * ((config >> 1 & 0xF) + 1);
 
     // The first pulse lasts OSHTWTH + 1 periods. The carrier then goes on two eighths into its period, which is low until the
     // last DUTY eighths.

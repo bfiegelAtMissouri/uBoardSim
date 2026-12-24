@@ -7,18 +7,24 @@ using UBoardSim.RiscV;
 
 namespace UBoardSim.Esp32.Peripherals;
 
+/// <summary>The engines that an ESP32-C3's or ESP32-C6's GDMA serves, besides SPI2, and the time of a copy from memory to memory, in APB
+/// ticks: of so many bytes, with bursts (OUT_DATA_BURST_EN, IN_DATA_BURST_EN) or without on either side.</summary>
+public sealed record GdmaClients(GpSpi Spi, Sha Sha, Aes Aes, Func<int, bool, bool, ulong> CopyTime);
+
 /// <summary>
 /// The data movement of the ESP32-C3's and ESP32-C6's GDMA, as <see cref="Esp32S3Bus"/> does it for the ESP32-S3: a
 /// general-purpose SPI controller's transaction whose MOSI data comes by DMA gathers it from the OUT channel bound to
-/// SPI2 (PERI_OUT_SEL 0), and MISO data read by DMA is scattered into the IN channel bound to it. A descriptor is three
+/// SPI2 (PERI_OUT_SEL 0), and MISO data read by DMA is scattered into the IN channel bound to it. The AES accelerator (6)
+/// takes its blocks from its OUT channel and returns the result to its IN channel, and the SHA accelerator (7) takes its
+/// blocks from its OUT channel. A channel with MEM_TRANS_EN copies its OUT list to its IN list. A descriptor is three
 /// words: the size (bits 0 to 11), the length (bits 12 to 23), the EOF flag (bit 30), and the owner (bit 31); the
-/// buffer address; and the next descriptor's address. Moves are instantaneous, and the other peripherals the GDMA
-/// serves on these chips (I2S, AES, SHA, UHCI, the ADC, and the C6's PARL_IO) are not connected.
+/// buffer address; and the next descriptor's address. SPI2's moves are instantaneous, and the other peripherals the GDMA
+/// serves on these chips (I2S, UHCI, the ADC, and the C6's PARL_IO) are not connected.
 /// </summary>
 public static class GdmaTransfers
 {
-    /// <summary>The PERI_IN_SEL and PERI_OUT_SEL value of SPI2 (ESP-IDF SOC_GDMA_TRIG_PERIPH_SPI2).</summary>
-    public const uint TriggerSpi2 = 0;
+    /// <summary>The PERI_IN_SEL and PERI_OUT_SEL values (ESP-IDF SOC_GDMA_TRIG_PERIPH_SPI2, _AES0, and _SHA0).</summary>
+    public const uint TriggerSpi2 = 0, TriggerAes = 6, TriggerSha = 7;
 
     const uint DescriptorEof = 1u << 30;
     const uint DescriptorOwner = 1u << 31;
@@ -27,28 +33,56 @@ public static class GdmaTransfers
     // IN interrupt bits.
     const uint InDone = 1u << 0, InSuccessEof = 1u << 1, InDescriptorError = 1u << 3, InDescriptorEmpty = 1u << 4;
 
-    /// <summary>Moves the data <paramref name="spi"/> waits for; returns whether anything moved.</summary>
-    public static bool Service(Gdma gdma, GpSpi spi, IRiscVBus memory)
+    // OUT_DATA_BURST_EN and IN_DATA_BURST_EN in OUT_CONF0 and IN_CONF0.
+    const uint OutDataBurst = 1u << 5, InDataBurst = 1u << 3;
+
+    /// <summary>Moves the data that <paramref name="clients"/> and copies wait for.</summary>
+    public static void Service(Gdma gdma, GdmaClients clients, IRiscVBus memory)
     {
-        bool moved = false;
         gdma.LinkChanged = false;
-        if (spi.DmaTxPending is { } bits && gdma.OutFor(TriggerSpi2) is { } output)
+        if (clients.Spi.DmaTxPending is { } bits && gdma.OutFor(TriggerSpi2) is { } output)
         {
             var data = new List<byte>((bits + 7) / 8);
-            if (GatherOut(output, (bits + 7) / 8, data, memory)) spi.CompleteDmaTx(data.ToArray());
-            moved = true;
+            if (GatherOut(output, (bits + 7) / 8, data, memory, out _)) clients.Spi.CompleteDmaTx(data.ToArray());
         }
-        if (spi.DmaRx is { } received && gdma.InFor(TriggerSpi2) is { } input)
+        if (clients.Spi.DmaRx is { } received && gdma.InFor(TriggerSpi2) is { } input)
         {
-            spi.DmaRx = null;
-            ScatterIn(input, received, memory);
-            moved = true;
+            clients.Spi.DmaRx = null;
+            ScatterIn(input, received, true, memory);
         }
-        return moved;
+        if (clients.Sha.DmaBytesPending is int shaBytes && gdma.OutFor(TriggerSha) is { } shaOut)
+        {
+            var data = new List<byte>(shaBytes);
+            if (GatherOut(shaOut, shaBytes, data, memory, out _)) clients.Sha.RunDma(data.ToArray());
+        }
+        if (clients.Aes.DmaBlocksPending is int blocks && gdma.OutFor(TriggerAes) is { } aesOut && gdma.InFor(TriggerAes) is { } aesIn)
+        {
+            var data = new List<byte>(blocks * 16);
+            if (GatherOut(aesOut, blocks * 16, data, memory, out _)) clients.Aes.RunDma(data.ToArray(), result => ScatterIn(aesIn, result, true, memory));
+        }
+        for (int n = 0; gdma.Channels > n; ++n) Copy(gdma, n, clients.CopyTime, memory);
     }
 
-    static bool GatherOut(Gdma.Half channel, int wanted, List<byte> data, IRiscVBus memory)
+    /// <summary>Starts a channel's copy from memory to memory, of its OUT list up to a descriptor marked EOF, when both halves run.</summary>
+    static void Copy(Gdma gdma, int n, Func<int, bool, bool, ulong> time, IRiscVBus memory)
     {
+        var (input, output, copy) = (gdma.In[n], gdma.Out[n], gdma.Copies[n]);
+        if (0 == (input.Conf0 & Gdma.MemoryToMemory) || !input.Running || !output.Running || copy.Busy) return;
+        var data = new List<byte>();
+        GatherOut(output, int.MaxValue, data, memory, out bool endOfFrame);
+        if (0 == data.Count && !endOfFrame) return;
+        copy.Start(time(data.Count, 0 != (output.Conf0 & OutDataBurst), 0 != (input.Conf0 & InDataBurst)), () =>
+        {
+            ScatterIn(input, data.ToArray(), endOfFrame, memory);
+            Copy(gdma, n, time, memory); // the lists may hold another frame
+        });
+    }
+
+    /// <summary>Reads up to <paramref name="wanted"/> bytes from an OUT channel's descriptors, stopping at an EOF descriptor. False if
+    /// a descriptor is not owned by the DMA or cannot be read.</summary>
+    static bool GatherOut(Gdma.Half channel, int wanted, List<byte> data, IRiscVBus memory, out bool endOfFrame)
+    {
+        endOfFrame = false;
         bool writeBack = 0 != (channel.Conf0 & (1u << 2));
         for (int step = 0; data.Count < wanted && channel.Running && 0 != channel.Descriptor; ++step)
         {
@@ -81,6 +115,7 @@ public static class GdmaTransfers
                     channel.InterruptRaw |= Gdma.TotalEof;
                 }
                 else channel.Descriptor = next;
+                endOfFrame = eof;
                 if (eof) break;
             }
             catch (RiscVBusException)
@@ -93,7 +128,9 @@ public static class GdmaTransfers
         return true;
     }
 
-    static void ScatterIn(Gdma.Half channel, byte[] received, IRiscVBus memory)
+    /// <summary>Writes bytes into an IN channel, going on inside the current descriptor. A descriptor is closed when its buffer is
+    /// full, or with <paramref name="endOfFrame"/> when it takes the last byte, which marks it EOF.</summary>
+    static void ScatterIn(Gdma.Half channel, byte[] received, bool endOfFrame, IRiscVBus memory)
     {
         int done = 0;
         for (int step = 0; channel.Running && 0 != channel.Descriptor; ++step)
@@ -108,19 +145,20 @@ public static class GdmaTransfers
                     return;
                 }
                 uint size = control & 0xFFF;
-                uint count = (uint)Math.Min(size, received.Length - done);
-                for (uint i = 0; count > i; ++i) memory.Write8(buffer + i, received[done++]);
+                while (size > channel.BufferPosition && received.Length > done) memory.Write8(buffer + channel.BufferPosition++, received[done++]);
                 bool last = received.Length == done;
-                memory.Write32(at, (control & ~(DescriptorOwner | DescriptorEof | 0xFFF000u)) | count << 12 | (last ? DescriptorEof : 0));
+                if (last && !endOfFrame && size > channel.BufferPosition) return;
+                memory.Write32(at, (control & ~(DescriptorOwner | DescriptorEof | 0xFFF000u)) | channel.BufferPosition << 12
+                    | (last && endOfFrame ? DescriptorEof : 0));
                 channel.InterruptRaw |= InDone;
+                channel.BufferPosition = 0;
                 channel.Descriptor = next;
                 if (0 == next) channel.Running = false;
-                if (last)
-                {
-                    channel.InterruptRaw |= InSuccessEof;
-                    channel.EofDescriptor = at;
-                    return;
-                }
+                if (!last) continue;
+                if (!endOfFrame) return;
+                channel.InterruptRaw |= InSuccessEof;
+                channel.EofDescriptor = at;
+                return;
             }
             catch (RiscVBusException)
             {
@@ -129,5 +167,6 @@ public static class GdmaTransfers
                 return;
             }
         }
+        if (received.Length > done) channel.InterruptRaw |= InDescriptorEmpty;
     }
 }

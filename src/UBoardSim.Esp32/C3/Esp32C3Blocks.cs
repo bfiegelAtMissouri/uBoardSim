@@ -158,8 +158,25 @@ public sealed class Esp32C3SystemRegisters : EspDevice
             else softwareInterrupts &= ~(1u << bit);
         }
         Ram.Set(offset, value);
+        if (offset is >= ClockEnable0 and <= ClockEnable0 + 0xC or RsaPower) GatesChanged?.Invoke();
         return WriteEffect.None;
     }
+
+    // SYSTEM_PERIP_CLK_EN0 and 1, SYSTEM_PERIP_RST_EN0 and 1, and SYSTEM_RSA_PD_CTRL.
+    const uint ClockEnable0 = 0x10, RsaPower = 0x38;
+
+    /// <summary>Called after a write to a clock, reset, or power register.</summary>
+    public Action? GatesChanged { get; set; }
+
+    /// <summary>A bit of SYSTEM_PERIP_CLK_EN0 (<paramref name="register"/> 0) or 1.</summary>
+    public bool ClockOn(int register, int bit) => 0 != (Ram.Read(ClockEnable0 + 4 * (uint)register) & 1u << bit);
+
+    /// <summary>A bit of SYSTEM_PERIP_RST_EN0 or 1.</summary>
+    public bool InReset(int register, int bit) => 0 != (Ram.Read(ClockEnable0 + 8 + 4 * (uint)register) & 1u << bit);
+
+    /// <summary>Whether RSA's memory has no power: SYSTEM_RSA_PD_CTRL's RSA_MEM_PD (bit 0, set after a reset) unless RSA_MEM_FORCE_PU
+    /// (bit 1), or RSA_MEM_FORCE_PD (bit 2).</summary>
+    public bool RsaPoweredDown => Ram.Read(RsaPower) is var power && (1 == (power & 3) || 0 != (power & 4));
 
     public override ulong InterruptSources => softwareInterrupts & 0xF;
 }

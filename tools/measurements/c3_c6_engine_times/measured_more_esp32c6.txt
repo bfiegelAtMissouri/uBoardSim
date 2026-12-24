@@ -1,0 +1,116 @@
+EngineMore
+AES state, IN raw, OUT raw, cipher 0, blocks 16: b01 at 1163 b32 at 1384
+AES state, IN raw, OUT raw, cipher 0, blocks 32: 1 at 100 b01 at 1672 b02 at 1744 b32 at 1936
+AES state, IN raw, OUT raw, cipher 0, blocks 64: 1 at 100 b01 at 3472 b02 at 3544 b32 at 3736
+AES state, IN raw, OUT raw, cipher 0, blocks 128: 1 at 100 b01 at 7072 b02 at 7144 b32 at 7276
+AES state, IN raw, OUT raw, cipher 1, blocks 16: 1 at 100 b01 at 772 b02 at 904 b32 at 1036
+AES state, IN raw, OUT raw, cipher 1, blocks 32: 1 at 100 b01 at 1732 b02 at 1804 b32 at 1936
+AES state, IN raw, OUT raw, cipher 1, blocks 64: 1 at 100 b01 at 3472 b02 at 3544 b32 at 3736
+AES state, IN raw, OUT raw, cipher 1, blocks 128: 1 at 100 b01 at 7072 b02 at 7144 b32 at 7276
+AES state, IN raw, OUT raw, cipher 3, blocks 16: 1 at 100 b01 at 832 b02 at 904 b32 at 1036
+AES state, IN raw, OUT raw, cipher 3, blocks 32: 1 at 100 b01 at 1732 b02 at 1804 b32 at 1936
+AES state, IN raw, OUT raw, cipher 3, blocks 64: 1 at 100 b01 at 3532 b02 at 3604 b32 at 3736
+AES state, IN raw, OUT raw, cipher 3, blocks 128: 1 at 100 b01 at 7072 b02 at 7144 b32 at 7336
+RSA memory cleared, power back 0: 346
+RSA memory cleared, power back 1: 44
+RSA M 1234, M' 5678, without power 0 5678, after 1234 5678
+memory to memory, bursts reading, bytes 256: 1331
+memory to memory, bursts reading, bytes 4092: 18592
+memory to memory, bursts writing, bytes 256: 1488
+memory to memory, bursts writing, bytes 4092: 20624
+HP_SYSTEM_SEC_DPA_CONF_REG 5
+level 0, RSA power: 292212 to 292214, 292212 on average
+level 0, SHA by DMA: 2077 to 2161, 2087 on average
+level 0, AES by DMA, AES-256: 3535 to 3535, 3535 on average
+level 0, AES by DMA, AES-128: 3535 to 3535, 3535 on average
+level 0, ECC P-256: 1432990 to 1432991, 1432990 on average
+level 0, ECC verification: 5411 to 5411, 5411 on average
+level 0, SHA-1 by DMA: 2913 to 2913, 2913 on average
+level 1, RSA power: 310692 to 310944, 310797 on average
+level 1, SHA by DMA: 2885 to 2913, 2909 on average
+level 1, AES by DMA, AES-256: 3536 to 3536, 3536 on average
+level 1, AES by DMA, AES-128: 3535 to 3539, 3537 on average
+level 1, ECC P-256: 1523431 to 1524047, 1523819 on average
+level 1, ECC verification: 5747 to 5803, 5771 on average
+level 1, SHA-1 by DMA: 2913 to 2941, 2916 on average
+level 2, RSA power: 353992 to 354832, 354364 on average
+level 2, SHA by DMA: 2909 to 2913, 2909 on average
+level 2, AES by DMA, AES-256: 3539 to 3543, 3540 on average
+level 2, AES by DMA, AES-128: 3535 to 3539, 3536 on average
+level 2, ECC P-256: 1737623 to 1738647, 1738304 on average
+level 2, ECC verification: 6559 to 6591, 6570 on average
+level 2, SHA-1 by DMA: 3073 to 3121, 3097 on average
+level 3, RSA power: 371460 to 372264, 372026 on average
+level 3, SHA by DMA: 2885 to 2929, 2906 on average
+level 3, AES by DMA, AES-256: 3536 to 3571, 3555 on average
+level 3, AES by DMA, AES-128: 3531 to 3539, 3534 on average
+level 3, ECC P-256: 1823619 to 1825627, 1824437 on average
+level 3, ECC verification: 6843 to 6935, 6883 on average
+level 3, SHA-1 by DMA: 3253 to 3293, 3272 on average
+ECC P-192, scalar of one 1, bits 1: 192197
+ECC P-192, scalar of one 1, bits 2: 192197
+ECC P-192, scalar of one 1, bits 3: 194325
+ECC P-192, scalar of one 1, bits 4: 196453
+ECC P-192, scalar of one 1, bits 5: 198609
+ECC P-192, scalar of one 1, bits 8: 204993
+ECC P-192, scalar of one 1, bits 16: 222073
+ECC P-192, scalar of one 1, bits 17: 224201
+ECC P-192, scalar of one 1, bits 32: 256177
+ECC P-192, scalar of one 1, bits 64: 324441
+ECC P-192, scalar of one 1, bits 100: 401245
+ECC P-192, scalar of one 1, bits 128: 460969
+ECC P-192, scalar of one 1, bits 190: 593213
+ECC P-192, scalar of one 1, bits 191: 595341
+ECC P-192, scalar of one 1, bits 192: 597469
+ECC P-192, scalar of ones, bits 1: 192199
+ECC P-192, scalar of ones, bits 2: 197183
+ECC P-192, scalar of ones, bits 3: 199311
+ECC P-192, scalar of ones, bits 4: 201439
+ECC P-192, scalar of ones, bits 5: 203567
+ECC P-192, scalar of ones, bits 8: 209979
+ECC P-192, scalar of ones, bits 16: 227031
+ECC P-192, scalar of ones, bits 17: 229159
+ECC P-192, scalar of ones, bits 32: 261163
+ECC P-192, scalar of ones, bits 64: 329427
+ECC P-192, scalar of ones, bits 100: 406203
+ECC P-192, scalar of ones, bits 128: 465927
+ECC P-192, scalar of ones, bits 190: 598171
+ECC P-192, scalar of ones, bits 191: 600299
+ECC P-192, scalar of ones, bits 192: 602427
+ECC P-256, scalar of one 1, bits 1: 255673
+ECC P-256, scalar of one 1, bits 2: 255673
+ECC P-256, scalar of one 1, bits 3: 258445
+ECC P-256, scalar of one 1, bits 4: 261217
+ECC P-256, scalar of one 1, bits 5: 263989
+ECC P-256, scalar of one 1, bits 8: 272305
+ECC P-256, scalar of one 1, bits 16: 294481
+ECC P-256, scalar of one 1, bits 17: 297253
+ECC P-256, scalar of one 1, bits 32: 338861
+ECC P-256, scalar of one 1, bits 64: 427593
+ECC P-256, scalar of one 1, bits 100: 527413
+ECC P-256, scalar of one 1, bits 128: 605057
+ECC P-256, scalar of one 1, bits 190: 777005
+ECC P-256, scalar of one 1, bits 191: 779777
+ECC P-256, scalar of one 1, bits 192: 782549
+ECC P-256, scalar of one 1, bits 224: 871281
+ECC P-256, scalar of one 1, bits 255: 957241
+ECC P-256, scalar of one 1, bits 256: 960013
+ECC P-256, scalar of ones, bits 1: 255675
+ECC P-256, scalar of ones, bits 2: 262171
+ECC P-256, scalar of ones, bits 3: 264943
+ECC P-256, scalar of ones, bits 4: 267715
+ECC P-256, scalar of ones, bits 5: 270487
+ECC P-256, scalar of ones, bits 8: 278803
+ECC P-256, scalar of ones, bits 16: 300979
+ECC P-256, scalar of ones, bits 17: 303751
+ECC P-256, scalar of ones, bits 32: 345359
+ECC P-256, scalar of ones, bits 64: 434091
+ECC P-256, scalar of ones, bits 100: 533911
+ECC P-256, scalar of ones, bits 128: 611555
+ECC P-256, scalar of ones, bits 190: 783475
+ECC P-256, scalar of ones, bits 191: 786247
+ECC P-256, scalar of ones, bits 192: 789019
+ECC P-256, scalar of ones, bits 224: 877751
+ECC P-256, scalar of ones, bits 255: 963739
+ECC P-256, scalar of ones, bits 256: 966511
+end

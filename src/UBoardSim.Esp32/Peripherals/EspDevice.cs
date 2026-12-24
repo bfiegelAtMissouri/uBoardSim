@@ -73,6 +73,9 @@ public sealed class ReclockedDevice(EspDevice device, ClockDomain clock) : EspDe
     /// <summary>The device.</summary>
     public EspDevice Device => device;
 
+    /// <summary>Whether the clock is off, so that the device's time stands.</summary>
+    public bool Stopped { get; set; }
+
     public override uint Read(uint offset) => device.Read(offset);
 
     public override WriteEffect Write(uint offset, uint value) => device.Write(offset, value);
@@ -81,9 +84,12 @@ public sealed class ReclockedDevice(EspDevice device, ClockDomain clock) : EspDe
 
     public override ClockDomain? Clock => clock;
 
-    public override void Tick(ulong ticks) => device.Tick(ticks);
+    public override void Tick(ulong ticks)
+    {
+        if (!Stopped) device.Tick(ticks);
+    }
 
-    public override ulong? NextDeadline => device.NextDeadline;
+    public override ulong? NextDeadline => Stopped ? null : device.NextDeadline;
 }
 
 /// <summary>A 4 KB register block backed by memory: the model of a block the chip only needs to accept, and the

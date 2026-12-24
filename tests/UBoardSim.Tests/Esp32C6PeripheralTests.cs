@@ -49,8 +49,8 @@ public class Esp32C6PeripheralTests
     public void LedcClockAndGammaFade()
     {
         var peripherals = NewPeripherals();
-        // PCR_LEDC_SCLK_CONF LEDC_SCLK_SEL 1: the 80 MHz PLL clock.
-        peripherals.Write32(Pcr + 0x38, 1u << 20);
+        // PCR_LEDC_SCLK_CONF LEDC_SCLK_SEL 1: the 80 MHz PLL clock; LEDC_SCLK_EN (bit 22).
+        peripherals.Write32(Pcr + 0x38, 1u << 20 | 1u << 22);
         // Timer 0: 10 bits (DUTY_RES, bits 0 to 4), divider 15.625 (bits 5 to 22), PARA_UP (bit 26).
         peripherals.Write32(Ledc + 0xA0, 10 | 4000u << 5 | 1u << 26);
         // Channel 0, plain duty: one gamma range of DUTY_NUM 1 and SCALE 0.
@@ -109,7 +109,7 @@ public class Esp32C6PeripheralTests
         peripherals.Write32(I2cBase + 0x68, 3u << 11 | 1u << 10 | 1);
         peripherals.Write32(I2cBase + 0x6C, 2u << 11);
         peripherals.Write32(I2cBase + 0x28, UBoardSim.Esp32.Peripherals.I2c.TransComplete);
-        peripherals.Write32(I2cBase + 0x04, 1u << 5);
+        peripherals.Write32(I2cBase + 0x04, 1u << 4 | 1u << 5); // MS_MODE, TRANS_START
         peripherals.Tick(Esp32C6Peripherals.ReferenceHz / 1000);
         Assert.Equal(0x68u, peripherals.Read32(I2cBase + 0x1C));
         Assert.Equal(UBoardSim.Esp32.Peripherals.I2c.TransComplete, peripherals.Read32(I2cBase + 0x2C) & UBoardSim.Esp32.Peripherals.I2c.TransComplete);

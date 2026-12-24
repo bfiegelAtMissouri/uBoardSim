@@ -1,0 +1,83 @@
+ClockGates
+PCR DS 2, HMAC 2, ECC 2
+UART0 without its clock: on 123, off 0, written 0, on again 123
+UART0 in reset: held 0, written 0, after 2b6
+UART0 after its reset: 4=42 14=2b6 18=8 1c=e0008000 20=10001c 24=6060 38=1404f0 3c=1311 40=e000 44=a 48=40100 50=901 54=901
+UART0 and: 58=b 5c=32b 64=28 6c=10080 74=fff 78=fff 7c=fff 80=fff 88=3701000 8c=2201260 90=a 9c=500
+UART1 without its clock: on 123, off 123, written 123, on again 123
+UART1 in reset: held 0, written 0, after 2b6
+UART1 after its reset: 4=42 14=2b6 18=8 1c=e0008000 20=10001c 24=6060 38=1404f0 3c=1311 40=e000 44=a 48=40100 50=901 54=901
+UART1 and: 58=b 5c=32b 64=28 6c=10080 74=fff 78=fff 7c=fff 80=fff 88=3701000 8c=2201260 90=a 9c=500
+I2C0 without its clock: on 55, off 55, written 55, on again 55
+I2C0 in reset: held 0, written 0, after 0
+I2C0 after its reset: 4=208 8=c000 c=10 18=408b 1c=6f 20=1002 40=8 44=8 48=8 4c=8 50=300 54=200000 78=10 7c=10 f8=2201172
+I2C0 and:
+UHCI0 without its clock: on 20, off 20, written 20, on again 20
+UHCI0 in reset: held 0, written 0, after 6e0
+UHCI0 after its reset: 0=6e0 14=33 20=33 24=810810 6c=dcdbc0 70=dddbdb 74=dedb11 78=dfdb13 7c=80 80=2201100
+RMT without its clock: on 400040, off 400040, written 400040, on again 400040
+RMT in reset: held 0, written 0, after 400040
+RMT after its reset: 0=ebf049b3 4=dc569372 8=ad12a2e7 c=4ea00b53 10=710200 14=710200 18=30ffff02 1c=1e8 20=30ffff02 24=1e8
+RMT and: 28=1000000 2c=31030030 30=61060 34=91090 48=400040 4c=400040 58=80 5c=80 60=80 64=80 68=5000010 cc=2108213
+LEDC without its clock: on 123, off 123, written 123, on again 123
+LEDC in reset: held 0, written 0, after 0
+LEDC after its reset: a0=1000000 a8=1000000 b0=1000000 b8=1000000
+TIMG0 without its clock: on 1111, off 1111, written 1111, on again 1111
+TIMG0 in reset: held 0, written 0, after 0
+TIMG0 after its reset: 0=60002000 48=4c000 4c=10000 50=18cba80 54=7ffffff 58=fffff 5c=fffff 64=50d83aa1 68=11000 80=ffffff98
+TIMG0 and: f8=2206072 fc=70000000
+TIMG1 without its clock: on 1111, off 1111, written 1111, on again 1111
+TIMG1 in reset: held 0, written 0, after 0
+TIMG1 after its reset: 0=60002000 48=4c000 4c=10000 50=18cba80 54=7ffffff 58=fffff 5c=fffff 64=50d83aa1 68=11000 80=ffffff98
+TIMG1 and: f8=2206072 fc=70000000
+SYSTIMER without its clock: on 1111, off 1111, written 1111, on again 1111
+TWAI0 without its clock: on 0, off 0, written 0, on again 0
+TWAI0 in reset: held 0, written 0, after 0
+TWAI0 after its reset:
+TWAI1 without its clock: on 0, off 0, written 0, on again 0
+TWAI1 in reset: held 0, written 0, after 0
+TWAI1 after its reset:
+I2S0 without its clock: on 123, off 123, written 123, on again 123
+I2S0 in reset: held 0, written 0, after 40
+I2S0 after its reset: 20=9600 24=b200 28=2f3de300 2c=6f3de300 30=2 34=2 38=200 3c=200 40=4aa004 44=3f783c0 50=ffff 54=ffff
+I2S0 and: 60=810 64=40 6c=1 70=10040 80=2201070
+SARADC without its clock: on 1111, off 1111, written 1111, on again 1111
+SARADC in reset: held ffffff, written ffffff, after ffffff
+SARADC after its reset: 0=40038240 4=a1fe c=ff0808 10=20000000 14=a19c0000 18=ffffff 1c=ffffff 20=1a000000 24=900 28=3740000
+SARADC and: 30=1ece5 34=3ffed 38=3ffed 50=ff 54=4 58=18000 5c=4002 60=8000 64=ff00 68=14
+PCNT without its clock: on 1234, off 1234, written 1234, on again 1234
+PCNT in reset: held 0, written 0, after 0
+PCNT after its reset: 0=3c10 c=3c10 18=3c10 24=3c10 60=55 fc=18072600
+ETM without its clock: on 5, off 5, written 5, on again 5
+ETM in reset: held 0, written 0, after 0
+MCPWM0 without its clock: on 0, off 0, written 0, on again 0
+MCPWM0 in reset: held 0, written 0, after 0
+MCPWM0 after its reset:
+GDMA without its clock: on 5, off 5, written 5, on again 5
+GDMA in reset: held 0, written 0, after 3f
+GDMA after its reset: 68=2202250 78=7800003 7c=800 80=1100000 a0=3f d0=8
+SPI2 without its clock: on 12345678, off 12345678, written 9abcdef0, on again 9abcdef0
+SPI2 in reset: held 0, written 0, after 0
+SPI2 after its reset: 8=3c0000 c=80003043 10=800000c0 14=b8410007 18=78000000 20=3e 30=3 e0=2800000 f0=2201300
+AES without its clock: on 1111, off 1111, written 1111, on again 1111
+AES in reset: held 0, written 0, after 0
+AES after its reset: b4=20191210
+SHA without its clock: on 1111, off 1111, written 1111, on again 1111
+SHA in reset: held 0, written 0, after 0
+SHA after its reset: 0=2 2c=20201229
+RSA without its clock: on 1111, off 1111, written 1111, on again 1111
+RSA in reset: held 0, written 0, after 0
+RSA after its reset: 18=1 20=1 2c=1 30=20200618
+ECC without its clock: on 1111, off 1111, written 1111, on again 1111
+ECC in reset: held 0, written 0, after 1111
+ECC after its reset: 1c=80000000 fc=2201240
+TIMG1 counts in 1 ms: 1001, with its clock off: 1000, after: 1001
+LEDC counts in 1 ms: 1001, with its clock off: 1000, after: 1000
+SYSTIMER counts in 1 ms: 16010, with its clock off: 16017, after: 16009
+DS's reset: AES 0, written 0, after 0; SHA 0, 0, 0; RSA 0, 0, 0
+HMAC's reset: AES 1111, written 5555, after 5555; SHA 0, 0, 0; RSA 3333, 5555, 5555
+AES's reset: AES 0, written 0, after 0; SHA 2222, 5555, 5555; RSA 3333, 5555, 5555
+SHA's reset: AES 1111, written 5555, after 5555; SHA 0, 0, 0; RSA 3333, 5555, 5555
+RSA's reset: AES 1111, written 5555, after 5555; SHA 2222, 5555, 5555; RSA 0, 0, 0
+ECC's reset: AES 1111, written 5555, after 5555; SHA 2222, 5555, 5555; RSA 3333, 5555, 5555
+end

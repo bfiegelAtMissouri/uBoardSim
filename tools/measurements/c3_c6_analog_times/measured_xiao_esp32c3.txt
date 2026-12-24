@@ -1,0 +1,33 @@
+AnalogTimes
+the first analogRead(2) took 273 us
+analogRead(2): 47 to 54, 47 on average
+analogReadMilliVolts(2): 53 to 60, 53 on average
+CTRL 580000c0, FSM_WAIT 640805, ONETIME_SAMPLE 25800000, CLKM_CONF 40010f
+as analogRead leaves the controller 0, cycles: 1954 to 1968, 1955 on average
+clock divider 1, cycles: 274 to 274, 274 on average
+clock divider 3, cycles: 512 to 512, 512 on average
+clock divider 7, cycles: 988 to 1002, 998 on average
+clock divider 15, cycles: 1954 to 1982, 1958 on average
+clock divider 31, cycles: 3522 to 3928, 3549 on average
+clock divider 63, cycles: 6966 to 7778, 7029 on average
+other source, clock divider 3, cycles: 190 to 190, 190 on average
+other source, clock divider 15, cycles: 666 to 680, 673 on average
+SAR clock divider 2, cycles: 2542 to 2626, 2593 on average
+SAR clock divider 4, cycles: 3648 to 3676, 3653 on average
+SAR clock divider 8, cycles: 6168 to 6364, 6331 on average
+XPD_WAIT 1, cycles: 1828 to 1912, 1838 on average
+RSTB_WAIT 1, cycles: 1758 to 1786, 1765 on average
+STANDBY_WAIT 1, cycles: 1954 to 1982, 1958 on average
+XPD_WAIT 40, cycles: 3074 to 3102, 3078 on average
+RSTB_WAIT 40, cycles: 2976 to 3004, 2982 on average
+STANDBY_WAIT 40, cycles: 1954 to 1982, 1961 on average
+without XPD_SAR_FORCE 0, cycles: 1954 to 1982, 1957 on average
+the first temperatureRead() took 759 us
+temperatureRead(): 12 to 18, 12 on average
+analog register 0: 88 after 634 cycles
+analog register 1: 66 after 619 cycles
+analog register 2: 11 after 618 cycles
+analog register 3: 78 after 618 cycles
+analog register 4: 65 after 618 cycles
+analog register 5: 11 after 618 cycles
+end

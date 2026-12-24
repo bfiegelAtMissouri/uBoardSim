@@ -22,8 +22,9 @@ namespace UBoardSim.Esp32.C6;
 /// <see cref="Esp32C6InterruptController"/>, <see cref="Esp32C6CacheController"/>, <see cref="Esp32C6AnalogMaster"/>).
 /// LEDC (six channels, its clock selected in the PCR), I2C0 (its clock in the PCR), SPI2, and the GDMA (three channels,
 /// which move SPI2's data) are the S3's models with the C6's layouts; the RMT (<see cref="CompactRmt"/>) maps the S3's
-/// model; and the ADC controller is <see cref="SarAdcController"/>. LEDC, I2C0, and the RMT count an 80 MHz clock
-/// (<see cref="ClockDomain.Pll80"/>). A block with no model is register memory.
+/// model; PCNT and MCPWM are the S3's models at the C6's signals; and the ADC controller is <see cref="SarAdcController"/>.
+/// These count an 80 MHz clock (<see cref="ClockDomain.Pll80"/>), and the GPIO matrix and the IO MUX carry their lines to the
+/// pins. A block with no model is register memory.
 /// <para>
 /// Time is counted in ticks of a 160 MHz reference clock. The CPU clock and the timer groups' clock are those the PCR
 /// selects. The system timer counts at 16 MHz from the crystal whatever the CPU clock. The RTC slow clock is the slow
@@ -49,8 +50,8 @@ public sealed class Esp32C6Peripherals
     // Interrupt sources, numbered by the order of the INTMTX_CORE0 map registers.
     public const int SourcePmu = 13, SourceLpWdt = 18, SourceFromCpu0 = 22, SourceGpio = 30, SourceUart0 = 43, SourceUart1 = 44,
         SourceLedc = 45, SourceUsbSerialJtag = 48, SourceRmt = 49, SourceI2c0 = 50, SourceTg0T0 = 51, SourceTg0Wdt = 53,
-        SourceTg1T0 = 54, SourceTg1Wdt = 56, SourceSystimerT0 = 57, SourceAdc = 60, SourceDmaIn0 = 66, SourceDmaOut0 = 69,
-        SourceSpi2 = 72, SourceSha = 74;
+        SourceTg1T0 = 54, SourceTg1Wdt = 56, SourceSystimerT0 = 57, SourceAdc = 60, SourcePwm = 61, SourcePcnt = 62, SourceDmaIn0 = 66, SourceDmaOut0 = 69,
+        SourceSpi2 = 72, SourceAes = 73, SourceSha = 74, SourceRsa = 75, SourceEcc = 76;
 
     // GPIO matrix signals (ESP-IDF components/soc/esp32c6/include/soc/gpio_sig_map.h).
 
@@ -62,13 +63,29 @@ public sealed class Esp32C6Peripherals
     public const uint I2cSclSignal = 45, I2cSdaSignal = 46;
 
     /// <summary>FSPICLK_OUT_IDX, FSPIQ_IN_IDX (MISO), and FSPID_OUT_IDX (MOSI) of SPI2.</summary>
-    public const uint SpiClockSignal = 63, SpiMisoSignal = 64, SpiMosiSignal = 65;
+    public const uint SpiClockSignal = 63, SpiMisoSignal = 64, SpiMosiSignal = 65, SpiHoldSignal = 66, SpiProtectSignal = 67;
 
-    /// <summary>PCR_I2C_SCLK_CONF, PCR_RMT_SCLK_CONF, and PCR_LEDC_SCLK_CONF.</summary>
-    const uint PcrI2cClock = 0x24, PcrLedcClock = 0x38, PcrRmtClock = 0x30;
+    /// <summary>FSPICS0_OUT_IDX; the outputs of the other five chip selects follow FSPICS1_OUT_IDX.</summary>
+    public const uint SpiSelectSignal = 68, SpiSelect1Signal = 101;
+
+    /// <summary>PCNT_SIG_CH0_IN0_IDX.</summary>
+    public const int PcntSignal0 = 101;
+
+    /// <summary>PWM0_OUT0A_OUT_IDX and PWM0_SYNC0_IN_IDX, which have one number, and PWM0_CAP0_IN_IDX.</summary>
+    public const int PwmSignal0 = 87, PwmCaptureSignal0 = 93;
+
+    /// <summary>PCR_I2C_SCLK_CONF, PCR_LEDC_SCLK_CONF, PCR_RMT_SCLK_CONF, PCR_PWM_CLK_CONF, and PCR_SPI2_CLKM_CONF.</summary>
+    const uint PcrI2cClock = 0x24, PcrLedcClock = 0x38, PcrRmtClock = 0x30, PcrPwmClock = 0xA0, PcrSpiClock = 0xC4;
+
+    /// <summary>PCR_TIMERGROUP0_CONF_REG, which the timers' and the watchdog's clocks follow, and the distance to timer group 1's.</summary>
+    const uint PcrTimerGroup0 = 0x3C, PcrTimerGroupStride = 0x0C;
+
+    const uint RsaBlock = 0x8A;
 
     /// <summary>The block of PMU, LP_CLKRST, the eFuse controller, and the RTC timer (1 KB each).</summary>
     const uint LowPowerBlock0 = 0xB0;
+
+    const uint HpSystemBlock = 0x95;
 
     sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
 
@@ -102,15 +119,28 @@ public sealed class Esp32C6Peripherals
     public readonly SpiMemory Spi0 = new(false, FlashChip.Esp32C6Board);
     public readonly SpiMemory Spi1 = new(true, FlashChip.Esp32C6Board);
     public readonly Esp32C6AnalogMaster AnalogMaster = new();
-    public readonly Sha Sha = new();
+    public readonly Sha Sha;
+    public readonly Aes Aes;
+    public readonly Rsa Rsa;
+    public readonly Ecc Ecc;
+    public readonly Hmac Hmac;
+    public readonly DigitalSignature DigitalSignature;
     public readonly Ledc Ledc = new(LedcLayout.Esp32C6);
-    public readonly I2c I2c = new();
-    public readonly GpSpi Spi2 = new();
+    public readonly I2c I2c = new() { OnLines = true };
+    public readonly GpSpi Spi2;
+
+    /// <summary>The pulse counter.</summary>
+    public readonly Pcnt Pcnt = new() { FirstSignal = PcntSignal0, ClockTicks = 2 };
+
+    /// <summary>The motor control PWM, whose source clock PCR_PWM_CLK_CONF divides (<see cref="PwmHz"/>).</summary>
+    public readonly Mcpwm Mcpwm;
     public readonly Gdma Gdma = new(GdmaLayout.Esp32C6);
+    /// <summary>What the GDMA moves data for.</summary>
+    public readonly GdmaClients GdmaClients;
     public readonly CompactRmt Rmt = new(RmtSignal0);
 
     /// <summary>The ADC controller: ADC1 channels 0 to 6 are GPIO0 to GPIO6; the C6 has no ADC2.</summary>
-    public readonly SarAdcController Adc = new((unit, channel) => 1 == unit && 7 > channel ? channel : -1);
+    public readonly SarAdcController Adc;
 
     /// <summary>The RTC watchdog and the RTC timer, as part of <see cref="LowPower"/>.</summary>
     public Esp32C6LowPower Rtc => LowPower;
@@ -119,27 +149,40 @@ public sealed class Esp32C6Peripherals
     readonly Dictionary<uint, RegRam> generic = [];
     readonly EspDevice[][] clocked;
     readonly Entry[] sources;
+    readonly ModuleGates gates;
+    readonly ReclockedDevice ledcClock, systimerClock, pwmClock;
     readonly uint[] status = new uint[3];
     readonly RegRam userInterruptController = new();
 
     static readonly ClockDomain[] Domains =
-        [ClockDomain.Systimer, ClockDomain.Apb, ClockDomain.RtcSlow, ClockDomain.Cpu, ClockDomain.Pll80];
+        [ClockDomain.Systimer, ClockDomain.RtcSlow, ClockDomain.Cpu, ClockDomain.Pll80];
     readonly ulong[] pendingTicks = new ulong[Domains.Length];
 
     /// <summary>The CPU clock's frequency.</summary>
     public ulong CpuHz => Clocks.CpuHz;
-
-    /// <summary>The frequency of the clock the timer groups count (see <see cref="Esp32C6PowerClockReset"/>).</summary>
-    public ulong TimerGroupHz => Clocks.TimerGroupHz;
 
     ulong Divider(int clock) => Domains[clock] switch
     {
         ClockDomain.Systimer => ReferenceHz / 16_000_000,
         ClockDomain.RtcSlow => ReferenceHz / RtcSlowHz,
         ClockDomain.Cpu => Math.Max(1, ReferenceHz / CpuHz),
-        ClockDomain.Pll80 => ReferenceHz / 80_000_000,
-        _ => Math.Max(1, ReferenceHz / TimerGroupHz),
+        _ => ReferenceHz / 80_000_000,
     };
+
+    // PCR_PWM_CLK_CONF: DIV_NUM (bits 12 to 19) and SEL (20 and 21): 1 160 MHz, 2 the crystal, 3 RC_FAST.
+    double PwmHz()
+    {
+        uint conf = Clocks.Ram.Read(PcrPwmClock);
+        return (conf >> 20 & 3) switch { 2 => 40e6, 3 => 17.5e6, _ => 160e6 } / ((conf >> 12 & 0xFF) + 1);
+    }
+
+    // PCR_SARADC_CLKM_CONF: DIV_A (bits 0 to 5), DIV_B (6 to 11), DIV_NUM (12 to 19), and SEL (20 and 21).
+    double AdcClockPeriod()
+    {
+        uint conf = Clocks.Ram.Read(0x84), a = conf & 0x3F, b = conf >> 6 & 0x3F;
+        double source = (conf >> 20 & 3) switch { 0 => 40e6, 1 => 80e6, _ => 17.5e6 };
+        return ((conf >> 12 & 0xFF) + 1 + (0 == a ? 0 : (double)b / a)) * 80e6 / source;
+    }
 
     /// <summary>A SPI1 command waits to run against the flash.</summary>
     public bool SpiExecutePending { get; set; }
@@ -151,20 +194,52 @@ public sealed class Esp32C6Peripherals
     public Esp32C6Peripherals(byte[] mac, Esp32C6LowPower? lowPower = null, Efuse? efuse = null)
     {
         Efuse = efuse ?? NewEfuse(mac);
+        Hmac = new Hmac(Efuse);
+        DigitalSignature = new DigitalSignature(Hmac);
+        // HP_SYSTEM_SEC_DPA_CONF_REG: SEC_DPA_LEVEL (bits 0 and 1), which SEC_DPA_CFG_SEL (bit 2) selects instead of the eFuse's, 0.
+        var times = new Esp32C6EngineTimes(() => Generic(HpSystemBlock).Read(0x08) is var conf && 0 != (conf & 4) ? conf & 3 : 0);
+        Sha = new() { BlockTime = times.Sha, DmaTime = times.ShaByDma };
+        Aes = new() { BlockTime = times.Aes, DmaTime = times.AesByDma };
+        Rsa = new()
+        {
+            QueryReadsIdle = true, ClearingTime = (130, 30), ProductTime = times.RsaProduct, ModularProductTime = times.RsaModularProduct,
+            PowerTime = times.RsaPower,
+        };
+        Ecc = new() { Time = times.Ecc };
+        // PCR_SPI2_CLKM_CONF SPI2_CLKM_SEL (bits 20 and 21): 0 the crystal, 1 80 MHz, 2 RC_FAST.
+        Spi2 = new()
+        {
+            RawWritable = true, Timed = true, LeastBitFirst = (1u << 26, 1u << 25), LinesSwapped = (0, 0),
+            SourceTicks = () => (Clocks.Ram.Read(PcrSpiClock) >> 20 & 3) switch { 0 => 2, 1 => 1, _ => 80 / 17.5 },
+        };
+        Mcpwm = new((uint)PwmSignal0, PwmCaptureSignal0, PwmSignal0) { SourceHz = PwmHz };
+        GdmaClients = new(Spi2, Sha, Aes, times.Copy);
         LowPower = lowPower ?? new Esp32C6LowPower();
         InterruptPriority = new Esp32C6InterruptPriority(Interrupts);
+        Adc = new((unit, channel) => 1 == unit && 7 > channel ? channel : -1)
+        {
+            ClockPeriod = AdcClockPeriod, FixedTime = Esp32C6EngineTimes.Conversion, TemperatureDac = () => AnalogMaster.AnalogRegister(0x69, 6),
+        };
+        ledcClock = new ReclockedDevice(Ledc, ClockDomain.Pll80);
+        pwmClock = new ReclockedDevice(Mcpwm, ClockDomain.Pll80);
+        systimerClock = new ReclockedDevice(Systimer, ClockDomain.Systimer);
         Entry[] entries =
         [
             new(0x00, "UART0", new Esp32C6Uart(Uart[0]), [SourceUart0]),
             new(0x01, "UART1", new Esp32C6Uart(Uart[1]), [SourceUart1]),
             new(0x02, "SPI0", new Esp32C6SpiMemory(Spi0), []),
             new(0x03, "SPI1", new Esp32C6SpiMemory(Spi1), []),
-            new(0x08, "TIMG0", TimerGroup[0], [SourceTg0T0, SourceTg0Wdt]),
-            new(0x09, "TIMG1", TimerGroup[1], [SourceTg1T0, SourceTg1Wdt]),
-            new(0x0A, "SYSTIMER", Systimer, [SourceSystimerT0, SourceSystimerT0 + 1, SourceSystimerT0 + 2]),
+            new(0x08, "TIMG0", new ReclockedDevice(TimerGroup[0], ClockDomain.Pll80), [SourceTg0T0, SourceTg0Wdt]),
+            new(0x09, "TIMG1", new ReclockedDevice(TimerGroup[1], ClockDomain.Pll80), [SourceTg1T0, SourceTg1Wdt]),
+            new(0x0A, "SYSTIMER", systimerClock, [SourceSystimerT0, SourceSystimerT0 + 1, SourceSystimerT0 + 2]),
             new(0x0F, "USB_SERIAL_JTAG", UsbSerialJtag, [SourceUsbSerialJtag]),
             new(0x10, "INTMTX", Matrix, []),
-            new(0x89, "SHA", Sha, [SourceSha]),
+            new(0x88, "AES", new ReclockedDevice(Aes, ClockDomain.Pll80), [SourceAes]),
+            new(0x89, "SHA", new ReclockedDevice(Sha, ClockDomain.Pll80), [SourceSha]),
+            new(0x8A, "RSA", new ReclockedDevice(Rsa, ClockDomain.Pll80), [SourceRsa]),
+            new(0x8B, "ECC", new ReclockedDevice(Ecc, ClockDomain.Pll80), [SourceEcc]),
+            new(0x8C, "DS", DigitalSignature, []),
+            new(0x8D, "HMAC", Hmac, []),
             new(0x90, "IO_MUX", IoMux, []),
             new(0x91, "GPIO", Gpio, [SourceGpio]),
             new(0x96, "PCR", Clocks, []),
@@ -176,15 +251,31 @@ public sealed class Esp32C6Peripherals
             new(0xB2, "LP_BLOCK2", new OffsetMappedDevice(LowPower, offset => offset + 0x2000), []),
             new(0xC5, "INTPRI", InterruptPriority, [SourceFromCpu0, SourceFromCpu0 + 1, SourceFromCpu0 + 2, SourceFromCpu0 + 3]),
             new(0xC8, "EXTMEM", Cache, []),
-            new(0x07, "LEDC", new ReclockedDevice(Ledc, ClockDomain.Pll80), [SourceLedc]),
+            new(0x07, "LEDC", ledcClock, [SourceLedc]),
             new(0x04, "I2C0", new ReclockedDevice(I2c, ClockDomain.Pll80), [SourceI2c0]),
-            new(0x81, "SPI2", Spi2, [SourceSpi2]),
-            new(0x80, "GDMA", Gdma, [SourceDmaOut0, SourceDmaOut0 + 1, SourceDmaOut0 + 2, SourceDmaIn0, SourceDmaIn0 + 1,
+            new(0x81, "SPI2", new ReclockedDevice(Spi2, ClockDomain.Pll80), [SourceSpi2]),
+            new(0x80, "GDMA", new ReclockedDevice(Gdma, ClockDomain.Pll80), [SourceDmaOut0, SourceDmaOut0 + 1, SourceDmaOut0 + 2, SourceDmaIn0, SourceDmaIn0 + 1,
                 SourceDmaIn0 + 2]),
             new(0x06, "RMT", new ReclockedDevice(Rmt, ClockDomain.Pll80), [SourceRmt]),
-            new(0x0E, "APB_SARADC", Adc, [SourceAdc]),
+            new(0x12, "PCNT", new ReclockedDevice(Pcnt, ClockDomain.Pll80), [SourcePcnt]),
+            new(0x14, "MCPWM", pwmClock, [SourcePwm]),
+            new(0x0E, "APB_SARADC", new ReclockedDevice(Adc, ClockDomain.Pll80), [SourceAdc]),
         ];
         foreach (var group in entries.GroupBy(e => e.Block)) byBlock[group.Key] = group.ToArray();
+        gates = Gates();
+        bool rsaPowered = !Clocks.RsaPoweredDown;
+        Clocks.GatesChanged = () =>
+        {
+            gates.Update();
+            if (!Clocks.RsaPoweredDown && !rsaPowered) Rsa.PowerOn();
+            rsaPowered = !Clocks.RsaPoweredDown;
+        };
+        for (int n = 0; TimerGroup.Length > n; ++n)
+        {
+            uint timerClock = PcrTimerGroup0 + 4 + PcrTimerGroupStride * (uint)n;
+            TimerGroup[n].TimerClock = () => Clocks.FunctionClock(timerClock);
+            TimerGroup[n].WatchdogClock = () => Clocks.FunctionClock(timerClock + 4);
+        }
         foreach (var group in TimerGroup) group.ResetRequested = LowPower.RequestReset;
         // PCR_LEDC_SCLK_CONF LEDC_SCLK_SEL (bits 20 and 21): 1 PLL_F80M, 2 RC_FAST, 3 XTAL, as LEDC_CONF's selection.
         Ledc.SourceSelect = () => (Clocks.Ram.Read(PcrLedcClock) >> 20) & 3;
@@ -200,12 +291,94 @@ public sealed class Esp32C6Peripherals
             uint conf = Clocks.Ram.Read(PcrRmtClock);
             return (conf >> 12 & 0xFF) << 4 | (conf & 0xFFF) << 12 | (conf >> 20 & 3) << 24;
         };
-        Gpio.InputChanged = (pin, level) => Rmt.Model.Edge(Gpio, pin, level);
+        ConnectLines();
         // The low-power blocks appear in three entries; each device is clocked once.
         clocked = Domains.Select(c => entries.Select(e => e.Device is OffsetMappedDevice mapped ? mapped.Device : e.Device)
             .Distinct().Where(d => c == d.Clock).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
     }
+
+    /// <summary>What the PCR's clocks and resets do to the peripherals, as an ESP32-C6 showed (tools/measurements/c3_c6_clock_gates). The
+    /// counters go on without their registers' clock, and stand without their function clock. MCPWM's and TWAI's registers need the
+    /// function clock too, and SPI2's need it alone, without which they give the last word read. The reset of the digital signature
+    /// block holds AES, SHA, and RSA too, and HMAC's holds SHA.</summary>
+    ModuleGates Gates()
+    {
+        // A PCR_x_CONF_REG has CLK_EN in bit 0 and RST_EN in bit 1.
+        ModuleGate On(uint conf, uint block, EspDevice device, (uint, uint)[]? atReset = null, int clockBit = 0)
+        {
+            if (null != atReset) device.ResetValues = atReset;
+            return new ModuleGate(block, device, () => Clocks.On(conf, clockBit), () => Clocks.On(conf, clockBit + 1));
+        }
+        ModuleGate OnFunctionClock(uint conf, uint clock, uint block, EspDevice device, (uint, uint)[]? atReset = null) =>
+            On(conf, block, device, atReset) with { FunctionClock = () => Clocks.On(clock, FunctionClockEnable) };
+        const uint Ds = 0xE0, HmacConf = 0xE4;
+        return new ModuleGates(
+        [
+            On(0x00, 0x00, Uart[0], Esp32C6ResetValues.Uart) with { Unclocked = GatedAccess.Closed }, On(0x0C, 0x01, Uart[1], Esp32C6ResetValues.Uart),
+            On(0x20, 0x04, I2c, Esp32C6ResetValues.I2c), On(0x28, 0x05, Generic(0x05), Esp32C6ResetValues.Uhci), On(0x2C, 0x06, Rmt, Esp32C6ResetValues.Rmt),
+            On(0x34, 0x07, Ledc, Esp32C6ResetValues.Ledc) with { Counts = () => Clocks.On(PcrLedcClock, FunctionClockEnable), Stop = stopped => ledcClock.Stopped = stopped },
+            On(PcrTimerGroup0, 0x08, TimerGroup[0], Esp32C6ResetValues.TimerGroup), On(PcrTimerGroup0 + PcrTimerGroupStride, 0x09, TimerGroup[1], Esp32C6ResetValues.TimerGroup),
+            On(0x54, 0x0A, Systimer) with { Counts = () => Clocks.On(0x58, FunctionClockEnable), Stop = stopped => systimerClock.Stopped = stopped },
+            OnFunctionClock(0x5C, 0x60, 0x0B, Generic(0x0B)), OnFunctionClock(0x64, 0x68, 0x0D, Generic(0x0D)),
+            On(0x6C, 0x0C, Generic(0x0C), Esp32C6ResetValues.I2s),
+            On(0x80, 0x0E, Adc, Esp32C6ResetValues.Adc, 2) with { Held = GatedAccess.NoWrites },
+            On(0x94, 0x12, Pcnt, Esp32C6ResetValues.Pcnt), On(0x98, 0x13, Generic(0x13)),
+            On(0x9C, 0x14, Mcpwm) with
+            {
+                FunctionClock = PwmClocked, Counts = PwmClocked, Stop = stopped => pwmClock.Stopped = stopped,
+            },
+            On(0xBC, 0x80, Gdma, Gdma.AtReset(Esp32C6ResetValues.Gdma)),
+            OnFunctionClock(0xC0, 0xC4, 0x81, Spi2, Esp32C6ResetValues.Spi) with
+            {
+                Unclocked = GatedAccess.Open, WithoutFunctionClock = GatedAccess.NoWrites | GatedAccess.ReadsLast,
+            },
+            On(0xC8, 0x88, Aes) with { InReset = () => Clocks.On(0xC8, 1) || Clocks.On(Ds, 1) },
+            On(0xCC, 0x89, Sha) with { InReset = () => Clocks.On(0xCC, 1) || Clocks.On(Ds, 1) || Clocks.On(HmacConf, 1) },
+            On(0xD0, RsaBlock, Rsa) with { InReset = () => Clocks.On(0xD0, 1) || Clocks.On(Ds, 1), Released = Rsa.Released },
+            On(0xD8, 0x8B, Ecc),
+        ]);
+    }
+
+    // What the GPIO matrix and the IO MUX's own functions carry between the peripherals and the pins, each edge at its time.
+    void ConnectLines()
+    {
+        Ledc.Connect(Gpio);
+        // The IO MUX's function 2 is SPI2's.
+        Gpio.DirectOutput = pin => 2 != MuxFunction(pin) ? null : pin switch
+            { 2 => SpiMisoSignal, 4 => SpiHoldSignal, 5 => SpiProtectSignal, 6 => SpiClockSignal, 7 => SpiMosiSignal, 16 => SpiSelectSignal, _ => null };
+        Gpio.DirectInput = signal => signal switch { SpiMisoSignal => (int?)2, SpiMosiSignal => 7, SpiHoldSignal => 4, SpiProtectSignal => 5, _ => null }
+            is int pin && 2 == MuxFunction(pin) ? pin : null;
+        uint[] selects = [SpiSelectSignal, .. Enumerable.Range((int)SpiSelect1Signal, 5).Select(signal => (uint)signal)];
+        Spi2.Connect(Gpio, new(SpiClockSignal, SpiMisoSignal, SpiMosiSignal, selects, SpiHoldSignal, SpiProtectSignal), 80_000_000);
+        Rmt.Model.Connect(Gpio, RmtSignal0, 80_000_000, 2);
+        Gpio.ConnectSignal(I2cSclSignal, () => I2c.SclOut);
+        Gpio.ConnectSignal(I2cSdaSignal, () => I2c.SdaOut);
+        I2c.SclLine = () => Gpio.InputSignal(I2cSclSignal, I2c.SclOut);
+        I2c.SdaLine = () => Gpio.InputSignal(I2cSdaSignal, I2c.SdaOut);
+        I2c.LinesChanged = age =>
+        {
+            if (Gpio.Watched(I2cSclSignal)) Gpio.Report(I2cSclSignal, age);
+            if (Gpio.Watched(I2cSdaSignal)) Gpio.Report(I2cSdaSignal, age);
+        };
+        Gpio.ListenOn(Enumerable.Range(PcntSignal0, 16));
+        Mcpwm.Connect(Gpio);
+        Gpio.InputChanged = (pin, level) =>
+        {
+            Pcnt.Edge(Gpio, pin);
+            Rmt.Model.Edge(Gpio, pin, level);
+            Mcpwm.Edge(Gpio, pin, level);
+            I2c.FollowLines(Gpio.EdgeAge);
+        };
+    }
+
+    /// <summary>A pin's IO MUX function: MCU_SEL, bits 12 to 14 of IO_MUX_GPIOn.</summary>
+    public uint MuxFunction(int pin) => IoMux.Read(0x04 + 4 * (uint)pin) >> 12 & 7;
+
+    bool PwmClocked() => Clocks.On(PcrPwmClock, FunctionClockEnable) && 0 != (Clocks.Ram.Read(PcrPwmClock) >> 20 & 3);
+
+    // The bit of a function clock's register that enables it.
+    const int FunctionClockEnable = 22;
 
     /// <summary>
     /// The eFuses of an ESP32-C6 of chip revision v0.1 with eFuse block revision v0.3: BLOCK1 holds the MAC address
@@ -221,6 +394,20 @@ public sealed class Esp32C6Peripherals
         efuse.SetFactoryWord(1, 3, 1u << 18 | 3u << 27);
         return efuse;
     }
+
+    // The version registers, by their offset from the peripherals' base, as the board read them (tools/measurements/c3_c6_clock_gates),
+    // of the models that other chips share.
+    static uint? Version(uint offset) => offset switch
+    {
+        0x0_009C or 0x0_109C => 0x0000_0500,       // UART0 and UART1
+        0x0_60CC => 0x0210_8213,                   // RMT
+        0x0_80F8 or 0x0_90F8 => 0x0220_6072,       // timer groups
+        0x8_0068 => 0x0220_2250,                   // GDMA
+        0x8_10F0 => 0x0220_1300,                   // SPI2
+        0x8_902C => 0x2020_1229,                   // SHA
+        0x8_A830 => 0x2020_0618,                   // RSA
+        _ => null,
+    };
 
     Entry? Find(uint block, uint offset)
     {
@@ -244,7 +431,8 @@ public sealed class Esp32C6Peripherals
         if (IsCpuRegister(address)) return ReadCpuRegister(address);
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
         if (0x10 == block || 0xC5 == block) CpuLines();
-        return Find(block, offset) is { } e ? e.Device.Read(offset) : Generic(block).Read(offset);
+        if (RsaBlock == block && 0x800 > offset && Clocks.RsaPoweredDown) return 0;
+        return gates.Reading(block, Version(address - Base) ?? (Find(block, offset) is { } e ? e.Device.Read(offset) : Generic(block).Read(offset)));
     }
 
     public void Write32(uint address, uint value)
@@ -255,6 +443,7 @@ public sealed class Esp32C6Peripherals
             return;
         }
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
+        if (0 != (gates.At(block) & GatedAccess.NoWrites) || RsaBlock == block && 0x800 > offset && Clocks.RsaPoweredDown) return;
         if (Find(block, offset) is { } e)
         {
             if (0 != (e.Device.Write(offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;
@@ -324,6 +513,7 @@ public sealed class Esp32C6Peripherals
     /// ticks its clock gained.</summary>
     public void Tick(ulong reference)
     {
+        Gpio.Collect();
         for (int d = 0; Domains.Length > d; ++d)
         {
             pendingTicks[d] += reference;
@@ -334,6 +524,8 @@ public sealed class Esp32C6Peripherals
             foreach (var device in clocked[d]) device.Tick(ticks);
             if (ClockDomain.Cpu == Domains[d]) Clint.Tick(ticks);
         }
+        Gpio.Deliver();
+        Pcnt.PassFiltered(Gpio);
         Rmt.Model.EndIdleFrames();
     }
 

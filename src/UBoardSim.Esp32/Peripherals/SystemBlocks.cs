@@ -377,6 +377,9 @@ public sealed class I2cMaster(IReadOnlyDictionary<uint, byte>? doneBits = null) 
     // I2C_MST_ANA control: BUSY (bit 25) while a transaction is on the bus, and WR (bit 24).
     const uint BusBusy = 1u << 25;
 
+    /// <summary>The byte last written to a register of an analog block.</summary>
+    public byte AnalogRegister(uint block, uint register) => analog.GetValueOrDefault(register << 8 | block);
+
     /// <summary>The APB ticks of a transaction, for which BUSY reads 1; none by default.</summary>
     public Func<ulong>? TransactionTicks { get; init; }
 

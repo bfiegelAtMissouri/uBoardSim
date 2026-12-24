@@ -300,16 +300,13 @@ public sealed class Esp32C6InterruptPriority(Esp32C6InterruptController controll
 /// oscillator, the CPU clock is the root divided by (LS_DIV_NUM + 1) x (PCR_CPU_FREQ_CONF CPU_LS_DIV_NUM + 1); from the
 /// PLL, divided by (HS_DIV_NUM + 1) x (CPU_HS_DIV_NUM + 1), or 120 MHz when CPU_HS_DIV_NUM is 0 and CPU_HS_120M_FORCE
 /// is set. The AHB clock divides the same way by PCR_AHB_FREQ_CONF, and the APB clock is the AHB clock divided by
-/// PCR_APB_FREQ_CONF APB_DIV_NUM + 1 (ESP-IDF's clk_tree_ll.h). The timer groups' clock is the one
-/// PCR_TIMERGROUP0_TIMER_CLK_CONF TG0_TIMER_CLK_SEL (bits 20 and 21) picks: 0 the crystal, 1 the PLL's 80 MHz
-/// output, 2 the fast RC oscillator; timer group 1 and the watchdogs count at the same clock here, whatever their own
-/// selections. Every other register holds what is written.
+/// PCR_APB_FREQ_CONF APB_DIV_NUM + 1 (ESP-IDF's clk_tree_ll.h). Every other register holds what is written; the
+/// peripherals' registers are read by <see cref="Esp32C6Peripherals"/>.
 /// </summary>
 public sealed class Esp32C6PowerClockReset : EspDevice
 {
     const ulong CrystalHz = 40_000_000, PllHz = 480_000_000, RcFastHz = 17_500_000;
     const uint SysclkConf = 0x110, CpuFreqConf = 0x118, AhbFreqConf = 0x11C, ApbFreqConf = 0x120;
-    const uint TimerGroup0ClockConf = 0x40;
 
     public readonly RegRam Ram = new();
 
@@ -341,6 +338,20 @@ public sealed class Esp32C6PowerClockReset : EspDevice
         foreach (var (offset, value) in resets) Ram.Set(offset, value);
     }
 
+    // The registers of the peripherals' clocks, resets, and memories' power end with PCR_IOMUX_CLK_CONF.
+    const uint LastGate = 0xEC, RsaPower = 0xD4;
+
+    /// <summary>Called after a write to a peripheral's clock, reset, or power register.</summary>
+    public Action? GatesChanged { get; set; }
+
+    /// <summary>Whether a register's bit is set: bit 0 of a PCR_x_CONF_REG is the peripheral's CLK_EN, bit 1 its RST_EN, and bit 22 of
+    /// its function clock's register that clock's enable.</summary>
+    public bool On(uint register, int bit) => 0 != (Ram.Read(register) & 1u << bit);
+
+    /// <summary>Whether RSA's memory has no power: PCR_RSA_PD_CTRL_REG's RSA_MEM_PD (bit 0) unless RSA_MEM_FORCE_PU (bit 1, set after a
+    /// reset), or RSA_MEM_FORCE_PD (bit 2).</summary>
+    public bool RsaPoweredDown => Ram.Read(RsaPower) is var power && (1 == (power & 3) || 0 != (power & 4));
+
     uint RootSelect => (Ram.Read(SysclkConf) >> 16) & 3;
 
     ulong Divided(uint freqConf)
@@ -365,13 +376,10 @@ public sealed class Esp32C6PowerClockReset : EspDevice
     /// <summary>The APB clock's frequency.</summary>
     public ulong ApbHz => Math.Max(1, AhbHz / ((Ram.Read(ApbFreqConf) & 0xFF) + 1));
 
-    /// <summary>The timer groups' clock (TG0_TIMER_CLK_SEL).</summary>
-    public ulong TimerGroupHz => ((Ram.Read(TimerGroup0ClockConf) >> 20) & 3) switch
-    {
-        1 => 80_000_000,
-        2 => RcFastHz,
-        _ => CrystalHz,
-    };
+    /// <summary>A function clock that a register selects (SEL, bits 20 and 21: 0 the crystal, 1 the PLL's 80 MHz output, 2 the fast RC
+    /// oscillator) and enables (EN, bit 22), as its ticks in a number of ticks of an 80 MHz clock.</summary>
+    public (ulong Ticks, ulong Per) FunctionClock(uint register) => !On(register, 22) ? (0ul, 1ul)
+        : ((Ram.Read(register) >> 20) & 3) switch { 0 => (1ul, 2ul), 1 => (1ul, 1ul), 2 => (7ul, 32ul), _ => (0ul, 1ul) };
 
     public override uint Read(uint offset) => Ram.Read(offset);
 
@@ -380,6 +388,7 @@ public sealed class Esp32C6PowerClockReset : EspDevice
         // CLK_XTAL_FREQ (PCR_SYSCLK_CONF bits 24 to 30) is read-only.
         if (SysclkConf == offset) value = (value & ~(0x7Fu << 24)) | (Ram.Read(offset) & (0x7Fu << 24));
         Ram.Set(offset, value);
+        if (LastGate >= offset) GatesChanged?.Invoke();
         return WriteEffect.None;
     }
 }
@@ -526,8 +535,8 @@ public sealed class Esp32C6SpiMemory(SpiMemory memory) : EspDevice
 /// <summary>
 /// The ESP32-C6's analog I2C master (I2C_ANA_MST, 0x600AF800), through which the ROM and ESP-IDF set the PLL and other
 /// analog trim registers: I2C0_CTRL (0x0) and I2C1_CTRL (0x4) each take a command (the analog block in bits 0 to 7,
-/// its register in bits 8 to 15, data in bits 16 to 23, and bit 24 for a write), which completes at once, so BUSY
-/// (bit 25) reads 0 and a read returns the byte last written to that block's register (0 before any write). The two
+/// its register in bits 8 to 15, data in bits 16 to 23, and bit 24 for a write), for whose time on the bus BUSY
+/// (bit 25) reads 1, and a read returns the byte last written to that block's register (0 before any write). The two
 /// masters reach the same analog registers here. ANA_CONF0's BBPLL_CAL_DONE (bit 24) reads 1, since the PLL needs no
 /// calibration time. Register offsets and fields from ESP-IDF's i2c_ana_mst_reg.h; the analog registers themselves
 /// have no effect.
@@ -537,6 +546,16 @@ public sealed class Esp32C6AnalogMaster : EspDevice
     const uint Busy = 1u << 25, WriteBit = 1u << 24, AnalogConf0 = 0x18, BbpllCalibrationDone = 1u << 24;
     readonly RegRam ram = new();
     readonly Dictionary<uint, byte> analog = [];
+    readonly EngineTimer[] transactions = [new(), new()];
+
+    public override ClockDomain? Clock => ClockDomain.Pll80;
+
+    public override void Tick(ulong ticks)
+    {
+        foreach (var transaction in transactions) transaction.Tick(ticks);
+    }
+
+    public override ulong? NextDeadline => EngineTimers.NextOf(transactions);
 
     public Esp32C6AnalogMaster()
     {
@@ -555,9 +574,10 @@ public sealed class Esp32C6AnalogMaster : EspDevice
         uint value = ram.Read(offset);
         if (0x0 == offset || 0x4 == offset)
         {
-            if (0 != (value & WriteBit)) return value & ~Busy;
+            value = value & ~Busy | (transactions[offset >> 2].Busy ? Busy : 0);
+            if (0 != (value & WriteBit)) return value;
             uint data = analog.GetValueOrDefault(value & 0xFFFF);
-            return (value & ~(0xFFu << 16) & ~Busy) | data << 16;
+            return value & ~(0xFFu << 16) | data << 16;
         }
         return AnalogConf0 == offset ? value | BbpllCalibrationDone : value;
     }
@@ -565,6 +585,7 @@ public sealed class Esp32C6AnalogMaster : EspDevice
     public override WriteEffect Write(uint offset, uint value)
     {
         if ((0x0 == offset || 0x4 == offset) && 0 != (value & WriteBit)) analog[value & 0xFFFF] = (byte)(value >> 16);
+        if (0x0 == offset || 0x4 == offset) transactions[offset >> 2].Start(Esp32C6EngineTimes.AnalogBusTransaction, static () => { });
         ram.Set(offset, value);
         return WriteEffect.None;
     }

@@ -1,0 +1,243 @@
+EngineTimes
+SHA start, mode 0: 84
+SHA continue, mode 0: 85
+SHA start, mode 1: 66
+SHA continue, mode 1: 66
+SHA start, mode 2: 65
+SHA continue, mode 2: 64
+SHA by DMA, mode 0, blocks 1: 160
+SHA by DMA, mode 0, blocks 2: 256
+SHA by DMA, mode 0, blocks 3: 353
+SHA by DMA, mode 0, blocks 4: 451
+SHA by DMA, mode 0, blocks 8: 835
+SHA by DMA, mode 0, blocks 16: 1600
+SHA by DMA, mode 0, blocks 30: 2944
+SHA by DMA, mode 2, blocks 1: 145
+SHA by DMA, mode 2, blocks 2: 242
+SHA by DMA, mode 2, blocks 3: 337
+SHA by DMA, mode 2, blocks 4: 434
+SHA by DMA, mode 2, blocks 8: 820
+SHA by DMA, mode 2, blocks 16: 1584
+SHA by DMA, mode 2, blocks 30: 2930
+AES block, mode 0: 1
+AES block with the same key, mode 0: 1
+AES block, mode 2: 28
+AES block with the same key, mode 2: 29
+AES block, mode 4: 28
+AES block with the same key, mode 4: 31
+AES block, mode 6: 37
+AES block with the same key, mode 6: 32
+AES by DMA, mode 0, cipher 0, blocks 1: 32
+AES by DMA, mode 0, cipher 0, blocks 2: 73
+AES by DMA, mode 0, cipher 0, blocks 3: 106
+AES by DMA, mode 0, cipher 0, blocks 16: 786
+AES by DMA, mode 0, cipher 0, blocks 128: 7064
+AES by DMA, mode 0, cipher 1, blocks 1: 32
+AES by DMA, mode 0, cipher 1, blocks 2: 71
+AES by DMA, mode 0, cipher 1, blocks 3: 105
+AES by DMA, mode 0, cipher 1, blocks 16: 784
+AES by DMA, mode 0, cipher 1, blocks 128: 7064
+AES by DMA, mode 0, cipher 3, blocks 1: 30
+AES by DMA, mode 0, cipher 3, blocks 2: 67
+AES by DMA, mode 0, cipher 3, blocks 3: 97
+AES by DMA, mode 0, cipher 3, blocks 16: 793
+AES by DMA, mode 0, cipher 3, blocks 128: 7072
+AES by DMA, mode 2, cipher 1, blocks 1: 42
+AES by DMA, mode 2, cipher 1, blocks 2: 80
+AES by DMA, mode 2, cipher 1, blocks 3: 119
+AES by DMA, mode 2, cipher 1, blocks 16: 796
+AES by DMA, mode 2, cipher 1, blocks 128: 7064
+AES by DMA, mode 4, cipher 1, blocks 1: 43
+AES by DMA, mode 4, cipher 1, blocks 2: 92
+AES by DMA, mode 4, cipher 1, blocks 3: 138
+AES by DMA, mode 4, cipher 1, blocks 16: 825
+AES by DMA, mode 4, cipher 1, blocks 128: 7104
+AES by DMA, mode 6, cipher 1, blocks 1: 49
+AES by DMA, mode 6, cipher 1, blocks 2: 101
+AES by DMA, mode 6, cipher 1, blocks 3: 153
+AES by DMA, mode 6, cipher 1, blocks 16: 834
+AES by DMA, mode 6, cipher 1, blocks 128: 7112
+memory to memory, bytes 1: 119
+memory to memory, bytes 4: 167
+memory to memory, bytes 8: 183
+memory to memory, bytes 16: 215
+memory to memory, bytes 32: 312
+memory to memory, bytes 64: 504
+memory to memory, bytes 128: 888
+memory to memory, bytes 256: 1656
+memory to memory, bytes 1024: 6264
+memory to memory, bytes 4092: 24672
+memory to memory in bursts, bytes 1: 105
+memory to memory in bursts, bytes 4: 153
+memory to memory in bursts, bytes 8: 217
+memory to memory in bursts, bytes 16: 248
+memory to memory in bursts, bytes 32: 312
+memory to memory in bursts, bytes 64: 440
+memory to memory in bursts, bytes 128: 696
+memory to memory in bursts, bytes 256: 1208
+memory to memory in bursts, bytes 1024: 4280
+memory to memory in bursts, bytes 4092: 16512
+RSA_QUERY_CLEAN 1, RSA_QUERY_INTERRUPT (IDLE on the ESP32-C6) 1, cleared 1
+RSA modular product, words 1: 26
+RSA product, words 1: 1
+RSA power 10001, constant time 1, search 0, words 1: 1052
+RSA power 80000001, constant time 1, search 0, words 1: 1050
+RSA power ffffffff, constant time 1, search 0, words 1: 1046
+RSA power 10001, constant time 1, search 1, words 1: 567
+RSA power 80000001, constant time 1, search 1, words 1: 1042
+RSA power ffffffff, constant time 1, search 1, words 1: 1050
+RSA power 10001, constant time 0, search 0, words 1: 350
+RSA power 80000001, constant time 0, search 0, words 1: 573
+RSA power ffffffff, constant time 0, search 0, words 1: 1020
+RSA power 10001, constant time 0, search 1, words 1: 317
+RSA power 80000001, constant time 0, search 1, words 1: 571
+RSA power ffffffff, constant time 0, search 1, words 1: 1016
+RSA modular product, words 2: 51
+RSA product, words 2: 32
+RSA power 10001, constant time 1, search 0, words 2: 3728
+RSA power 80000001, constant time 1, search 0, words 2: 3728
+RSA power ffffffff, constant time 1, search 0, words 2: 3728
+RSA power 10001, constant time 1, search 1, words 2: 1034
+RSA power 80000001, constant time 1, search 1, words 2: 1896
+RSA power ffffffff, constant time 1, search 1, words 2: 1888
+RSA power 10001, constant time 0, search 0, words 2: 661
+RSA power 80000001, constant time 0, search 0, words 2: 1078
+RSA power ffffffff, constant time 0, search 0, words 2: 1906
+RSA power 10001, constant time 0, search 1, words 2: 558
+RSA power 80000001, constant time 0, search 1, words 2: 1010
+RSA power ffffffff, constant time 0, search 1, words 2: 1836
+RSA modular product, words 4: 126
+RSA product, words 4: 98
+RSA power 10001, constant time 1, search 0, words 4: 17312
+RSA power 80000001, constant time 1, search 0, words 4: 17296
+RSA power ffffffff, constant time 1, search 0, words 4: 17296
+RSA power 10001, constant time 1, search 1, words 4: 2416
+RSA power 80000001, constant time 1, search 1, words 4: 4432
+RSA power ffffffff, constant time 1, search 1, words 4: 4436
+RSA power 10001, constant time 0, search 0, words 4: 1532
+RSA power 80000001, constant time 0, search 0, words 4: 2522
+RSA power ffffffff, constant time 0, search 0, words 4: 4488
+RSA power 10001, constant time 0, search 1, words 4: 1298
+RSA power 80000001, constant time 0, search 1, words 4: 2314
+RSA power ffffffff, constant time 0, search 1, words 4: 4288
+RSA modular product, words 6: 240
+RSA product, words 6: 191
+RSA power 10001, constant time 1, search 0, words 6: 47232
+RSA power 80000001, constant time 1, search 0, words 6: 47232
+RSA power ffffffff, constant time 1, search 0, words 6: 47232
+RSA power 10001, constant time 1, search 1, words 6: 4408
+RSA power 80000001, constant time 1, search 1, words 6: 8072
+RSA power ffffffff, constant time 1, search 1, words 6: 8064
+RSA power 10001, constant time 0, search 0, words 6: 2738
+RSA power 80000001, constant time 0, search 0, words 6: 4540
+RSA power ffffffff, constant time 0, search 0, words 6: 8216
+RSA power 10001, constant time 0, search 1, words 6: 2354
+RSA power 80000001, constant time 0, search 1, words 6: 4208
+RSA power ffffffff, constant time 0, search 1, words 6: 7840
+RSA modular product, words 8: 385
+RSA product, words 8: 326
+RSA power 10001, constant time 1, search 0, words 8: 100032
+RSA power 80000001, constant time 1, search 0, words 8: 100096
+RSA power ffffffff, constant time 1, search 0, words 8: 100096
+RSA power 10001, constant time 1, search 1, words 8: 7040
+RSA power 80000001, constant time 1, search 1, words 8: 12864
+RSA power ffffffff, constant time 1, search 1, words 8: 12880
+RSA power 10001, constant time 0, search 0, words 8: 4228
+RSA power 80000001, constant time 0, search 0, words 8: 7152
+RSA power ffffffff, constant time 0, search 0, words 8: 12944
+RSA power 10001, constant time 0, search 1, words 8: 3740
+RSA power 80000001, constant time 0, search 1, words 8: 6656
+RSA power ffffffff, constant time 0, search 1, words 8: 12464
+RSA modular product, words 12: 777
+RSA product, words 12: 690
+RSA power 10001, constant time 1, search 0, words 12: 300544
+RSA power 80000001, constant time 1, search 0, words 12: 300544
+RSA power ffffffff, constant time 1, search 0, words 12: 300544
+RSA power 10001, constant time 1, search 1, words 12: 14072
+RSA power 80000001, constant time 1, search 1, words 12: 25776
+RSA power ffffffff, constant time 1, search 1, words 12: 25760
+RSA power 10001, constant time 0, search 0, words 12: 8224
+RSA power 80000001, constant time 0, search 0, words 12: 14048
+RSA power ffffffff, constant time 0, search 0, words 12: 25760
+RSA power 10001, constant time 0, search 1, words 12: 7472
+RSA power 80000001, constant time 0, search 1, words 12: 13336
+RSA power ffffffff, constant time 0, search 1, words 12: 24992
+RSA modular product, words 16: 1300
+RSA product, words 16: 1198
+RSA power 10001, constant time 1, search 0, words 16: 671232
+RSA power 80000001, constant time 1, search 0, words 16: 671232
+RSA power ffffffff, constant time 1, search 0, words 16: 671232
+RSA power 10001, constant time 1, search 1, words 16: 23488
+RSA power 80000001, constant time 1, search 1, words 16: 43232
+RSA power ffffffff, constant time 1, search 1, words 16: 43200
+RSA power 10001, constant time 0, search 0, words 16: 13520
+RSA power 80000001, constant time 0, search 0, words 16: 23360
+RSA power ffffffff, constant time 0, search 0, words 16: 42880
+RSA power 10001, constant time 0, search 1, words 16: 12504
+RSA power 80000001, constant time 0, search 1, words 16: 22352
+RSA power ffffffff, constant time 0, search 1, words 16: 41920
+RSA modular product, words 24: 2768
+RSA product, words 24: 2600
+RSA modular product, words 32: 4772
+RSA product, words 32: 4564
+RSA modular product, words 48: 10432
+RSA product, words 48: 10112
+RSA modular product, words 64: 18256
+RSA modular product, words 96: 40416
+ECC P-192, mode 0, case 0: 204416
+  CONF 80000000, X dafebf58 28783f2a d3553463 1588a3f6 29a70fb1 6982a888, Y dd6bda0d 993da0fa 46b27bbc 141b868f 59331afa 5c7e93ab
+ECC P-192, mode 0, case 1: 204416
+  CONF 80000000, X dafebf58 28783f2a d3553463 1588a3f6 29a70fb1 6982a888, Y dd6bda0d 993da0fa 46b27bbc 141b868f 59331afa 5c7e93ab
+ECC P-192, mode 0, case 2: 241280
+  CONF 80000000, X d4b396cb 11ca5992 dd8299cc 8b488141 e30ca280 6d611e35, Y bdbf3c71 8d8c98a3 b2d4ef24 00c7b609 8156943a 50c7c784
+ECC P-192, mode 0, case 3: 635392
+  CONF 80000000, X 219dde87 ee3bc851 f04f1927 24301bc4 fdc45c31 5acf7b93, Y 772acc9a 714983c8 ce648410 86831fbe 4e2dc349 888ac912
+ECC P-192, mode 0, case 4: 638464
+  CONF 80000000, X 2fac3f73 34049dd3 8543d481 2e70120b b3eda9f6 b601b04c, Y dec253b9 add3c784 95f352de d23e3135 8db9c705 fe0720bb
+ECC P-192, mode 0, case 5: 816128
+  CONF 80000000, X efbc1791 f1a61587 a600fcb3 52102029 85236552 71ef1dda, Y beb6978f 120f825f a326baea c70f9b4a a285a0bb bf3c325c
+ECC P-192, mode 2, case 0: 4360
+  CONF 80000140, X 954cc8f9 f3d218f7 8a4bd3f7 76d12909 0d8cb30c 332fa108, Y 6a293d83 6aeda84d de22b524 8966f05e 7b12a337 1e422289
+ECC P-192, mode 2, case 1: 4356
+  CONF 80000040, X 954cc8f9 f3d218f7 8a4bd3f7 76d12909 0d8cb30c 332fa108, Y 6a293d83 6aeda84d de22b524 8966f05d 7b12a337 1e422288
+ECC P-192, mode 3, case 0: 208000
+  CONF 80000160, X dafebf58 28783f2a d3553463 1588a3f6 29a70fb1 6982a888, Y dd6bda0d 993da0fa 46b27bbc 141b868f 59331afa 5c7e93ab
+ECC P-192, mode 3, case 1: 207872
+  CONF 80000160, X dafebf58 28783f2a d3553463 1588a3f6 29a70fb1 6982a888, Y dd6bda0d 993da0fa 46b27bbc 141b868f 59331afa 5c7e93ab
+ECC P-192, mode 3, case 2: 244864
+  CONF 80000160, X d4b396cb 11ca5992 dd8299cc 8b488141 e30ca280 6d611e35, Y bdbf3c71 8d8c98a3 b2d4ef24 00c7b609 8156943a 50c7c784
+ECC P-192, mode 3, case 3: 638976
+  CONF 80000160, X 219dde87 ee3bc851 f04f1927 24301bc4 fdc45c31 5acf7b93, Y 772acc9a 714983c8 ce648410 86831fbe 4e2dc349 888ac912
+ECC P-192, mode 3, case 4: 642048
+  CONF 80000160, X 2fac3f73 34049dd3 8543d481 2e70120b b3eda9f6 b601b04c, Y dec253b9 add3c784 95f352de d23e3135 8db9c705 fe0720bb
+ECC P-192, mode 3, case 5: 819712
+  CONF 80000160, X efbc1791 f1a61587 a600fcb3 52102029 85236552 71ef1dda, Y beb6978f 120f825f a326baea c70f9b4a a285a0bb bf3c325c
+ECC P-256, mode 0, case 0: 271616
+  CONF 80000104, X 7cf27b18 8d034f7e 8a523803 04b51ac3 c08969e2 77f21b35 a60b48fc 47669978, Y 07775510 db8ed040 293d9ac6 9f7430db ba7dade6 3ce98229 9e04b79d 227873d1
+ECC P-256, mode 0, case 1: 271872
+  CONF 80000104, X 7cf27b18 8d034f7e 8a523803 04b51ac3 c08969e2 77f21b35 a60b48fc 47669978, Y 07775510 db8ed040 293d9ac6 9f7430db ba7dade6 3ce98229 9e04b79d 227873d1
+ECC P-256, mode 0, case 2: 320256
+  CONF 80000104, X 1a32b720 7dface20 3fdee0ce 2a4c7e1d 33d4003d 227b23a5 404751a0 106a9bb7, Y 5b09abf8 20d0206b 43e965bf c80eaed8 43f80e06 c545a705 f400133a 6c55bce4
+ECC P-256, mode 0, case 3: 1021440
+  CONF 80000104, X 77b20a91 2e6b2313 5066e911 891524bc 4efe3560 e3e92350 b52dec8f 375f2b54, Y a3dc2918 25cea3f7 f7b10bfc dd038a72 df623da1 e850e0f1 caa801fc d6cc67ff
+ECC P-256, mode 0, case 4: 1025024
+  CONF 80000104, X c1d17269 e46e387a cbe299ec 2cc9cc2d ada3f05e 4cf412f2 ad946b70 0aa2613a, Y edb7744f 370c13a4 f49957d5 4ff79811 9d111f69 129c24db 5f5fb841 62909dbb
+ECC P-256, mode 0, case 5: 1347584
+  CONF 80000104, X 0eb65e40 9abd159f 79f72baf eefe12b2 12f30161 209864a5 9f5a2455 28fc69a7, Y 0dbed9a2 305bcdc4 cbafba50 39bea8d4 0d3dbe8a 2900ce92 e5ae1cd9 5de7f77f
+ECC P-256, mode 2, case 0: 5720
+  CONF 80000144, X 18905f76 a53755c6 79fb732b 77622510 75ba95fc 5fedb601 79e730d4 18a9143c, Y 8571ff18 25885d85 d2e88688 dd21f325 8b4ab8e4 ba19e45c ddf25357 ce95560a
+ECC P-256, mode 2, case 1: 5712
+  CONF 80000044, X 18905f76 a53755c6 79fb732b 77622510 75ba95fc 5fedb601 79e730d4 18a9143c, Y 8571ff17 25885d86 d2e88688 dd21f325 8b4ab8e5 ba19e45c ddf25357 ce955609
+ECC P-256, mode 3, case 0: 276480
+  CONF 80000164, X 7cf27b18 8d034f7e 8a523803 04b51ac3 c08969e2 77f21b35 a60b48fc 47669978, Y 07775510 db8ed040 293d9ac6 9f7430db ba7dade6 3ce98229 9e04b79d 227873d1
+ECC P-256, mode 3, case 1: 276480
+  CONF 80000164, X 7cf27b18 8d034f7e 8a523803 04b51ac3 c08969e2 77f21b35 a60b48fc 47669978, Y 07775510 db8ed040 293d9ac6 9f7430db ba7dade6 3ce98229 9e04b79d 227873d1
+ECC P-256, mode 3, case 2: 324864
+  CONF 80000164, X 1a32b720 7dface20 3fdee0ce 2a4c7e1d 33d4003d 227b23a5 404751a0 106a9bb7, Y 5b09abf8 20d0206b 43e965bf c80eaed8 43f80e06 c545a705 f400133a 6c55bce4
+ECC P-256, mode 3, case 3: 1026048
+  CONF 80000164, X 77b20a91 2e6b2313 5066e911 891524bc 4efe3560 e3e92350 b52dec8f 375f2b54, Y a3dc2918 25cea3f7 f7b10bfc dd038a72 df623da1 e850e0f1 caa801fc d6cc67ff
+ECC P-256, mode 3, case 4: 1030144
+  CONF 80000164, X c1d17269 e46e387a cbe299ec 2cc9cc2d ada3f05e 4cf412f2 ad946b70 0aa2613a, Y edb7744f 370c13a4 f49957d5 4ff79811 9d111f69 129c24db 5f5fb841 62909dbb
+ECC P-256, mode 3, case 5: 1352704
+  CONF 80000164, X 0eb65e40 9abd159f 79f72baf eefe12b2 12f30161 209864a5 9f5a2455 28fc69a7, Y 0dbed9a2 305bcdc4 cbafba50 39bea8d4 0d3dbe8a 2900ce92 e5ae1cd9 5de7f77f
+end

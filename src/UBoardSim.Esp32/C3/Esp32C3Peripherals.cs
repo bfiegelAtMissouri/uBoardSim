@@ -48,7 +48,7 @@ public sealed class Esp32C3Peripherals
     // Interrupt sources, numbered by the order of the INTERRUPT_CORE0 map registers (Table 8.3-1).
     public const int SourceGpio = 16, SourceSpi2 = 19, SourceUart0 = 21, SourceUart1 = 22, SourceLedc = 23,
         SourceUsbSerialJtag = 26, SourceRtcCore = 27, SourceRmt = 28, SourceI2c0 = 29, SourceTg0T0 = 32, SourceTg0Wdt = 33,
-        SourceTg1T0 = 34, SourceTg1Wdt = 35, SourceSystimerT0 = 37, SourceAdc = 43, SourceDma0 = 44, SourceSha = 49,
+        SourceTg1T0 = 34, SourceTg1Wdt = 35, SourceSystimerT0 = 37, SourceAdc = 43, SourceDma0 = 44, SourceRsa = 47, SourceAes = 48, SourceSha = 49,
         SourceFromCpu0 = 50;
 
     // GPIO matrix signals (ESP-IDF components/soc/esp32c3/include/soc/gpio_sig_map.h).
@@ -117,23 +117,34 @@ public sealed class Esp32C3Peripherals
 
     public readonly SpiMemory Spi0 = new(false, FlashChip.XiaoEsp32C3);
     public readonly SpiMemory Spi1 = new(true, FlashChip.XiaoEsp32C3);
-    public readonly I2cMaster I2cMaster = new();
+    public readonly I2cMaster I2cMaster;
     public readonly WifiMac WifiMac = new();
     public readonly FrontEnd FrontEnd = new();
-    public readonly Sha Sha = new();
+    public readonly Sha Sha = new() { BlockTime = Esp32C3EngineTimes.Sha, DmaTime = Esp32C3EngineTimes.ShaByDma };
+    public readonly Aes Aes = new() { BlockTime = Esp32C3EngineTimes.Aes, DmaTime = Esp32C3EngineTimes.AesByDma };
+    public readonly Rsa Rsa = new()
+    {
+        QueryReadsIdle = true, ClearingTime = (110, 10),
+        ProductTime = Esp32C3EngineTimes.RsaProduct, ModularProductTime = Esp32C3EngineTimes.RsaModularProduct, PowerTime = Esp32C3EngineTimes.RsaPower,
+    };
+    public readonly Hmac Hmac;
+    public readonly DigitalSignature DigitalSignature;
     public readonly Ledc Ledc = new(LedcLayout.Esp32C3);
     public readonly I2c I2c = new() { OnLines = true };
     public readonly GpSpi Spi2 = new() { RawWritable = true, Timed = true, LeastBitFirst = (1u << 26, 1u << 25), LinesSwapped = (0, 0) };
     public readonly Gdma Gdma = new(GdmaLayout.Esp32C3);
+    /// <summary>What the GDMA moves data for.</summary>
+    public readonly GdmaClients GdmaClients;
     public readonly CompactRmt Rmt = new(RmtSignal0);
 
     /// <summary>The ADC controller: ADC1 channels 0 to 4 are GPIO0 to GPIO4, and ADC2 channel 0 is GPIO5.</summary>
-    public readonly SarAdcController Adc = new((unit, channel) => 1 == unit ? (5 > channel ? channel : -1) : (0 == channel ? 5 : -1));
+    public readonly SarAdcController Adc;
 
     readonly Entry?[][] byBlock = new Entry?[256][];
     readonly Dictionary<uint, RegRam> generic = [];
     readonly EspDevice[][] clocked;
     readonly Entry[] sources;
+    readonly ModuleGates gates;
     readonly uint[] status = new uint[2];
 
     static readonly ClockDomain[] Clocks = [ClockDomain.Systimer, ClockDomain.Apb, ClockDomain.RtcSlow, ClockDomain.Cpu];
@@ -158,6 +169,14 @@ public sealed class Esp32C3Peripherals
         ClockDomain.Cpu => Math.Max(1, ReferenceHz / CpuHz),
         _ => Math.Max(1, ReferenceHz / ApbHz),
     };
+
+    // APB_SARADC_CLKM_CONF: DIV_NUM (bits 0 to 7), DIV_B (8 to 13), DIV_A (14 to 19), and CLK_SEL (21 and 22), 1 for a clock that a XIAO
+    // ESP32C3 showed to run at 240 MHz, 2 for APB.
+    double AdcClockPeriod()
+    {
+        uint conf = Adc.Read(0x54), b = conf >> 8 & 0x3F, a = conf >> 14 & 0x3F;
+        return ((conf & 0xFF) + 1 + (0 == a ? 0 : (double)b / a)) / (1 == (conf >> 21 & 3) ? 3 : 1);
+    }
 
     /// <summary>A SPI1 command waits to run against the flash.</summary>
     public bool SpiExecutePending { get; set; }
@@ -193,7 +212,17 @@ public sealed class Esp32C3Peripherals
     public Esp32C3Peripherals(byte[] mac, RtcControl? rtc = null, Efuse? efuse = null)
     {
         Efuse = efuse ?? NewEfuse(mac);
+        Hmac = new Hmac(Efuse);
+        DigitalSignature = new DigitalSignature(Hmac);
+        GdmaClients = new(Spi2, Sha, Aes, Esp32C3EngineTimes.Copy);
         Rtc = rtc ?? new RtcControl { RcSlowHz = RtcSlowHz };
+        I2cMaster = new() { TransactionTicks = () => Esp32C3EngineTimes.AnalogBusTransaction(ApbHz) };
+        Adc = new((unit, channel) => 1 == unit ? (5 > channel ? channel : -1) : (0 == channel ? 5 : -1))
+        {
+            ClockPeriod = AdcClockPeriod, FixedTime = Esp32C3EngineTimes.Conversion, TemperatureDac = () => I2cMaster.AnalogRegister(0x69, 6),
+            ResetValues = Esp32C3ResetValues.Adc,
+        };
+        Adc.ModuleReset();
         foreach (var group in TimerGroup)
         {
             group.CalibratedHz = Rtc.CalibratedHz;
@@ -267,7 +296,11 @@ public sealed class Esp32C3Peripherals
             new(0x33, "WIFI_MAC", WifiMac.Page(0), []),
             new(0x34, "WIFI_MAC", WifiMac.Page(1), []),
             new(0x06, "FE", FrontEnd, [], 0x174, 0x177),
+            new(0x3A, "AES", Aes, [SourceAes]),
             new(0x3B, "SHA", Sha, [SourceSha]),
+            new(0x3C, "RSA", Rsa, [SourceRsa]),
+            new(0x3D, "DS", DigitalSignature, []),
+            new(0x3E, "HMAC", Hmac, []),
             new(0x19, "LEDC", Ledc, [SourceLedc]),
             new(0x13, "I2C0", I2c, [SourceI2c0]),
             new(0x24, "SPI2", Spi2, [SourceSpi2]),
@@ -276,6 +309,14 @@ public sealed class Esp32C3Peripherals
             new(0x40, "APB_SARADC", Adc, [SourceAdc]),
         ];
         foreach (var group in entries.GroupBy(e => e.Block)) byBlock[group.Key] = group.ToArray();
+        gates = Gates();
+        bool rsaPowered = !System.RsaPoweredDown;
+        System.GatesChanged = () =>
+        {
+            gates.Update();
+            if (!System.RsaPoweredDown && !rsaPowered) Rsa.PowerOn();
+            rsaPowered = !System.RsaPoweredDown;
+        };
         Gpio.InputChanged = (pin, level) =>
         {
             Rmt.Model.Edge(Gpio, pin, level);
@@ -286,6 +327,34 @@ public sealed class Esp32C3Peripherals
         foreach (var group in TimerGroup) group.ResetRequested = Rtc.RequestReset;
         clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
+    }
+
+    const uint RsaBlock = 0x3C;
+
+    /// <summary>What SYSTEM's clock enable and reset registers do to the peripherals, as a XIAO ESP32C3 showed
+    /// (tools/measurements/c3_c6_clock_gates). LEDC's and the system timer's counters go on without their clock; the reset of the
+    /// digital signature block holds AES, SHA, and RSA too, and HMAC's holds SHA; and the ADC controller's bits do nothing.</summary>
+    ModuleGates Gates()
+    {
+        ModuleGate On(int register, int bit, uint block, EspDevice device, (uint, uint)[]? atReset = null)
+        {
+            if (null != atReset) device.ResetValues = atReset;
+            return new ModuleGate(block, device, () => System.ClockOn(register, bit), () => System.InReset(register, bit));
+        }
+        const int Ds = 4, HmacBit = 5;
+        ModuleGate Group(int n, int bit, uint block) =>
+            On(0, bit, block, TimerGroup[n], Esp32C3ResetValues.TimerGroup) with { Counts = () => System.ClockOn(0, bit), Stop = stopped => TimerGroup[n].Stopped = stopped };
+        return new ModuleGates(
+        [
+            On(0, 2, 0x00, Uart[0], Esp32C3ResetValues.Uart), On(0, 5, 0x10, Uart[1], Esp32C3ResetValues.Uart),
+            On(0, 6, 0x24, Spi2, Esp32C3ResetValues.Spi), On(0, 7, 0x13, I2c, Esp32C3ResetValues.I2c), On(0, 8, 0x14, Generic(0x14), Esp32C3ResetValues.Uhci),
+            On(0, 9, 0x16, Rmt, Esp32C3ResetValues.Rmt), On(0, 11, 0x19, Ledc, Esp32C3ResetValues.Ledc), Group(0, 13, 0x1F), Group(1, 15, 0x20),
+            On(0, 19, 0x2B, Generic(0x2B)), On(0, 21, 0x2D, Generic(0x2D), Esp32C3ResetValues.I2s), On(0, 29, 0x23, Systimer),
+            On(1, 1, 0x3A, Aes) with { InReset = () => System.InReset(1, 1) || System.InReset(1, Ds) },
+            On(1, 2, 0x3B, Sha) with { InReset = () => System.InReset(1, 2) || System.InReset(1, Ds) || System.InReset(1, HmacBit), Unclocked = GatedAccess.Closed },
+            On(1, 3, RsaBlock, Rsa) with { InReset = () => System.InReset(1, 3) || System.InReset(1, Ds), Released = Rsa.Released, Unclocked = GatedAccess.Closed },
+            On(1, 6, 0x3F, Gdma, Gdma.AtReset(Esp32C3ResetValues.Gdma)),
+        ]);
     }
 
     /// <summary>
@@ -302,6 +371,21 @@ public sealed class Esp32C3Peripherals
         efuse.SetFactoryWord(1, 3, 4u << 18 | 3u << 24);
         return efuse;
     }
+
+    // The version registers, by their offset from the peripherals' base, as the board read them (tools/measurements/c3_c6_clock_gates),
+    // of the models that other chips share.
+    static uint? Version(uint offset) => offset switch
+    {
+        0x0_007C or 0x1_007C => 0x0200_8270,       // UART0 and UART1
+        0x0_0080 or 0x1_0080 => 0x4000_0500,
+        0x1_60CC => 0x0200_6231,                   // RMT
+        0x1_90FC => 0x1906_1700,                   // LEDC
+        0x2_40F0 => 0x0200_7220,                   // SPI2
+        0x3_B02C => 0x2020_0616,                   // SHA
+        0x3_C830 => 0x2020_0618,                   // RSA
+        0x3_F048 => 0x0200_8250,                   // GDMA
+        _ => null,
+    };
 
     Entry? Find(uint block, uint offset)
     {
@@ -321,12 +405,14 @@ public sealed class Esp32C3Peripherals
     {
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
         if (0xC2 == block) Interrupts.Update(SourceStatus());
-        return Find(block, offset) is { } e ? e.Device.Read(offset) : Generic(block).Read(offset);
+        if (RsaBlock == block && 0x800 > offset && System.RsaPoweredDown) return 0;
+        return gates.Reading(block, Version(address - Base) ?? (Find(block, offset) is { } e ? e.Device.Read(offset) : Generic(block).Read(offset)));
     }
 
     public void Write32(uint address, uint value)
     {
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
+        if (0 != (gates.At(block) & GatedAccess.NoWrites) || RsaBlock == block && 0x800 > offset && System.RsaPoweredDown) return;
         if (Find(block, offset) is { } e)
         {
             if (0 != (e.Device.Write(offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;

@@ -1637,10 +1637,11 @@ them reach the classes.
   restarts, and an ESP-IDF v6.0 program drives GPIO, LEDC, I2C, SPI2 with and without DMA, the RMT, and the ADC on the
   XIAO's pins; `XiaoEsp32C3` is the board, which the app opens in a window with its USB Serial/JTAG console and a GDB
   server (`RiscVGdbStub`). Not built:
-  - Peripherals: I2S, TWAI, the temperature sensor, AES, RSA, HMAC, the digital signature, UHCI, the Wi-Fi and
-    Bluetooth radios (a program has both through `BoardRadio`, at the driver's functions), Assist Debug, Permission Control, the sigma-delta modulator, and the dedicated GPIO signals of
-    the GPIO matrix (the GPIO CSRs hold their values but reach no pin). They are register memory. The GDMA serves only
-    SPI2; the ADC's digital controller (pattern tables, timer, DMA, filters, and thresholds) is storage.
+  - Peripherals: I2S, TWAI, UHCI, the Wi-Fi and Bluetooth radios (a program has both through `BoardRadio`, at the driver's
+    functions), Assist Debug, Permission Control, the sigma-delta modulator, and the dedicated GPIO signals of the GPIO
+    matrix (the GPIO CSRs hold their values but reach no pin). They are register memory. The GDMA serves SPI2, AES, SHA,
+    and copies from memory to memory; the ADC's digital controller (pattern tables, timer, DMA, filters, and thresholds)
+    is storage.
   - The peripherals' pins: a pin shows GPIO_OUT whatever signal the matrix routes to it, so an LEDC wave is reported
     by `Ledc.Output` and RMT and SPI traffic reach the board's parts whichever pins carry them; IO_MUX's function
     selection and OEN_SEL are not read. A read of GPIO_IN sees an LEDC channel's level on the pins the matrix routes
@@ -1656,8 +1657,16 @@ them reach the classes.
   - Unchecked against the C3: sleep's other wakeup sources and the RTC_CNTL bits the S3's model reads at the C3's
     offsets beyond the wakeup and reject causes; the ADC's
     codes, which rise linearly to the top of ESP-IDF's documented range for each attenuation (the transfer curve and
-    eFuse calibration are not modeled); the LEDC, I2C, and RMT models' timing, which takes the APB clock as 80 MHz (true
-    on the PLL only); and the RMT's group clock divider, which the transmit channels do not use.
+    eFuse calibration are not modeled); and the LEDC and I2C models' timing, which takes the
+    APB clock as 80 MHz (true on the PLL only).
+  - Measured on a XIAO ESP32C3 and an ESP32-C6 and in the simulator: AES, SHA, RSA, the C6's ECC, and memory copies
+    (`tools/measurements/c3_c6_engine_times`); registers without a clock and in reset (`c3_c6_clock_gates`); ADC
+    conversions and the analog I2C bus (`c3_c6_analog_times`); and the RMT and the C6's pulse counter
+    (`c3_c6_rmt_pcnt`). Left: burst copies of 1 to 4 bytes take 27 to 90 cycles too long; AES's OUT channel reports its
+    end as the work starts, not near its end; with SAR_CLK_DIV 4 or 8 a conversion's time is up to 5.5 % off; the
+    registers that hold a peripheral's state (UART, I2C, RMT, GDMA, RSA) and the C3's SYSTEM clock line read other values
+    than the boards' while the clock is off; and RMT symbols under 10 ticks, which the chips repeat (S3-18). The
+    temperature sensor's code comes from ESP-IDF's formula at 30 °C, not from a measured reading.
   - Not run: an Arduino-ESP32 program on the XIAO ESP32C3 (analogWrite, Wire, SPI, and analogRead use the ESP-IDF
     drivers the peripheral program runs, but its USB CDC console uses the USB Serial/JTAG controller's interrupts, which
     ESP-IDF's hello_world does not), in the app's window or elsewhere, and Espressif's riscv32-esp-elf-gdb against
@@ -1683,14 +1692,14 @@ them reach the classes.
   peripherals on the DevKitC-1, its RMT frame lighting the RGB LED on GPIO8. The LP core (`Esp32C6LpCore`) runs from LP
   SRAM when the HP core wakes it through the PMU, and ESP-IDF's LP core build_system example computes its sum on it.
   `XiaoEsp32C6` and `Esp32C6DevKitC1` are the boards, and `RiscVGdbStub` serves the HP core to GDB. Not built:
-  - Peripherals: I2S, TWAI, PCNT, MCPWM, PARL_IO, SOC_ETM (and LEDC's ETM events and tasks), the temperature sensor,
-    AES, RSA, ECC, HMAC, the digital signature, the LP UART, LP I2C, and LP IO, the Wi-Fi, Bluetooth, and 802.15.4
-    radios, Assist Debug, the TEE and APM permission blocks, the sigma-delta modulator, and the super watchdog. They
-    are register memory. The GDMA serves only SPI2; the ADC's digital controller is storage; the pins are as E1
-    describes for the C3.
-  - Unchecked against the C6: the ADC's codes (as on the C3); the RMT's group clock in PCR_RMT_SCLK_CONF, which is not
-    read (the receive channels count as if it were 80 MHz); and that LEDC, I2C0, and the RMT run from an 80 MHz
-    clock whatever the APB clock (I2C0's and LEDC's selections in the PCR are read).
+  - Peripherals: I2S, TWAI, PARL_IO, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART, LP I2C, and LP IO, the
+    Wi-Fi, Bluetooth, and 802.15.4 radios, Assist Debug, the TEE and APM permission blocks, the sigma-delta modulator, and
+    the super watchdog. They are register memory. The GDMA serves SPI2, AES, SHA, and copies from memory to memory; the
+    ADC's digital controller is storage. LEDC, the RMT, SPI2, I2C0, PCNT, and MCPWM reach the pins; the UARTs send whole
+    bytes, not on their lines.
+  - Unchecked against the C6: the ADC's codes (as on the C3); MCPWM (the S3's model, clocked by PCR_PWM_CLK_CONF, and its
+    values after a reset); SPI2 and I2C0 on their lines; and the fast RC oscillator's frequency, about 16.2 MHz on the
+    board measured and 17.5 here.
   - The LP core's interrupts other than the PMU's, its wakeup sources other than the HP core (the LP timer, LP UART,
     LP IO, and ETM), its debug module, and the stall and clock gating of its sleep flow; sleep and the PMU's power
     states for the chip; delegation of interrupts to user mode (mideleg holds its value, and the user trap CSRs never
@@ -1699,8 +1708,8 @@ them reach the classes.
   - Unchecked against the C6: whether INTPRI's controller registers (section 1.6.2 names them) are the same registers
     as those at 0x20001000, which the ROM and ESP-IDF use and which the manual does not list; the CLINT timer's clock
     (the CPU clock here); the SPI memory controllers' addresses (0x60002000 and 0x60003000, from ESP-IDF, where Table
-    5.3-2 lists XTS_AES and a reserved block); the strapping value 0x6C apart from its GPIO8 and GPIO9 bits; the timer
-    groups and watchdogs counting TG0_TIMER_CLK_SEL's clock whatever their own selections; the LP core's mvendorid, marchid, and mimpid (0 here); how the hardware
+    5.3-2 lists XTS_AES and a reserved block); the strapping value 0x6C apart from its GPIO8 and GPIO9 bits; the LP
+    core's mvendorid, marchid, and mimpid (0 here); how the hardware
     takes 8 and 16-bit peripheral accesses; and the eFuse values (chip revision v0.1, block revision v0.3), which are
     not read from a module.
   - Not run: an app window for either board, the Arduino Nesso N1, and Espressif's

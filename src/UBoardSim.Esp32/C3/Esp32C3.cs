@@ -55,6 +55,20 @@ public sealed class Esp32C3 : IRiscVDebugTarget
         return total / cpuHz;
     }
 
+    // The CPU cycles of the turn under way that the devices' time does not have yet.
+    ulong turnCycles;
+
+    /// <summary>Brings the devices' time to the instruction under way: before each access to a peripheral, and at the end of a turn.
+    /// </summary>
+    void CatchUp()
+    {
+        if (0 == turnCycles) return;
+        ulong ticks = ToReference(turnCycles);
+        turnCycles = 0;
+        Cycles += ticks;
+        Bus.AddTicks(ticks);
+    }
+
     /// <summary>Everything UART0 has sent, as text.</summary>
     public StringBuilder Console { get; } = new();
 
@@ -76,6 +90,7 @@ public sealed class Esp32C3 : IRiscVDebugTarget
         debugCores = [Core];
         Execution = new CoreExecutionControl(1, address => RiscVDebugSupport.IsBreakInstruction(address, DebugRead));
         Bus.CodeMapChanged += Core.InvalidateCode;
+        Bus.CatchUp = CatchUp;
         timing = new Esp32C3Timing(Bus);
         timing.Cleared += Core.ForgetLine;
         Core.MemoryTiming = timing;
@@ -214,10 +229,12 @@ public sealed class Esp32C3 : IRiscVDebugTarget
                 if (halted) haltedCycles += cpuCycles;
                 else idleCycles += (ulong)Core.SkipWait((int)cpuCycles);
             }
+            Cycles += cycles;
+            Bus.AddTicks(cycles);
         }
         else
         {
-            ulong cpuCycles = 0;
+            ulong before = Cycles;
             for (int i = 0; Quantum > i; ++i)
             {
                 if (Bus.InterruptsDirty) UpdateInterruptLines();
@@ -225,22 +242,21 @@ public sealed class Esp32C3 : IRiscVDebugTarget
                 {
                     int skipped = Core.SkipWait(Quantum - i);
                     idleCycles += (ulong)skipped;
-                    cpuCycles += (ulong)skipped;
+                    turnCycles += (ulong)skipped;
                     break;
                 }
                 if (debugging && Execution.HaltBefore(0, Core.Pc)) break;
                 bool waiting = Core.Waiting;
                 int stepCycles = Core.Step();
                 if (waiting && Core.Waiting) idleCycles += (ulong)stepCycles;
-                cpuCycles += (ulong)stepCycles;
+                turnCycles += (ulong)stepCycles;
                 if (!debugging) continue;
                 Execution.AfterStep(0);
                 if (Execution.Halted) break;
             }
-            cycles = ToReference(cpuCycles);
+            CatchUp();
+            cycles = Cycles - before;
         }
-        Cycles += cycles;
-        Bus.AddTicks(cycles);
         Bus.FlushTicks();
         while (0 < scheduled.Count && scheduled.Peek().At <= Cycles)
         {

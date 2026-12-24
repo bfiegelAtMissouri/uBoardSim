@@ -404,7 +404,7 @@ public sealed partial class Mcpwm
         bool Switch(int bit) => 0 != (config & 1u << bit);
         if ((BypassA | BypassB) != (config & (BypassA | BypassB)))
         {
-            double clock = ApbHz * ((registers.Read(ClkCfg) & 0xFF) + 1) / PwmSourceHz, tick = clock, early = 0;
+            double clock = ApbHz * ((registers.Read(ClkCfg) & 0xFF) + 1) / SourceHz(), tick = clock, early = 0;
             // On a Feather ESP32-S3 TFT the timer's clock ended each delay two PWM clocks early (tools/measurements/
             // motor_and_sound): the edge comes that long after the tick that begins the count.
             if (Switch(17)) (tick, early) = (TickLength(OperatorTimer(op)), 2 * clock);

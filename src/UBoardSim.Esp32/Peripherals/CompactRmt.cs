@@ -80,6 +80,12 @@ public sealed class CompactRmt : EspDevice
 
     public override ulong? NextDeadline => Model.NextDeadline;
 
+    protected override void Clear()
+    {
+        other.ModuleReset();
+        Model.ModuleReset();
+    }
+
     public override uint Read(uint offset)
     {
         switch (offset)

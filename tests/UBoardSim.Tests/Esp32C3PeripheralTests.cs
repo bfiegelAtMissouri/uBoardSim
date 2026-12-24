@@ -26,6 +26,9 @@ public class Esp32C3PeripheralTests
 
     const uint Gpio = 0x6000_4000, Ledc = 0x6001_9000, Rmt = 0x6001_6000, Gdma = 0x6003_F000, Adc = 0x6004_0000;
 
+    /// <summary>SYSTEM_PERIP_CLK_EN0_REG, SYSTEM_PERIP_CLK_EN1_REG, and SYSTEM_PERIP_RST_EN1_REG.</summary>
+    const uint ClockEnable0 = 0x600C_0010, ClockEnable1 = 0x600C_0014, Reset1 = 0x600C_001C;
+
     /// <summary>GPIO_FUNCn_IN_SEL_CFG and GPIO_FUNCn_OUT_SEL_CFG.</summary>
     static uint InSelect(int signal) => Gpio + 0x154 + 4 * (uint)signal;
 
@@ -98,6 +101,7 @@ public class Esp32C3PeripheralTests
         // SYSTEM_SYSCLK_CONF SOC_CLK_SEL 1: the PLL, with the 80 MHz APB clock the program runs on.
         peripherals.Write32(0x600C_0058, 1u << 10);
         Assert.Equal(80_000_000ul, peripherals.ApbHz);
+        peripherals.Write32(ClockEnable0, 1u << 11);
         // LEDC_CONF: the APB clock. Timer 0: 10 bits, divider 15.625 (4000 / 256), PARA_UP (bit 25).
         peripherals.Write32(Ledc + 0xD0, 1);
         peripherals.Write32(Ledc + 0xA0, 10 | 4000u << 4 | 1u << 25);
@@ -124,6 +128,8 @@ public class Esp32C3PeripheralTests
     {
         var peripherals = new Esp32C3Peripherals([0, 0, 0, 0, 0, 1]);
         var gdma = peripherals.Gdma;
+        peripherals.Write32(ClockEnable1, 1u << 6);
+        peripherals.Write32(Reset1, 0);
         // Channel 1: OUT_LINK (0x70 + 0xC0 + 0x70) with OUTLINK_START (bit 21) starts the OUT half at the address.
         peripherals.Write32(Gdma + 0x70 + 0xC0 + 0x70, 0x8_1230 | 1u << 21);
         Assert.True(gdma.Out[1].Running);
@@ -149,6 +155,7 @@ public class Esp32C3PeripheralTests
     {
         var peripherals = new Esp32C3Peripherals([0, 0, 0, 0, 0, 1]);
         var frames = new List<(int Channel, bool[] Bits)>();
+        peripherals.Write32(ClockEnable0, 1u << 9);
         peripherals.Rmt.Model.FrameSent = (channel, bits) => frames.Add((channel, bits));
         // Channel 1's block starts at 0x400 + 48 words: a 1 (high 9, low 3), a 0 (high 3, low 9), and the end marker.
         const uint Block1 = Rmt + 0x400 + 48 * 4;
@@ -181,6 +188,8 @@ public class Esp32C3PeripheralTests
         uint sample = 1u << 31 | 3u << 23 | 2u << 25;
         peripherals.Write32(Adc + 0x20, sample);
         peripherals.Write32(Adc + 0x20, sample | 1u << 29);
+        Assert.Equal(0u, peripherals.Read32(Adc + 0x44));
+        peripherals.Tick(Esp32C3Peripherals.ReferenceHz / 10_000);
         Assert.Equal(2048u | 2u << 13, peripherals.Read32(Adc + 0x2C));
         Assert.Equal(1u << 31, peripherals.Read32(Adc + 0x44));
         peripherals.Write32(Adc + 0x4C, 1u << 31);
@@ -189,6 +198,8 @@ public class Esp32C3PeripheralTests
         sample = 1u << 30 | 2u << 23 | 8u << 25;
         peripherals.Write32(Adc + 0x20, sample);
         peripherals.Write32(Adc + 0x20, sample | 1u << 29);
+        Assert.Equal(0u, peripherals.Read32(Adc + 0x44));
+        peripherals.Tick(Esp32C3Peripherals.ReferenceHz / 10_000);
         Assert.Equal(2048u, peripherals.Read32(Adc + 0x30) & 0xFFF);
         Assert.Equal(1u << 30, peripherals.Read32(Adc + 0x44));
         Assert.Equal(2, peripherals.Adc.Conversions);

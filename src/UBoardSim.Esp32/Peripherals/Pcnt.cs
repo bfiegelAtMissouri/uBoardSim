@@ -22,6 +22,9 @@ public sealed class Pcnt : EspDevice
     /// <summary>PCNT_SIG_CH0_IN0_IDX: each unit has two pulse inputs and then two control inputs.</summary>
     public const int Signal0 = 33;
 
+    /// <summary>The first of the 16 inputs in the GPIO matrix: <see cref="Signal0"/>, or the ESP32-C6's 101.</summary>
+    public int FirstSignal { get; init; } = Signal0;
+
     readonly uint[,] conf = new uint[Units, 3];
     readonly short[] count = new short[Units];
     readonly uint[] status = new uint[Units];
@@ -45,16 +48,27 @@ public sealed class Pcnt : EspDevice
             for (int input = 0; unfiltered.Length > input; ++input)
                 if (unfiltered[input] is var (at, _))
                 {
-                    ulong passes = at + Filter(input / UnitInputs), wait = passes > now ? passes - now : 1;
+                    ulong passes = Passes(input, at), wait = passes > now ? passes - now : 1;
                     if (best is null || wait < best) best = wait;
                 }
             return best;
         }
     }
 
-    /// <summary>The APB cycles that a unit's filter waits for a level to last, or 0 without it. A FILTER_THRES of 2 passed a
-    /// Feather's pulses of 1 cycle too, and one of 10 passed none under 10.</summary>
-    uint Filter(int unit) => 0 != (conf[unit, 0] & FilterEnable) && 2 < (conf[unit, 0] & 0x3FF) ? conf[unit, 0] & 0x3FF : 0;
+    /// <summary>The counter's clock period in ticks of 80 MHz: 2 on the ESP32-C6, whose APB clock runs at 40 MHz.</summary>
+    public uint ClockTicks { get; init; } = 1;
+
+    /// <summary>The clock edges at which a unit's filter waits to see a level, or 0 without it. A FILTER_THRES of 2 passed a
+    /// Feather's pulses of 1 cycle too, and one of 10 passed none under 10; an ESP32-C6's filter wanted 2 edges whatever smaller number
+    /// FILTER_THRES had (tools/measurements/c3_c6_rmt_pcnt).</summary>
+    uint Filter(int unit)
+    {
+        uint threshold = conf[unit, 0] & 0x3FF;
+        return 0 == (conf[unit, 0] & FilterEnable) ? 0 : 2 < threshold ? threshold : 1 < ClockTicks ? 2u : 0;
+    }
+
+    /// <summary>When a level that began at a time has been there at enough clock edges.</summary>
+    ulong Passes(int input, ulong at) => ((at + ClockTicks - 1) / ClockTicks + Filter(input / UnitInputs) - 1) * ClockTicks + 1;
 
     protected override void Clear()
     {
@@ -104,7 +118,7 @@ public sealed class Pcnt : EspDevice
         PassFiltered(gpio, at);
         for (int input = 0; unfiltered.Length > input; ++input)
         {
-            if (gpio.Signal(Signal0 + input) is not var (inputPin, level) || pin != inputPin) continue;
+            if (gpio.Signal(FirstSignal + input) is not var (inputPin, level) || pin != inputPin) continue;
             if (0 == Filter(input / UnitInputs)) Pass(gpio, input, level);
             // A level that has not lasted long enough when it changes back was a glitch.
             else unfiltered[input] = null == unfiltered[input] ? (at, level) : null;
@@ -123,7 +137,7 @@ public sealed class Pcnt : EspDevice
             for (int input = 0; unfiltered.Length > input; ++input)
             {
                 if (unfiltered[input] is not var (at, _)) continue;
-                ulong own = at + Filter(input / UnitInputs);
+                ulong own = Passes(input, at);
                 if (0 > first ? own <= passes : own < passes) (first, passes) = (input, own);
             }
             if (0 > first) return;
@@ -135,7 +149,7 @@ public sealed class Pcnt : EspDevice
 
     // The level that a control signal has behind its filter.
     bool ControlLevel(Gpio gpio, int input) =>
-        unfiltered[input] is var (_, coming) ? !coming : gpio.Signal(Signal0 + input) is not var (_, level) || level;
+        unfiltered[input] is var (_, coming) ? !coming : gpio.Signal(FirstSignal + input) is not var (_, level) || level;
 
     void Pass(Gpio gpio, int input, bool level)
     {

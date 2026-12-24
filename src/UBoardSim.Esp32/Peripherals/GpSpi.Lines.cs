@@ -49,6 +49,9 @@ public sealed partial class GpSpi
     /// <summary>Whether a data line's input is a constant or a pin that the chip itself drives, rather than something outside.</summary>
     public Func<SpiLine, bool>? DrivenInside { get; set; }
 
+    /// <summary>The source clock's period in ticks of 80 MHz, on a chip that does not choose it by MST_CLK_SEL.</summary>
+    public Func<double>? SourceTicks { get; init; }
+
     public override ClockDomain? Clock => Timed ? ClockDomain.Apb : null;
 
     /// <summary>Puts the lines on the GPIO matrix, by its signal numbers.</summary>
@@ -132,7 +135,7 @@ public sealed partial class GpSpi
         }
         uint user = registers.Read(UserRegister), user1 = registers.Read(User1Register), clock = registers.Read(ClockRegister);
         // The source is the 80 MHz PLL clock or, with MST_CLK_SEL clear, the 40 MHz crystal.
-        double source = 0 != (registers.Read(ClockGate) & 1u << 2) ? 1 : 2, toSelect;
+        double source = SourceTicks?.Invoke() ?? (0 != (registers.Read(ClockGate) & 1u << 2) ? 1 : 2), toSelect;
         if (0 != (clock & 1u << 31))
         {
             period = source;

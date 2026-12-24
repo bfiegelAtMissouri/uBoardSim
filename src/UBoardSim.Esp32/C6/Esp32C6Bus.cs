@@ -106,9 +106,13 @@ public sealed class Esp32C6Bus : IRiscVBus
     /// </summary>
     public void AddTicks(ulong ticks) => pendingTicks += ticks;
 
+    /// <summary>Brings the bus the ticks of the turn under way (<see cref="AddTicks"/>), up to the instruction that runs.</summary>
+    public Action? CatchUp { get; set; }
+
     /// <summary>Delivers the pending ticks to the devices.</summary>
     public void FlushTicks()
     {
+        CatchUp?.Invoke();
         if (0 == pendingTicks) return;
         Peripherals.Tick(pendingTicks);
         pendingTicks = 0;
@@ -208,7 +212,7 @@ public sealed class Esp32C6Bus : IRiscVBus
             Peripherals.SpiExecutePending = false;
             Peripherals.Spi1.Execute(Flash, []);
         }
-        GdmaTransfers.Service(Peripherals.Gdma, Peripherals.Spi2, this);
+        GdmaTransfers.Service(Peripherals.Gdma, Peripherals.GdmaClients, this);
     }
 
     /// <summary>A narrow write to a peripheral register: merged into the register's value, except at a UART FIFO.

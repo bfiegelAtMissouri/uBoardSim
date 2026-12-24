@@ -1,0 +1,21 @@
+EngineMore
+AES state, IN raw, OUT raw, cipher 0, blocks 16: 1 at 821 b32 at 997
+AES state, IN raw, OUT raw, cipher 0, blocks 32: 1 at 60 b01 at 1258 b02 at 1300 b32 at 1376
+AES state, IN raw, OUT raw, cipher 0, blocks 64: 1 at 60 b01 at 2516 b02 at 2558 b32 at 2634
+AES state, IN raw, OUT raw, cipher 0, blocks 128: 1 at 60 b01 at 5066 b02 at 5142 b32 at 5184
+AES state, IN raw, OUT raw, cipher 1, blocks 16: 1 at 60 b01 at 612 b02 at 654 b32 at 730
+AES state, IN raw, OUT raw, cipher 1, blocks 32: 1 at 60 b01 at 1258 b02 at 1300 b32 at 1376
+AES state, IN raw, OUT raw, cipher 1, blocks 64: 1 at 60 b01 at 2516 b02 at 2558 b32 at 2634
+AES state, IN raw, OUT raw, cipher 1, blocks 128: 1 at 60 b01 at 5066 b02 at 5142 b32 at 5184
+AES state, IN raw, OUT raw, cipher 3, blocks 16: 1 at 60 b01 at 612 b02 at 654 b32 at 730
+AES state, IN raw, OUT raw, cipher 3, blocks 32: 1 at 60 b01 at 1258 b02 at 1300 b32 at 1342
+AES state, IN raw, OUT raw, cipher 3, blocks 64: 1 at 60 b02 at 2550 b32 at 2626
+AES state, IN raw, OUT raw, cipher 3, blocks 128: 1 at 60 b01 at 5100 b02 at 5142 b32 at 5184
+RSA memory cleared, power back 0: 164
+RSA memory cleared, power back 1: 20
+RSA M 1234, M' 5678, without power 0 5678, after 1234 5678
+memory to memory, bursts reading, bytes 256: 805
+memory to memory, bursts reading, bytes 4092: 11350
+memory to memory, bursts writing, bytes 256: 822
+memory to memory, bursts writing, bytes 4092: 11350
+end

@@ -1,0 +1,29 @@
+ClockMore
+RSA after its reset, M' written at once 0 and later 2222; memory cleared: 271
+RSA after its power, M' written at once 1111 and later 2222; memory cleared: 88
+RSA after both, M' written at once 0 and later 2222; memory cleared: 271
+RSA after its reset, M' written at once 0 and later 2222; memory cleared: 271
+RSA after its power, M' written at once 1111 and later 2222; memory cleared: 88
+RSA after both, M' written at once 0 and later 2222; memory cleared: 271
+UART0 (700000): on 123, bus clock off 0, kept 123; function clock off 123, written 345, bus clock off too 0, on again 345
+UART1 (300000): on 123, bus clock off 123, kept 123; function clock off 123, written 345, bus clock off too 345, on again 345
+I2C0 (0): on 55, bus clock off 55, kept 55; function clock off 55, written aa, bus clock off too aa, on again aa
+RMT (101000): on 400040, bus clock off 400040, kept 400040; function clock off 400040, written 120034, bus clock off too 120034, on again 120034
+LEDC (100000): on 123, bus clock off 123, kept 123; function clock off 123, written 321, bus clock off too 321, on again 321
+LEDC after its reset: a0=1000000 a8=1000000 b0=1000000 b8=1000000
+TIMG1 (100000): on 1111, bus clock off 1111, kept 1111; function clock off 1111, written 2222, bus clock off too 2222, on again 2222
+TWAI0 (0): on 5, bus clock off 5, kept 5; function clock off 0, written 0, bus clock off too 0, on again 5
+TWAI0 after its reset: 0=1 8=3c 10=e5 18=5 1c=ae 34=60 40=f 44=bc 48=17 4c=2b 50=13 54=ba 58=6 5c=fa 7c=200
+TWAI1 (0): on 5, bus clock off 5, kept 5; function clock off 0, written 0, bus clock off too 0, on again 5
+TWAI1 after its reset: 0=1 8=3c 10=c9 18=5 1c=82 34=60 40=d7 44=1e 48=c7 4c=ea 50=85 54=9 58=50 5c=8a 7c=200
+I2S0 (2000): on 123, bus clock off 123, kept 123; function clock off 123, written 321, bus clock off too 321, on again 321
+MCPWM0 (4000): on 1234, bus clock off 1234, kept 1234; function clock off 0, written 0, bus clock off too 0, on again 1234
+MCPWM0 after its reset: 4=ff00 14=ff00 24=ff00 4c=20 58=18000 84=20 90=18000 bc=20 c8=18000 10c=55 12c=2201240
+SPI2 (400000): on 12345678, bus clock off 12345678, kept 9abcdef0; function clock off 9abcdef0, written 9abcdef0, bus clock off too 9abcdef0, on again 12345678
+TIMG1, bus clock counts in 1 ms: 1002, with the clock off: 1000, after: 1001
+TIMG1, timer clock counts in 1 ms: 1000, with the clock off: 1, after: 1000
+LEDC, bus clock counts in 1 ms: 1000, with the clock off: 1001, after: 1000
+LEDC, function clock counts in 1 ms: 1000, with the clock off: 1, after: 1000
+SYSTIMER, bus clock counts in 1 ms: 16009, with the clock off: 16014, after: 16009
+SYSTIMER, function clock counts in 1 ms: 16009, with the clock off: 11, after: 16009
+end

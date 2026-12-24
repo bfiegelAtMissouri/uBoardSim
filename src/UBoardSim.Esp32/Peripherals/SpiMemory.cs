@@ -359,6 +359,17 @@ public sealed class Sha : EspDevice
 
     public override ulong? NextDeadline => timer.Deadline;
 
+    protected override void Clear()
+    {
+        ram.ModuleReset();
+        (mode, blockCount) = (2, 0);
+        Array.Clear(h);
+        Array.Clear(m);
+        interrupt = false;
+        timer.Cancel();
+        DmaBytesPending = null;
+    }
+
     /// <summary>Bytes a DMA-mode operation waits to read, or null.</summary>
     public int? DmaBytesPending { get; private set; }
 
@@ -379,7 +390,7 @@ public sealed class Sha : EspDevice
         for (int at = 0; data.Length >= at + BlockBytes; at += BlockBytes)
         {
             for (int i = 0; BlockBytes / 4 > i; ++i) m[i] = BitConverter.ToUInt32(data[(at + 4 * i)..]);
-            Compress();
+            Compress(m);
         }
         interrupt = true;
     }
@@ -420,14 +431,22 @@ public sealed class Sha : EspDevice
         }
     }
 
-    void Compress()
+    /// <summary>Works on the block in the message registers as it is now: the ESP32-C3's and ESP32-C6's mask ROMs write the next one
+    /// while the engine is busy.</summary>
+    void StartBlock()
+    {
+        uint[] block = [.. m];
+        timer.Start(BlockTime?.Invoke(mode) ?? 0, () => Compress(block));
+    }
+
+    void Compress(uint[] block)
     {
         if (3 <= mode)
         {
             var w = new ulong[16];
             for (int j = 0; 16 > j; ++j)
-                w[j] = ((ulong)System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(m[2 * j]) << 32)
-                    | System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(m[2 * j + 1]);
+                w[j] = ((ulong)System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(block[2 * j]) << 32)
+                    | System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(block[2 * j + 1]);
             var state = new ulong[8];
             for (int i = 0; 8 > i; ++i) state[i] = ((ulong)h[2 * i] << 32) | h[2 * i + 1];
             ShaCompression.Sha512(state, w);
@@ -436,7 +455,7 @@ public sealed class Sha : EspDevice
         else
         {
             var w = new uint[16];
-            for (int i = 0; 16 > i; ++i) w[i] = System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(m[i]);
+            for (int i = 0; 16 > i; ++i) w[i] = System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(block[i]);
             if (0 == mode) ShaCompression.Sha1(h, w);
             else ShaCompression.Sha256(h, w);
         }
@@ -465,9 +484,9 @@ public sealed class Sha : EspDevice
         else if (0x10 == offset)
         {
             Initialize();
-            timer.Start(BlockTime?.Invoke(mode) ?? 0, Compress);
+            StartBlock();
         }
-        else if (0x14 == offset) timer.Start(BlockTime?.Invoke(mode) ?? 0, Compress);
+        else if (0x14 == offset) StartBlock();
         else if (0x1C == offset || 0x20 == offset)
         {
             fromInitial = 0x1C == offset;
