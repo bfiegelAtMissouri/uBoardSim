@@ -15,7 +15,7 @@ public enum BusPort
 /// <summary>
 /// BUSCTRL: BUS_PRIORITY, which BUS_PRIORITY_ACK acknowledges at once, and the four 24-bit performance counters, each
 /// counting the accesses its PERFSEL selects and staying at its highest value; a write clears a counter. The contested
-/// events count nothing, though a core and the DMA do wait for each other (<see cref="BusArbiter"/>).
+/// events count the cores' accesses that wait for each other (<see cref="CoreContest"/>), not those that wait for the DMA.
 /// </summary>
 public sealed class BusControl : IRpDevice
 {
@@ -35,6 +35,13 @@ public sealed class BusControl : IRpDevice
     {
         for (int i = 0; Counters > i; ++i)
             if (2 * (uint)port + 1 == events[i] && CounterLimit > counts[i]) ++counts[i];
+    }
+
+    /// <summary>Counts one access to <paramref name="port"/> that waited for another master's.</summary>
+    public void CountContested(BusPort port)
+    {
+        for (int i = 0; Counters > i; ++i)
+            if (2 * (uint)port == events[i] && CounterLimit > counts[i]) ++counts[i];
     }
 
     public uint Read(uint offset)

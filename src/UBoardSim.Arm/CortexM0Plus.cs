@@ -341,6 +341,16 @@ public sealed partial class CortexM0Plus
         return Tick(cycles);
     }
 
+    /// <summary>Whether the core sleeps with nothing to wake it.</summary>
+    public bool Asleep => Sleeping && !Wakes;
+
+    /// <summary>The cycles the sleeping core can pass before its SysTick may wake it.</summary>
+    public int CyclesToSysTick => 0 != (sysTickControl & 1) && 0 != (sysTickControl & 4) ? (int)Math.Max(1u, sysTickCurrent) : int.MaxValue;
+
+    /// <summary>Passes <paramref name="cycles"/> in which the core does nothing, for a chip whose bus holds it back or that knows
+    /// when it woke. Returns them.</summary>
+    public int Stall(int cycles) => Tick(cycles);
+
     int Tick(int cycles)
     {
         Cycles += (ulong)cycles;
@@ -502,7 +512,12 @@ public sealed partial class CortexM0Plus
         return 0 == (target & 1) ? Fault() : 0;
     }
 
-    static bool InScs(uint address) => ScsLow <= address && ScsHigh > address;
+    bool InScs(uint address)
+    {
+        if (ScsLow > address || ScsHigh <= address) return false;
+        bus.PrivateAccess();
+        return true;
+    }
 
     /// <summary>The address of the last single load or store, for its cycle count.</summary>
     uint accessAddress;

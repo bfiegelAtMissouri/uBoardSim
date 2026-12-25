@@ -5,6 +5,7 @@
 using UBoardSim.Arm;
 using BusArbiter = UBoardSim.Rp2040.Peripherals.BusArbiter;
 using IBusPorts = UBoardSim.Rp2040.Peripherals.IBusPorts;
+using CoreContest = UBoardSim.Rp2040.Peripherals.CoreContest;
 using IRpDevice = UBoardSim.Rp2040.Peripherals.IRpDevice;
 using IRpReadEffects = UBoardSim.Rp2040.Peripherals.IRpReadEffects;
 using IRpAtomicDevice = UBoardSim.Rp2040.Peripherals.IRpAtomicDevice;
@@ -46,6 +47,12 @@ public sealed class Rp2350Bus
     /// <summary>The crossbar's ports as the cores and the DMA share them.</summary>
     public BusArbiter Arbiter { get; }
 
+    /// <summary>The crossbar's ports as the two cores compete for them.</summary>
+    public CoreContest Contest { get; }
+
+    /// <summary>Whether both cores run now, so that their accesses may meet (<see cref="Contest"/>).</summary>
+    public bool CoresCompete { get; set; }
+
     /// <summary>ACCESSCTRL.</summary>
     public Accessctrl AccessControl { get; } = new();
 
@@ -66,7 +73,8 @@ public sealed class Rp2350Bus
         Otp = otp;
         Sio = sio;
         Arbiter = new BusArbiter(true, (int)BusPort.Apb, (int)BusPort.FastPeripherals) { InterruptRaised = () => InterruptsDirty = true };
-        Control.PriorityChanged = value => Arbiter.Priority = value;
+        Contest = new CoreContest(true, (port, accesses, first) => Control.CountContested((BusPort)port, accesses, first), (int)BusPort.Apb);
+        Control.PriorityChanged = value => Arbiter.Priority = Contest.Priority = value;
     }
 
     /// <summary>Places <paramref name="device"/> at <paramref name="baseAddress"/> (a 16 KB-aligned block).</summary>
@@ -391,14 +399,43 @@ public sealed class CoreBus : IArmBus, IBusPorts
             _ => 0,
         };
         if (access.Dma) return cycles;
+        int waits = cycles;
+        if (bus.CoresCompete && BusControl.Port(core, address) is BusPort shared) cycles += WaitForTurn((int)shared, 1 + cycles);
         if (bus.Arbiter.Runner is { } dma && null != Cycle)
         {
             int delay = dma.DelayCore(core, address, Now(), 1 + cycles);
             instructionWait += delay;
             cycles += delay;
+            waits += delay;
         }
-        if (bus.Control.Counting && BusControl.Port(core, address) is BusPort port) bus.Control.Count(port, cycles);
+        if (bus.Control.Counting && BusControl.Port(core, address) is BusPort port) bus.Control.Count(port, waits);
         return cycles;
+    }
+
+    int DataMaster => 2 * core;
+    int FetchMaster => 2 * core + 1;
+
+    /// <summary>The instruction that made the last data access while both cores ran, and the cycle that access ended in.</summary>
+    ulong dataInstruction, dataEnd;
+
+    /// <summary>The cycles a data access waits for the other core's.</summary>
+    int WaitForTurn(int port, int length)
+    {
+        ulong now = Now();
+        // The accesses of an LDM or STM follow one another; its cycles are the instruction's own.
+        ulong due = dataInstruction == instructionCycle && dataEnd > now ? dataEnd : now;
+        ulong start = bus.Contest.Take(port, DataMaster, due, length);
+        dataEnd = start + (ulong)length;
+        dataInstruction = instructionCycle;
+        instructionWait += (int)(start - due);
+        return (int)(start - due);
+    }
+
+    /// <summary>Takes up what the other core's accesses put off this core's last ones by. Returns the cycles the core stalls for.</summary>
+    public int TakeOwedCycles()
+    {
+        arrival += (ulong)bus.Contest.TakeOwed(FetchMaster);
+        return bus.Contest.TakeOwed(DataMaster);
     }
 
     public int PortOf(uint address) => (int?)BusControl.Port(core, address) ?? -1;
@@ -534,7 +571,11 @@ public sealed class CoreBus : IArmBus, IBusPorts
     {
         uint address = word << 2;
         int stall = 0x1 == address >> 28 ? bus.Xip.Access(address, 4, cycle) : 0;
-        if (bus.Control.Counting && BusControl.Port(core, address) is BusPort port) bus.Control.Count(port, stall);
+        if (BusControl.Port(core, address) is BusPort port)
+        {
+            if (bus.CoresCompete) cycle = bus.Contest.Take((int)port, FetchMaster, cycle, 1 + stall);
+            if (bus.Control.Counting) bus.Control.Count(port, stall);
+        }
         arrivalBefore = arrival;
         arrival = cycle + 1 + (ulong)stall;
         requestedWord = word;
@@ -595,11 +636,11 @@ public sealed class CoreBus : IArmBus, IBusPorts
 
     public ushort Fetch16(uint address)
     {
-        // Only the flash stalls a fetch, so only its fetches and counted ones need the words' times.
+        // Only the flash and the other core stall a fetch, so only its fetches, counted ones, and those of two cores need the words' times.
         uint word = address >> 2;
         if (word != enteredWord && null != Cycle)
         {
-            if (0x1 == address >> 28 || bus.Control.Counting) Enter(word);
+            if (0x1 == address >> 28 || bus.Control.Counting || bus.CoresCompete) Enter(word);
             else if (NoWord != enteredWord) Leave();
         }
         if (filtered) Check(address, false);

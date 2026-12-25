@@ -1,0 +1,45 @@
+Raspberry Pi Pico (RP2040 B1), pico-sdk 2.3.1, rp_contention.bin loaded with picotool, one repetition of the output:
+
+RP contention, clk_sys 125000000 Hz
+ldr bank 0; idle: core 0 131 131 131 131 131 131 131 131; contested, accesses 0/65 0/65 0/65 0/64 0/65 0/65 0/65 0/64
+str bank 0; idle: core 0 131 131 131 131 131 131 131 131; contested, accesses 0/65 0/65 0/65 0/64 0/65 0/65 0/65 0/64
+ldr adds adds bank 0; idle: core 0 131 131 131 131 131 131 131 131; contested, accesses 0/33 0/33 0/33 0/32 0/33 0/33 0/33 0/32
+adds; idle: core 0 67 67 67 67 67 67 67 67; contested, accesses 0/54 0/55 0/55 0/56 0/56 0/57 0/57 0/58
+ldr bank 0; ldr bank 0: core 0 131 132 131 131 131 131 131 131; core 1 285 287 287 288 284 285 286 287; contested, accesses 0/193 1/193 0/193 1/192 0/193 1/193 0/193 1/192
+ldr bank 0; ldr bank 1: core 0 131 131 131 131 131 131 131 131; core 1 285 286 287 283 284 285 286 282; contested, accesses 0/65 0/65 0/65 0/64 0/65 0/65 0/65 0/64
+ldr bank 0; str bank 0: core 0 131 132 131 131 131 131 131 131; core 1 285 287 287 288 284 285 286 287; contested, accesses 0/193 1/193 0/193 1/192 0/193 1/193 0/193 1/192
+str bank 0; ldr bank 0: core 0 131 132 131 131 131 131 131 131; core 1 285 287 287 288 284 285 286 287; contested, accesses 0/193 1/193 0/193 1/192 0/193 1/193 0/193 1/192
+str bank 0; str bank 0: core 0 131 132 131 131 131 131 131 131; core 1 285 287 287 288 284 285 286 287; contested, accesses 0/193 1/193 0/193 1/192 0/193 1/193 0/193 1/192
+ldr bank 0; ldr adds adds bank 0: core 0 131 132 131 131 131 132 131 131; core 1 264 264 264 265 264 263 263 264; contested, accesses 0/129 1/129 0/129 1/128 0/129 1/129 0/129 1/128
+ldr adds adds bank 0; ldr bank 0: core 0 131 131 131 131 131 131 131 131; core 1 285 286 287 288 284 285 286 287; contested, accesses 0/161 1/161 0/161 1/160 0/161 1/161 0/161 1/160
+ldr adds adds bank 0; the same: core 0 131 131 131 131 131 131 131 131; core 1 264 263 264 265 264 264 263 264; contested, accesses 0/97 0/97 0/97 1/96 0/97 0/97 0/97 1/96
+ldr bank 0; ldr bank 0, core 0 high: core 0 131 131 131 131 131 131 131 131; core 1 285 286 287 288 284 285 286 287; contested, accesses 0/193 1/193 0/193 1/192 0/193 1/193 0/193 1/192
+ldr bank 0; ldr bank 0, core 1 high: core 0 131 132 131 132 131 132 131 132; core 1 259 259 259 259 259 259 259 259; contested, accesses 0/193 1/193 0/193 1/192 0/193 1/193 0/193 1/192
+ldr adds adds bank 0; the same, core 0 high: core 0 131 131 131 131 131 131 131 131; core 1 264 263 264 265 264 264 263 264; contested, accesses 0/97 0/97 0/97 1/96 0/97 0/97 0/97 1/96
+ldr adds adds bank 0; the same, core 1 high: core 0 131 131 131 132 131 131 131 132; core 1 259 259 259 259 259 259 259 259; contested, accesses 0/97 0/97 0/97 1/96 0/97 0/97 0/97 1/96
+adds; ldr from core 0's code bank: core 0 67 68 67 68 67 68 67 67; core 1 300 302 302 299 299 301 301 302; contested, accesses 5/182 6/183 5/183 6/184 5/184 6/185 5/185 6/186
+ldr from core 1's code bank; adds: core 0 131 131 131 131 131 131 131 131; core 1 286 287 286 287 285 286 285 286; contested, accesses 30/249 31/249 31/250 32/250 29/248 30/248 30/249 31/249
+ldr from core 1's code bank; ldr bank 0: core 0 132 132 132 131 131 131 132 131; core 1 286 287 283 283 284 285 282 282; contested, accesses 32/185 32/185 29/184 28/184 29/184 29/184 28/183 27/183
+adds in striped SRAM; the same: core 0 69 68 67 67 67 67 67 67; core 1 259 259 259 259 259 260 259 259; contested, accesses 0/45 0/45 0/45 0/44 0/45 1/45 0/45 0/45
+ldr bank 0; adds in striped SRAM: core 0 131 132 131 132 131 131 131 132; core 1 259 259 259 259 259 260 259 259; contested, accesses 0/98 1/98 0/98 1/97 0/98 1/98 0/98 1/97
+ldr SYSCFG; idle: core 0 259 259 259 259 259 259 259 259; contested, accesses 0/66 0/66 0/66 0/66 0/66 0/66 0/66 0/66
+ldr SYSCFG; the same: core 0 385 385 385 388 387 386 385 385; core 1 641 642 643 644 644 644 644 645; contested, accesses 126/194 127/194 127/194 128/194 128/194 128/194 127/194 127/194
+ldr SYSCFG; the same, core 0 high: core 0 385 385 385 385 387 386 385 385; core 1 651 652 653 654 653 653 653 654; contested, accesses 126/194 127/194 127/194 127/194 128/194 128/194 127/194 127/194
+ldr SYSCFG; the same, core 1 high: core 0 385 385 385 388 387 386 385 388; core 1 641 642 643 643 643 643 643 643; contested, accesses 126/194 127/194 127/194 128/194 128/194 128/194 127/194 128/194
+str SCRATCH2; idle: core 0 323 323 323 323 323 323 323 323; contested, accesses 0/66 0/66 0/66 0/66 0/66 0/66 0/66 0/66
+str SCRATCH2; the same: core 0 512 512 512 516 515 514 513 512; core 1 834 835 836 835 835 835 835 835; contested, accesses 127/194 127/194 127/194 128/194 128/194 128/194 128/194 127/194
+ldr SYSCFG; str SCRATCH2: core 0 448 448 448 452 451 450 449 448; core 1 770 771 772 771 771 771 771 771; contested, accesses 126/194 127/194 127/194 128/194 128/194 128/194 128/194 127/194
+ldr adds adds SYSCFG; ldr SYSCFG: core 0 195 195 195 198 197 196 195 195; core 1 577 578 579 579 579 579 579 580; contested, accesses 31/162 32/162 32/162 33/162 33/162 33/162 32/162 32/162
+ldr adds adds SYSCFG; the same: core 0 195 195 195 198 197 196 195 195; core 1 395 396 397 394 394 394 394 395; contested, accesses 0/98 1/98 1/98 1/98 1/98 1/98 0/98 1/98
+ldr PIO0; idle: core 0 131 131 131 131 131 131 131 131; contested, accesses 0/64 0/64 0/64 0/64 0/64 0/64 0/64 0/64
+ldr PIO0; the same: core 0 131 132 131 131 131 131 131 131; core 1 285 287 287 288 284 285 286 287; contested, accesses 0/192 1/192 0/192 1/192 0/192 1/192 0/192 1/192
+str PIO0; the same: core 0 131 132 131 131 131 131 131 131; core 1 285 287 287 288 284 285 286 287; contested, accesses 0/192 1/192 0/192 1/192 0/192 1/192 0/192 1/192
+ldr adds adds PIO0; the same: core 0 131 131 131 131 131 131 131 131; core 1 264 263 264 265 264 264 263 264; contested, accesses 0/96 0/96 0/96 1/96 0/96 0/96 0/96 1/96
+ldr ROM; the same: core 0 131 132 131 131 131 131 131 131; core 1 285 287 287 288 284 285 286 287; contested, accesses 0/192 1/192 0/192 1/192 0/192 1/192 0/192 1/192
+ldr flash; the same: core 0 131 132 131 132 131 131 131 131; core 1 287 286 286 286 286 287 285 286; contested, accesses 3/266 30/264 29/264 4/264 3/264 4/264 28/262 29/262
+adds in flash; idle: core 0 67 67 67 67 67 67 67 67; contested, accesses 0/53 0/54 0/54 0/55 0/55 0/56 0/56 0/57
+adds in flash; the same: core 0 69 68 67 67 67 67 67 67; core 1 302 302 302 302 302 302 302 302; contested, accesses 47/279 46/280 45/280 46/281 45/281 47/280 46/280 47/281
+adds in flash; ldr flash: core 0 67 68 67 68 67 68 67 67; core 1 303 302 302 302 302 301 301 302; contested, accesses 3/277 46/276 45/276 4/277 3/277 45/276 44/276 45/277
+ldr bank 0 in flash; adds in flash: core 0 132 131 131 131 131 131 131 131; core 1 285 285 286 286 286 286 286 286; contested, accesses 29/247 28/248 29/248 30/249 29/249 31/248 30/248 31/249
+== end
+

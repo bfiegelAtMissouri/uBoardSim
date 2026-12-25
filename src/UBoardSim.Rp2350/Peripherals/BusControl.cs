@@ -18,12 +18,13 @@ public enum BusPort
 /// <summary>
 /// BUSCTRL: BUS_PRIORITY, which BUS_PRIORITY_ACK acknowledges at once, and the four 24-bit performance counters. While
 /// PERFCTR_EN is set each counts the event its PERFSEL selects, and stays at its highest value; a write clears it. The
-/// cores' accesses are counted, not the DMA's; contested accesses never count, though a core and the DMA do wait for each other
-/// (<see cref="BusArbiter"/>), and every stall is taken as a downstream one, which both stall events count.
+/// cores' accesses are counted, not the DMA's; the contested accesses are those of a core that wait for the other core's
+/// (<see cref="CoreContest"/>), which are upstream stalls too. Every other stall is taken as a downstream one, which both stall
+/// events count.
 /// </summary>
 public sealed class BusControl : IRpDevice
 {
-    const int Counters = 4, NoEvent = 0x1F, EventsPerPort = 4, Contested = 2, Access = 3;
+    const int Counters = 4, NoEvent = 0x1F, EventsPerPort = 4, StallUpstream = 0, Contested = 2, Access = 3;
     const uint CounterLimit = 0xFF_FFFF;
     uint priority, enable;
     readonly uint[] counts = new uint[Counters], events = [NoEvent, NoEvent, NoEvent, NoEvent];
@@ -44,6 +45,20 @@ public sealed class BusControl : IRpDevice
             uint kind = events[i] % EventsPerPort;
             if (Contested == kind) continue;
             counts[i] = Math.Min(CounterLimit, counts[i] + (Access == kind ? 1 : (uint)stallCycles));
+        }
+    }
+
+    /// <summary>Counts the wait of an access to <paramref name="port"/> for the other core's: an upstream stall for each of the
+    /// <paramref name="accesses"/> it waited for, however long they were, as a Pico 2 W counts them. <paramref name="first"/>
+    /// says whether it had not waited before.</summary>
+    public void CountContested(BusPort port, int accesses, bool first)
+    {
+        for (int i = 0; Counters > i; ++i)
+        {
+            if ((uint)port != events[i] / EventsPerPort) continue;
+            uint kind = events[i] % EventsPerPort;
+            if (Contested == kind) counts[i] = Math.Min(CounterLimit, counts[i] + (first ? 1u : 0));
+            else if (StallUpstream == kind) counts[i] = Math.Min(CounterLimit, counts[i] + (uint)accesses);
         }
     }
 

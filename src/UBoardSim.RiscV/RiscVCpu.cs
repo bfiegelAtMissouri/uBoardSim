@@ -568,6 +568,10 @@ public sealed partial class RiscVCpu
         return Tick(maxCycles);
     }
 
+    /// <summary>Passes <paramref name="cycles"/> in which the core does nothing, for a chip whose bus holds it back or that knows
+    /// when it woke. Returns them.</summary>
+    public int Stall(int cycles) => Tick(cycles);
+
     // ------------------------------------------------------------------------------------------------ Traps
 
     /// <summary>Enters the trap handler in machine mode for <paramref name="trapCause"/> (with bit 31 set for an

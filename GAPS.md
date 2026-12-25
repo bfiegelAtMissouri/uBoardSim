@@ -394,8 +394,11 @@ and RP-1, RP-3, RP-4, RP-6, RP-8, RP-9, and RP-13 by a second program (tools/mea
   register a crossing between clocks (736 cycles for 32 reads; the Pico 722 to 732). PERFCTR0 to PERFCTR3 count the
   accesses PERFSEL selects at each port. A core and the DMA wait for each other at each port of the crossbar, taking
   turns, by BUS_PRIORITY (which the APB ignores, and at the AHB peripherals counts for the cores only), while no channel
-  is paced by a FIFO. Not modeled: contention between the cores (64 loads of one bank took 145 to 147 cycles instead of
-  130 with core 1 busy; 64 APB reads 383 instead of 258), with instruction fetches, and the contested events of PERFSEL.
+  is paced by a FIFO. The two cores compete for each port by the cycle of each access, instruction fetches included
+  (`CoreContest`): the one the port did not serve last goes first unless BUS_PRIORITY says otherwise, the other waits, and
+  PERFSEL's contested events count its access. Of 40 pairs of programs measured on a Pico at 8 offsets each
+  (tools/measurements/rp_contention), 30 or more take its cycles exactly and the rest are within 4 cycles, where both cores fetch from
+  one memory. Not modeled: an instruction fetch meeting the DMA, and contested events of the DMA's.
   With the DMA at high priority, a channel writing PIO0's CLKDIV made no transfers on the Pico, unexplained.
 - **RP-8. SIO.** The divider was measured on a Raspberry Pi Pico (tools/measurements/rp_audit2) with code in SRAM and
   interrupts off: STR to DIV_UDIVIDEND, STR to DIV_UDIVISOR, n NOPs, LDR DIV_CSR, and LDR DIV_QUOTIENT, for 1000000 / 7.
@@ -526,9 +529,8 @@ and RP-1, RP-3, RP-4, RP-6, RP-8, RP-9, and RP-13 by a second program (tools/mea
   (the first run after reset is slower, 261, while the code comes from flash through a cold XIP cache, RP-1). The
   simulator counts 11, 10, and 261. While a state machine is enabled, the peripherals run ahead to each core write the
   PIO can see (to a PIO block, SIO's GPIO outputs, IO_BANK0, or PADS_BANK0) and to each write to a PIO block; other
-  accesses, a core's reads of PIO registers among them, see the PIO as of the start of the core's turn of 64 cycles or
-  the last such write, and core 1's writes, whose turn follows core 0's over the same cycles, take effect no earlier
-  than core 0's last. EXECCTRL.OUT_STICKY asserts a machine's last OUT or SET again in every cycle until SM_RESTART,
+  accesses, a core's reads of PIO registers among them, see the PIO as of the start of the cores' round of 64 cycles or
+  the last such write. Both cores' writes come in the order of their cycles, to within an instruction. EXECCTRL.OUT_STICKY asserts a machine's last OUT or SET again in every cycle until SM_RESTART,
   under the writes of higher-numbered machines, as measured on a Pico 2 W (tools/measurements/rp2350_shared); that
   levels and directions are kept apart, and that it stops while the machine is disabled, are assumptions.
 - **RP-18. USB.** Host mode, data toggle checking, the bus's electrical states (connect detection, suspend, and resume),
@@ -734,8 +736,11 @@ rp2350_hstx, and rp2350_shared).
   POWMAN, and OTP registers the time of a crossing between clocks (POWMAN's and OTP's writes are taken to be like their
   reads). BUSCTRL's counters count the cores' accesses and stalls, not the DMA's. A core and the DMA wait for each other
   and the DMA's transfers take their time, as in RP-7 and RP-16, measured on the same program. The contested events
-  never count. Not modeled: contention between the cores (64 loads of one bank take 142 to 147 cycles instead of 67 with
-  core 1 loading from it, 64 APB reads 383 instead of 195, 64 PIO reads 126 instead of 67) and with instruction fetches.
+  count one core's access that waits for the other's. The cores compete as in RP-7, a Cortex-M33's fetches and data accesses as
+  masters of their own, and the APB's port without priorities: the same 40 pairs of programs take a Pico 2 W's cycles within 2, or
+  within 6 of 130 where one core loads from the bank the other runs from. Those 2 are there with core 1 idle too (a load soon after
+  SysTick's). Not modeled: a core's own fetches meeting its loads (a Pico 2 W counted 3 contested for a run of its own), the fewer
+  accesses it makes when both run from flash, RISC-V cores measured in this way, and a pin's edge put off by such a wait.
   With core 0 at high priority, a channel writing PIO0's CLKDIV made no transfers, unexplained. An 8 or 16-bit write to
   a peripheral is replicated to every lane of the word, except to SHA-256's WDATA, which assembles them (RP2350-12); the
   WATCHDOG, PWM, DMA, PIO, UART, I2C, and SIO registers tried replicate them on the chip too. CORESIGHT_PERIPH
@@ -1838,20 +1843,28 @@ accuracy or appearance.
 
 ## Order of work
 
-What the simulator's own code still needs, first to last. Items 1 to 4 need no board that is not at hand; items 5 to 7 wait for one,
+What the simulator's own code still needs, first to last. Items 1 to 7 need no board that is not at hand; items 8 to 10 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
 1. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
    The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-2. The ESP32-S3: the other S3 entries.
-3. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-4. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
+2. The radios of the ESP32-C3 and ESP32-C6, on their boards and on the bare chips: Wi-Fi and Bluetooth LE for the C6, which has neither
+   anywhere (E2, S3-24, S3-26), then its 802.15.4; and tests of the bare C3's and S3's Wi-Fi and Bluetooth, which use the boards' model.
+3. The ESP32-S3: its two cores instruction by instruction, as the Picos' run, instead of in turns; then the other S3 entries.
+4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+5. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
    circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
-5. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
+6. A check of every microcontroller's features against its data sheet's and reference manual's own lists, block by block: what is modeled,
+   what a program that uses it does here, and which test runs it (the Picos' PIO, the ESP32s' low-power processors, and so on). What is
+   missing becomes an entry, and a table in docs/reference shows each chip's blocks. The lists of what other open-source simulators of
+   these chips support are compared with ours for anything overlooked (their features only; no code is taken from them).
+7. uCSim: what the modern processors have that it does not show yet, from the same check (the two cores, low-power processors, caches,
+   and perhaps how instructions pass through the pipeline).
+8. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries, and D6 and B1 for that board.
-6. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
-7. The SAMD21 (P6), checked on the QT Py boards.
-8. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+9. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+10. The SAMD21 (P6), checked on the QT Py boards.
+11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 

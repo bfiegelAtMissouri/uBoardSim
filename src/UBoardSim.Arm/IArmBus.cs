@@ -28,6 +28,9 @@ public interface IArmBus
     /// cycles; the count starts again at 0.</summary>
     int TakeWaitCycles() => 0;
 
+    /// <summary>The core loads from or stores to its own registers, which are not on the chip's bus.</summary>
+    void PrivateAccess() { }
+
     /// <summary>The core's security state and privilege from now on, which a chip's access control filters accesses by.
     /// </summary>
     void SetSecurity(bool nonSecure, bool privileged) { }

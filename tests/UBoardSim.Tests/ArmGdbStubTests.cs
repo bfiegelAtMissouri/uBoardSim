@@ -23,10 +23,11 @@ public class ArmGdbStubTests
 
     /// <summary>A boot ROM image both cores run from reset: the vector table, then
     /// 0x08 ldr r1, =Counter; 0x0A movs r0, #0; 0x0C loop: adds r0, #1; 0x0E str r0, [r1]; 0x10 b loop;
-    /// 0x12 nop (or BKPT, with <paramref name="bkptAtLoop"/>, at 0x0C instead of the adds); 0x14 the literal.</summary>
+    /// 0x12 nop (or BKPT, with <paramref name="bkptAtLoop"/>, at 0x0C instead of the adds); 0x14 the literal; and
+    /// 0x18 nop; 0x1A b 0x18, where <see cref="Attached"/> has core 1 wait, out of core 0's breakpoints.</summary>
     private static byte[] Rom(bool bkptAtLoop = false)
     {
-        var rom = new byte[0x18];
+        var rom = new byte[0x1C];
         BitConverter.TryWriteBytes(rom.AsSpan(0), 0x2000_1000u);
         BitConverter.TryWriteBytes(rom.AsSpan(4), 0x0000_0009u);
         ushort[] code = [0x4902, 0x2000, bkptAtLoop ? (ushort)0xBE00 : (ushort)0x3001, 0x6008, 0xE7FC, 0xBF00];
@@ -35,6 +36,7 @@ public class ArmGdbStubTests
             BitConverter.TryWriteBytes(rom.AsSpan(8 + 2 * index), code[index]);
         }
         BitConverter.TryWriteBytes(rom.AsSpan(0x14), Counter);
+        BitConverter.TryWriteBytes(rom.AsSpan(0x18), 0xE7FD_BF00u);
         return rom;
     }
 
@@ -42,6 +44,7 @@ public class ArmGdbStubTests
     {
         var chip = new Rp2040Chip();
         chip.LoadRom(Rom(bkptAtLoop));
+        chip.Cores[1].SetRegister(15, 0x18);
         var stub = new ArmGdbStub(chip);
         stub.Attach();
         return (chip, stub);

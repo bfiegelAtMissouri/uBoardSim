@@ -13,7 +13,7 @@ namespace UBoardSim.Rp2040;
 /// <summary>
 /// An RP2040: two Cortex-M0+ cores on an <see cref="Rp2040Bus"/>, booting from the boot ROM the way the chip does
 /// (core 0 reads the second-stage bootloader from flash through the SSI and runs it; core 1 waits in the ROM for core
-/// 0 to start it through the FIFO). The cores take turns of 64 cycles of clk_sys, whose frequency follows the clock
+/// 0 to start it through the FIFO). The core that is behind runs next, in rounds of 64 cycles of clk_sys, whose frequency follows the clock
 /// registers, and the peripherals then run through the same cycles. While a PIO state machine runs, the peripherals run
 /// ahead to each core write that the PIO can see (to a PIO block, SIO's GPIO outputs, IO_BANK0, or PADS_BANK0), so
 /// that the PIO sees it in the cycle it takes effect. Time is kept in picoseconds; the timer counts the watchdog's ticks of clk_ref. While both cores sleep,
@@ -72,7 +72,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
     /// <summary>Time since power-on, in picoseconds.</summary>
     public ulong TimePicoseconds { get; private set; }
 
-    UInt128 cpuRemainder, referenceRemainder, systemRemainder, rtcRemainder;
+    UInt128 cpuRemainder, referenceRemainder, systemRemainder = PicosecondsPerSecond / 2, rtcRemainder;
     /// <summary>Cycles each core ran past the end of the last round (its last instruction's extra cycles), which its
     /// next round starts with, so the cores' cycles and the chip's time stay equal.</summary>
     readonly int[] overrunCycles = new int[2];
@@ -188,7 +188,8 @@ public sealed class Rp2040Chip : IArmDebugTarget
         {
             // SYST_CALIB as measured on a Pico: TENMS 9999 (10 ms of the 1 MHz reference), NOREF and SKEW clear.
             // SIO is on each core's single-cycle I/O port at 0xD0000000.
-            cores[c] = new CortexM0Plus(new CoreBus(Bus, c) { Watcher = Execution, IsCore = true, Clocks = Clocks })
+            coreBuses[c] = new CoreBus(Bus, c) { Watcher = Execution, IsCore = true, Clocks = Clocks };
+            cores[c] = new CortexM0Plus(coreBuses[c])
             {
                 SysTickCalibration = 0x270F, IoPortMask = 0xF000_0000, IoPortBase = 0xD000_0000,
             };
@@ -340,6 +341,12 @@ public sealed class Rp2040Chip : IArmDebugTarget
     /// <summary>A core is running an instruction that started in cycle <see cref="instructionStart"/>.</summary>
     bool stepping;
     ulong instructionStart;
+    int runningCore;
+
+    readonly CoreBus[] coreBuses = new CoreBus[2];
+
+    /// <summary>The cycles from the start of an instruction that wakes the other core until that core goes on.</summary>
+    const int EventCycles = 5;
 
     /// <summary>Has the GPIOs date what a core's access to SIO or a peripheral register changes, or GPIO_IN's read,
     /// with the cycle the access takes effect in. For a write that the PIO blocks can see (to a PIO block, to SIO's
@@ -357,7 +364,8 @@ public sealed class Rp2040Chip : IArmDebugTarget
         }
         bool sio = 0xD000_0000 == (address & 0xF000_0000);
         bool slowWrite = write && 0x4 == address >> 28;
-        ulong cycle = instructionStart + (sio ? write ? 1UL : 0UL : slowWrite ? 5UL : 2UL);
+        ulong start = instructionStart + (Bus.CoresCompete ? (ulong)coreBuses[runningCore].StalledCycles : 0);
+        ulong cycle = start + (sio ? write ? 1UL : 0UL : slowWrite ? 5UL : 2UL);
         bool pio = 0x5020_0000 == (address & 0xFFE0_0000);
         bool pins = sio ? 0x10 <= (address & 0xFFF) && 0x4C >= (address & 0xFFF)
             : 0x4001_4000 == (address & 0xFFFF_C000) || 0x4001_C000 == (address & 0xFFFF_C000);
@@ -402,31 +410,8 @@ public sealed class Rp2040Chip : IArmDebugTarget
         else
         {
             bool debugging = Execution.Attached;
-            for (int c = 0; 2 > c && !Execution.Halted; ++c)
-            {
-                if (1 == c && core1Held) continue;
-                var core = Cores[c];
-                int used = overrunCycles[c];
-                while (Quantum > used)
-                {
-                    if (Bus.InterruptsDirty) UpdateInterruptLines();
-                    int skipped = core.SkipSleep(Quantum - used);
-                    if (0 < skipped)
-                    {
-                        used += skipped;
-                        continue;
-                    }
-                    if (debugging && Execution.HaltBefore(c, core.Pc)) break;
-                    instructionStart = SystemCycles + (ulong)used;
-                    stepping = true;
-                    used += core.Step();
-                    stepping = false;
-                    if (!debugging) continue;
-                    Execution.AfterStep(c);
-                    if (Execution.Halted) break;
-                }
-                overrunCycles[c] = Math.Max(0, used - Quantum);
-            }
+            if (core1Held) RunAlone(debugging);
+            else RunTogether(debugging);
             UInt128 total = (UInt128)Quantum * PicosecondsPerSecond + cpuRemainder;
             elapsed = (ulong)(total / sysHz);
             cpuRemainder = total % sysHz;
@@ -434,6 +419,102 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Advance(elapsed);
         HandleResetRequests();
         return elapsed;
+    }
+
+    /// <summary>Core 0's turn while PSM holds core 1 in reset.</summary>
+    void RunAlone(bool debugging)
+    {
+        var core = Cores[0];
+        int used = overrunCycles[0];
+        while (Quantum > used)
+        {
+            if (Bus.InterruptsDirty) UpdateInterruptLines();
+            int skipped = core.SkipSleep(Quantum - used);
+            if (0 < skipped)
+            {
+                used += skipped;
+                continue;
+            }
+            if (debugging && Execution.HaltBefore(0, core.Pc)) break;
+            instructionStart = SystemCycles + (ulong)used;
+            stepping = true;
+            used += core.Step();
+            stepping = false;
+            if (!debugging) continue;
+            Execution.AfterStep(0);
+            if (Execution.Halted) break;
+        }
+        overrunCycles[0] = Math.Max(0, used - Quantum);
+    }
+
+    /// <summary>Both cores' turn: always the one that is behind runs its next instruction, so that their accesses meet on the bus
+    /// (<see cref="CoreContest"/>) and see each other's writes at the right time. A sleeping core stays behind until the other
+    /// has passed it, and wakes at the cycle of what wakes it.</summary>
+    void RunTogether(bool debugging)
+    {
+        var used = overrunCycles;
+        CortexM0Plus core0 = Cores[0], core1 = Cores[1];
+        bool sleeps0 = core0.Asleep, sleeps1 = core1.Asleep;
+        Bus.CoresCompete = !sleeps0 && !sleeps1;
+        int eventCycle = 0;
+        for (;;)
+        {
+            if (Bus.InterruptsDirty) UpdateInterruptLines();
+            if (sleeps0 != core0.Asleep) sleeps0 = Changed(0);
+            if (sleeps1 != core1.Asleep) sleeps1 = Changed(1);
+            int c = used[1] < used[0] ? 1 : 0;
+            if (Quantum <= used[c]) break;
+            if (0 == c ? sleeps0 : sleeps1)
+            {
+                // The core that is awake goes on past the sleeping one, up to the end of the turn.
+                int other = 1 - c;
+                if ((0 == c ? sleeps1 : sleeps0) || Quantum <= used[other])
+                {
+                    used[c] += Cores[c].SkipSleep(Quantum - used[c]);
+                    eventCycle = used[c];
+                    continue;
+                }
+                // It need not catch up before its SysTick could wake it.
+                if (Cores[c].CyclesToSysTick <= used[other] - used[c])
+                {
+                    used[c] += Cores[c].SkipSleep(used[other] - used[c]);
+                    eventCycle = used[c];
+                    continue;
+                }
+                c = other;
+            }
+            var core = 0 == c ? core0 : core1;
+            var bus = coreBuses[c];
+            if (Bus.CoresCompete && Bus.Contest.Owing && bus.TakeOwedCycles() is > 0 and int owed)
+            {
+                used[c] += core.Stall(owed);
+                continue;
+            }
+            if (debugging && Execution.HaltBefore(c, core.Pc)) break;
+            eventCycle = used[c];
+            runningCore = c;
+            instructionStart = SystemCycles + (ulong)used[c];
+            bus.InstructionCycle = instructionStart;
+            stepping = true;
+            used[c] += core.Step();
+            stepping = false;
+            if (!debugging) continue;
+            Execution.AfterStep(c);
+            if (Execution.Halted) break;
+        }
+        Bus.CoresCompete = false;
+        for (int c = 0; 2 > c; ++c) used[c] = Math.Max(0, used[c] - Quantum);
+
+        // Returns whether the core sleeps now; one that woke did so a little after what woke it.
+        bool Changed(int c)
+        {
+            bool asleep = Cores[c].Asleep;
+            Bus.CoresCompete = !asleep && !Cores[1 - c].Asleep;
+            if (asleep) return true;
+            int wake = eventCycle + EventCycles;
+            if (wake > used[c]) used[c] += Cores[c].Stall(wake - used[c]);
+            return false;
+        }
     }
 
     /// <summary>A round with the cores halted by a debugger: the cores run nothing, while time, the peripherals, and

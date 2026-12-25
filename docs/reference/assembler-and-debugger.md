@@ -155,8 +155,8 @@ read, and access watchpoints, which a core's loads and stores set off, its excep
 fetches and DMA do not). With a debugger connected, BKPT halts the chip with the PC at the BKPT, as halting debug does,
 and continuing there halts again until the debugger moves the PC past it. `monitor reset` (also `monitor reset halt` and
 `monitor reset init`, as OpenOCD has them) resets the chip and leaves it halted in the boot ROM; `monitor halt` and
-`monitor gdb_sync`, which the ESP32 platform's settings send, work as OpenOCD's. The cores take turns of
-64 cycles, so a halt in core 0's turn leaves core 1 that turn behind, and a single step of one core lets the other run
+`monitor gdb_sync`, which the ESP32 platform's settings send, work as OpenOCD's. The cores run
+instruction by instruction, whichever is behind, and a single step of one core lets the other run
 until the step is done. Pausing the window stops the server answering until Run.
 
 The Feather and DLC32 windows have a GDB server too while their boards run, on port 3333 or the next free port, for

@@ -487,6 +487,17 @@ public sealed partial class CortexM33
         return Tick(cycles);
     }
 
+    /// <summary>Whether the core sleeps with nothing to wake it.</summary>
+    public bool Asleep => Sleeping && !Wakes;
+
+    /// <summary>The cycles the sleeping core can pass before its SysTick may wake it.</summary>
+    public int CyclesToSysTick => (int)Math.Min(secureBank.SysTickCountsCycles ? Math.Max(1u, secureBank.SysTickCurrent) : int.MaxValue,
+        nonSecureBank.SysTickCountsCycles ? Math.Max(1u, nonSecureBank.SysTickCurrent) : int.MaxValue);
+
+    /// <summary>Passes <paramref name="cycles"/> in which the core does nothing, for a chip whose bus holds it back or that knows
+    /// when it woke. Returns them.</summary>
+    public int Stall(int cycles) => Tick(cycles);
+
     /// <summary>The cycles the present instruction waited for its fetch, already counted.</summary>
     int fetchCycles;
 

@@ -39,6 +39,12 @@ public sealed class Rp2040Bus
     /// <summary>The crossbar's ports as the cores and the DMA share them.</summary>
     public BusArbiter Arbiter { get; }
 
+    /// <summary>The crossbar's ports as the two cores compete for them.</summary>
+    public CoreContest Contest { get; }
+
+    /// <summary>Whether both cores run now, so that their accesses may meet (<see cref="Contest"/>).</summary>
+    public bool CoresCompete { get; set; }
+
     /// <summary>A peripheral or SIO register was accessed since the chip last read the interrupt lines.</summary>
     public bool InterruptsDirty { get; set; } = true;
 
@@ -52,7 +58,11 @@ public sealed class Rp2040Bus
         Sio = sio;
         XipCache = new XipCache(flash, ssi);
         Arbiter = new BusArbiter(false, (int)BusPort.Apb, (int)BusPort.FastPeripherals) { InterruptRaised = () => InterruptsDirty = true };
-        Control.PriorityChanged = value => Arbiter.Priority = value;
+        Contest = new CoreContest(false, (port, _, first) =>
+        {
+            if (first) Control.CountContested((BusPort)port);
+        });
+        Control.PriorityChanged = value => Arbiter.Priority = Contest.Priority = value;
     }
 
     /// <summary>Places <paramref name="device"/> at <paramref name="baseAddress"/> (a 16 KB-aligned block).</summary>
@@ -339,12 +349,13 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus, IBusPorts
         return cycles;
     }
 
-    /// <summary>A data access: what it costs, and on a core's bus its wait for the DMA.</summary>
+    /// <summary>A data access: what it costs, and on a core's bus its wait for the DMA and the other core.</summary>
     void AccountData(uint address, bool write)
     {
         int before = waitCycles;
         ulong cycle = IsCore && null != bus.Arbiter.Runner ? Now : 0;
-        Account(address, write);
+        if (IsCore && bus.CoresCompete && Port(address) is BusPort port) CompeteForData(port, address, write);
+        else Account(address, write);
         if (IsCore && bus.Arbiter.Runner is { } dma) waitCycles += dma.DelayCore(core, address, cycle, 1 + waitCycles - before);
     }
 
@@ -404,9 +415,120 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus, IBusPorts
     {
         bool sequential = lastFetch + 2 == address;
         bool sameWord = sequential && 0 != (address & 2);
+        if (IsCore && bus.CoresCompete) return CompeteForFetch(address, sequential);
         if (!sequential && 0 != (lastFetch & 2) && IsConditionalBranch(lastHalfword)) Account(lastFetch + 2, false);
         lastFetch = address;
         if (!sameWord) Account(address, false);
         return lastHalfword = bus.Read16(core, address);
+    }
+
+    // ------------------------------------------------------------------------------------------------ The other core
+    //
+    // While both cores run, each access has its own cycle. The core has one bus for instructions and data. It asks for the next
+    // word of instructions when the lower halfword of the present one executes, or after that instruction's data accesses, and a
+    // word may execute 2 cycles after it was asked for.
+
+    const uint NoWord = uint.MaxValue;
+
+    /// <summary>The cycle the core's present instruction starts in, on the chip's count for <see cref="CoreContest"/>.</summary>
+    public ulong InstructionCycle
+    {
+        get => instructionCycle;
+        set
+        {
+            instructionCycle = value;
+            StalledCycles = 0;
+        }
+    }
+
+    ulong instructionCycle;
+
+    /// <summary>The cycles the present instruction has waited for its fetch and for the other core, by which its accesses come later.
+    /// </summary>
+    public int StalledCycles { get; private set; }
+
+    /// <summary>The cycle from which the core's bus takes its next access, the instruction whose data accesses ended in it, and the
+    /// cycle the last fetched instruction started in.</summary>
+    ulong busFree, dataInstruction, lastFetchCycle;
+
+    /// <summary>The word asked for last, and the cycle from which it may execute.</summary>
+    uint requestedWord = NoWord;
+    ulong wordReady;
+
+    int DataMaster => 2 * core;
+    int FetchMaster => 2 * core + 1;
+
+    /// <summary>B, BX, BLX, and a POP that loads PC, after which the core fetches nothing more.</summary>
+    static bool IsUnconditionalBranch(ushort instruction) =>
+        0xE000 == (instruction & 0xF800) || 0x4700 == (instruction & 0xFF00) || 0xBD00 == (instruction & 0xFF00);
+
+    /// <summary>What an access costs beyond its own cycle, without adding it to the instruction's.</summary>
+    int CostOf(uint address, bool write)
+    {
+        int before = waitCycles;
+        Account(address, write);
+        int cost = waitCycles - before;
+        waitCycles = before;
+        return cost;
+    }
+
+    /// <summary>Takes up what the other core's accesses put off this core's last ones by. Returns the cycles the core stalls for.</summary>
+    public int TakeOwedCycles()
+    {
+        int fetch = bus.Contest.TakeOwed(FetchMaster), data = bus.Contest.TakeOwed(DataMaster);
+        wordReady += (ulong)fetch;
+        busFree += (ulong)(fetch + data);
+        return data;
+    }
+
+    void CompeteForData(BusPort port, uint address, bool write)
+    {
+        ulong now = InstructionCycle + (ulong)waitCycles;
+        // The accesses of an LDM or STM follow one another; its cycles are the instruction's own.
+        ulong due = dataInstruction == InstructionCycle && 0 != InstructionCycle ? busFree : now;
+        int cost = CostOf(address, write);
+        ulong start = bus.Contest.Take((int)port, DataMaster, Math.Max(due, busFree), 1 + cost);
+        busFree = start + 1 + (ulong)cost;
+        dataInstruction = InstructionCycle;
+        waitCycles += (int)(start - due) + cost;
+        StalledCycles += (int)(start - due);
+    }
+
+    /// <summary>A load or store of the core's own registers (SysTick, the NVIC) takes a turn of the core's bus too.</summary>
+    public void PrivateAccess()
+    {
+        if (bus.CoresCompete) busFree = Math.Max(busFree, InstructionCycle + (ulong)waitCycles) + 1;
+    }
+
+    void RequestWord(uint word, ulong cycle)
+    {
+        uint address = word << 2;
+        ulong start = Math.Max(cycle, busFree);
+        int cost = CostOf(address, false);
+        if (Port(address) is BusPort port) start = bus.Contest.Take((int)port, FetchMaster, start, 1 + cost);
+        busFree = start + 1 + (ulong)cost;
+        wordReady = busFree + 1;
+        requestedWord = word;
+    }
+
+    ushort CompeteForFetch(uint address, bool sequential)
+    {
+        const ulong fetchCycles = 2;
+        ushort halfword = bus.Read16(core, address);
+        uint word = address >> 2;
+        bool upper = 0 != (address & 2);
+        ulong now = InstructionCycle + (ulong)waitCycles;
+        if (!sequential || (!upper && word != requestedWord)) RequestWord(word, now - Math.Min(now, fetchCycles));
+        if ((!sequential || !upper) && wordReady > now)
+        {
+            waitCycles += (int)(wordReady - now);
+            StalledCycles += (int)(wordReady - now);
+            now = wordReady;
+        }
+        // A branch to an upper halfword needs the next word at once.
+        if (upper && !IsUnconditionalBranch(halfword)) RequestWord(word + 1, sequential ? lastFetchCycle : now - Math.Min(now, 1));
+        lastFetch = address;
+        lastFetchCycle = now;
+        return lastHalfword = halfword;
     }
 }

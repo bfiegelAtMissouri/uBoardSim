@@ -374,14 +374,15 @@ public class Rp2040Tests
     }
 
     /// <summary>Places Thumb <paramref name="code"/> at 0x20000000 for core 0, with its registers r0 to r7 set from
-    /// <paramref name="registers"/>, and parks core 1 in a loop.</summary>
+    /// <paramref name="registers"/>, and parks core 1 in a loop in SCRATCH_X, where its fetches
+    /// do not hold core 0's back.</summary>
     static void LoadCode(Rp2040Chip chip, ushort[] code, params uint[] registers)
     {
         for (int i = 0; code.Length > i; ++i) chip.Bus.Write16(0, 0x2000_0000 + 2 * (uint)i, code[i]);
-        chip.Bus.Write16(0, 0x2000_1000, 0xE7FE);                               // b .
+        chip.Bus.Write16(0, 0x2004_0000, 0xE7FE);                               // b .
         for (int i = 0; registers.Length > i; ++i) chip.Cores[0].SetRegister(i, registers[i]);
         chip.Cores[0].SetRegister(15, 0x2000_0000);
-        chip.Cores[1].SetRegister(15, 0x2000_1000);
+        chip.Cores[1].SetRegister(15, 0x2004_0000);
     }
 
     const ushort Nop = 0xBF00, Loop = 0xE7FE;
