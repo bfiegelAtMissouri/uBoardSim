@@ -465,6 +465,22 @@ public class LabExampleTests
         Directory.Delete(MainView.ExamplesFolder, true);
     });
 
+    [Theory(DisplayName = "Feather's sound and camera examples: every leg is in a hole, and the program goes to a folder of its own, without libraries")]
+    [InlineData("feather-sound", "audiobusio")]
+    [InlineData("feather-camera", "espcamera")]
+    public void FeatherMedia(string name, string module) => Gui.Run(window =>
+    {
+        var view = window.View;
+        view.OpenExample(name);
+        Gui.Settle();
+        Assert.Empty(view.Board.Nets!.UnconnectedLegs);
+        string code = view.Board.Project.Parts.Single(part => "feather" == part.Id).Program!;
+        Assert.Contains(module, File.ReadAllText(code));
+        Assert.DoesNotContain(view.FindControl<ListBox>("MessageList")!.Items.OfType<string>(), message => message.Contains("libraries"));
+        Screenshot(window, "example-" + name);
+        Directory.Delete(MainView.ExamplesFolder, true);
+    });
+
     [Fact(DisplayName = "Feather example: it runs in the window, and the sensors' readings reach the Serial Monitor and the board's screen")]
     public void FeatherSensorsRun()
     {
@@ -492,6 +508,48 @@ public class LabExampleTests
                 }
                 Assert.Contains("hPa", view.SerialText);
                 Gui.Screenshot(window, "feather-example-running");
+                view.Stop();
+                Directory.Delete(MainView.ExamplesFolder, true);
+            });
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Theory(DisplayName = "Feather's sound and camera examples: they run in the window, with a tone and the drawn scene in place of the computer's microphone and camera")]
+    [InlineData("feather-sound", "mic", "tone", "Loudness: ")]
+    [InlineData("feather-camera", "camera", "scene", "pictures a second")]
+    public void FeatherMediaRun(string name, string id, string source, string says)
+    {
+        string? romPath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF"), imagePath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_CIRCUITPYTHON");
+        Assert.SkipUnless(File.Exists(romPath) && File.Exists(imagePath), "UBOARDSIM_ESP32S3_ROM_ELF and UBOARDSIM_ESP32S3_CIRCUITPYTHON do not name the mask ROM and CircuitPython.");
+        string folder = Directory.CreateTempSubdirectory("uboardsim-example").FullName;
+        try
+        {
+            var layout = UBoardSim.Circuit.Boards.EspParts.FeatherLayout(UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft)!;
+            File.Copy(romPath!, Path.Combine(folder, UBoardSim.Esp32.Firmware.FirmwareStore.Esp32S3Rom.Name));
+            File.Copy(imagePath!, Path.Combine(folder, CircuitSimulation.CircuitPythonFor(layout).Name));
+            Gui.Run(window =>
+            {
+                var view = window.View;
+                view.Firmware = new(folder);
+                view.OpenExample(name);
+                var part = view.Board.Project.Parts.Single(one => id == one.Id);
+                part.Params ??= [];
+                part.Params["source"] = Project.Value(source);
+                view.Board.FitToView();
+                Gui.Settle();
+                view.Run();
+                Assert.NotNull(view.Runner);
+                for (int i = 0; 200 > i && !view.SerialText.Contains(says); ++i)
+                {
+                    view.Runner!.Advance(100);
+                    Gui.Settle();
+                }
+                Assert.Contains(says, view.SerialText);
+                Screenshot(window, name + "-running");
                 view.Stop();
                 Directory.Delete(MainView.ExamplesFolder, true);
             });

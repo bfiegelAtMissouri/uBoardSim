@@ -33,6 +33,9 @@ Buzzers and speakers play through your computer's own speakers. Untick **Play th
 - A **speaker** needs an amplifier between it and the board. The PAM8302 amplifies an analog or PWM signal; the MAX98357A takes digital sound from I2S
   pins, such as CircuitPython's `audiobusio.I2SOut`.
 
+**File > Examples > Feather: sound** has a Feather with an amplifier, a speaker, and a microphone. It plays a tune, then shows on its screen how loud it is
+around you.
+
 If the design cannot keep up with real time, the sound has gaps, but its pitch is right.
 
 A **microphone** in a design hears what your computer's microphone hears. uBoardSim asks before it uses it, and the status line says "Microphone on" while it
@@ -46,14 +49,15 @@ does. Click the part to have it hear a steady tone, a WAV file, or a quiet room 
 The OV5640 camera in a design sees what your computer's camera sees. uBoardSim asks before it uses it, and the status line says "Camera on" while it does.
 Click the part to have it see a drawn scene or a picture file instead. While a program uses the camera, its lens shows what is in front of it.
 
-It works with a Feather, a Reverse TFT Feather, or an Arduino Nano ESP32, and takes most of the board's pins. In CircuitPython:
+It works with a Feather, a Reverse TFT Feather, or an Arduino Nano ESP32, and takes most of the board's pins. **File > Examples > Feather: a camera's pictures on the screen** has it wired to
+a Feather, with a program that shows what it sees. With the same wires, this program takes one JPEG picture:
 
 ```python
 import board, espcamera
 
 cam = espcamera.Camera(
-    data_pins=[board.D5, board.D6, board.D9, board.D10, board.D11, board.D12, board.D13, board.A0],  # D2 to D9 of the camera
-    pixel_clock_pin=board.A1, vsync_pin=board.A2, href_pin=board.A3, external_clock_pin=board.A4, reset_pin=board.A5,
+    data_pins=[board.A0, board.D12, board.A1, board.D11, board.A2, board.D10, board.A3, board.D9],  # D2 to D9 of the camera
+    pixel_clock_pin=board.D6, vsync_pin=board.D5, href_pin=board.A5, external_clock_pin=board.A4, reset_pin=board.D13,
     i2c=board.I2C(), external_clock_frequency=20_000_000,
     pixel_format=espcamera.PixelFormat.JPEG, frame_size=espcamera.FrameSize.QVGA, jpeg_quality=12)
 cam.hmirror = True

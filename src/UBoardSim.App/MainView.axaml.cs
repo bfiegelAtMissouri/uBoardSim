@@ -285,6 +285,8 @@ public partial class MainView : UserControl
     [
         ("tic-tac-toe", "_Tic-Tac-Toe"),
         ("feather-i2c-sensors", "_Feather: six Adafruit I2C boards on STEMMA QT cables, in CircuitPython"),
+        ("feather-sound", "Feather: _sound, a tune on a speaker and a loudness meter with a microphone, in CircuitPython"),
+        ("feather-camera", "Feather: a _camera's pictures on the screen, in CircuitPython"),
         ("rp2040-chip", "_RP2040 chip: the circuit it needs around it, for a Pico's program"),
         ("rp2350-chip", "RP23_50 chip: the circuit it needs around it, for a Pico 2's program"),
         ("esp32s3-chip", "_ESP32-S3 chip: the circuit it needs around it, for an Arduino program"),
@@ -316,7 +318,8 @@ public partial class MainView : UserControl
             && SetEspProgram(board, Path.GetFileName(program), program, false))
         {
             board.Program = program.Replace('\\', '/');
-            Message($"This example's program is {program}, with its libraries in the lib folder beside it. Edit it with any editor; when you " +
+            string libraries = Directory.Exists(Path.Combine(Path.GetDirectoryName(program)!, "lib")) ? ", with its libraries in the lib folder beside it" : "";
+            Message($"This example's program is {program}{libraries}. Edit it with any editor; when you " +
                 "save it, the running board starts it anew. To go back to the program as it came, delete the file and open the example again.");
         }
     }

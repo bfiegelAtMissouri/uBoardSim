@@ -1,0 +1,284 @@
+{
+  "format": 1,
+  "parts": [
+    {
+      "id": "bb",
+      "type": "breadboard-830",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "feather",
+      "type": "adafruit-feather-esp32s3-tft",
+      "x": 3,
+      "y": 2
+    },
+    {
+      "id": "camera",
+      "type": "ov5640",
+      "x": 28,
+      "y": 4
+    }
+  ],
+  "wires": [
+    {
+      "from": "bb.a5",
+      "to": "bb.tp3",
+      "color": "red"
+    },
+    {
+      "from": "bb.a7",
+      "to": "bb.tn5",
+      "color": "black"
+    },
+    {
+      "from": "bb.tp50",
+      "to": "bb.bp50",
+      "color": "red"
+    },
+    {
+      "from": "bb.tn49",
+      "to": "bb.bn49",
+      "color": "black"
+    },
+    {
+      "from": "bb.j18",
+      "to": "bb.j30",
+      "color": "yellow",
+      "bends": [
+        {
+          "x": 17,
+          "y": 15
+        },
+        {
+          "x": 29,
+          "y": 15
+        }
+      ]
+    },
+    {
+      "from": "bb.j17",
+      "to": "bb.j31",
+      "color": "orange",
+      "bends": [
+        {
+          "x": 16,
+          "y": 16
+        },
+        {
+          "x": 30,
+          "y": 16
+        }
+      ]
+    },
+    {
+      "from": "bb.j16",
+      "to": "bb.j32",
+      "color": "white",
+      "bends": [
+        {
+          "x": 15,
+          "y": 17
+        },
+        {
+          "x": 31,
+          "y": 17
+        }
+      ]
+    },
+    {
+      "from": "bb.j15",
+      "to": "bb.j33",
+      "color": "green",
+      "bends": [
+        {
+          "x": 14,
+          "y": 18
+        },
+        {
+          "x": 32,
+          "y": 18
+        }
+      ]
+    },
+    {
+      "from": "bb.j14",
+      "to": "bb.j34",
+      "color": "blue",
+      "bends": [
+        {
+          "x": 13,
+          "y": 19
+        },
+        {
+          "x": 33,
+          "y": 19
+        }
+      ]
+    },
+    {
+      "from": "bb.j13",
+      "to": "bb.j35",
+      "color": "purple",
+      "bends": [
+        {
+          "x": 12,
+          "y": 20
+        },
+        {
+          "x": 34,
+          "y": 20
+        }
+      ]
+    },
+    {
+      "from": "bb.j12",
+      "to": "bb.j36",
+      "color": "gray",
+      "bends": [
+        {
+          "x": 11,
+          "y": 21
+        },
+        {
+          "x": 35,
+          "y": 21
+        }
+      ]
+    },
+    {
+      "from": "bb.j11",
+      "to": "bb.j37",
+      "color": "brown",
+      "bends": [
+        {
+          "x": 10,
+          "y": 22
+        },
+        {
+          "x": 36,
+          "y": 22
+        }
+      ]
+    },
+    {
+      "from": "bb.a13",
+      "to": "bb.a31",
+      "color": "orange",
+      "bends": [
+        {
+          "x": 12,
+          "y": -4
+        },
+        {
+          "x": 30,
+          "y": -4
+        }
+      ]
+    },
+    {
+      "from": "bb.a12",
+      "to": "bb.a32",
+      "color": "white",
+      "bends": [
+        {
+          "x": 11,
+          "y": -5
+        },
+        {
+          "x": 31,
+          "y": -5
+        }
+      ]
+    },
+    {
+      "from": "bb.a11",
+      "to": "bb.a33",
+      "color": "green",
+      "bends": [
+        {
+          "x": 10,
+          "y": -6
+        },
+        {
+          "x": 32,
+          "y": -6
+        }
+      ]
+    },
+    {
+      "from": "bb.a10",
+      "to": "bb.a34",
+      "color": "blue",
+      "bends": [
+        {
+          "x": 9,
+          "y": -7
+        },
+        {
+          "x": 33,
+          "y": -7
+        }
+      ]
+    },
+    {
+      "from": "bb.a9",
+      "to": "bb.a35",
+      "color": "purple",
+      "bends": [
+        {
+          "x": 8,
+          "y": -8
+        },
+        {
+          "x": 34,
+          "y": -8
+        }
+      ]
+    },
+    {
+      "from": "bb.a8",
+      "to": "bb.a36",
+      "color": "gray",
+      "bends": [
+        {
+          "x": 7,
+          "y": -9
+        },
+        {
+          "x": 35,
+          "y": -9
+        }
+      ]
+    },
+    {
+      "from": "bb.j19",
+      "to": "bb.a30",
+      "color": "yellow",
+      "bends": [
+        {
+          "x": 22,
+          "y": 11
+        },
+        {
+          "x": 22,
+          "y": -1
+        },
+        {
+          "x": 29,
+          "y": -1
+        }
+      ]
+    },
+    {
+      "from": "bb.a29",
+      "to": "bb.tn23",
+      "color": "black"
+    },
+    {
+      "from": "bb.j29",
+      "to": "bb.bp23",
+      "color": "red"
+    }
+  ]
+}

@@ -41,6 +41,8 @@
     <!-- The files that go with an example: its program, and Adafruit's libraries that the program imports (MIT; see
          THIRD-PARTY-NOTICES.txt). -->
     <EmbeddedResource Include="..\..\tests\Projects\feather-i2c-sensors\code.py" LogicalName="UBoardSim.App.ExampleFiles.feather-i2c-sensors/code.py" />
+    <EmbeddedResource Include="..\..\tests\Projects\feather-sound\code.py" LogicalName="UBoardSim.App.ExampleFiles.feather-sound/code.py" />
+    <EmbeddedResource Include="..\..\tests\Projects\feather-camera\code.py" LogicalName="UBoardSim.App.ExampleFiles.feather-camera/code.py" />
     <EmbeddedResource Include="..\..\tests\CircuitPythonLibraries\**\*.py" LogicalName="UBoardSim.App.ExampleFiles.feather-i2c-sensors/lib/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 

@@ -44,6 +44,9 @@ public sealed class St7789Display : ISpiDevice
         VSCRDEF = 0x33, VSCRSADD = 0x37, RAMRD = 0x2E, ReadPowerMode = 0x0A, ReadMadctl = 0x0B, ReadPixelFormat = 0x0C, ReadImageFormat = 0x0D,
         ReadSelfDiagnosis = 0x0F, ReadId4 = 0xD3, ReadIndex = 0xD9;
 
+    // Commands of the ST7789 modules only
+    private const byte LCMCTRL = 0xC0;
+
     // Commands of the ILI9341 modules only
     private const byte ReadIdentification = 0x04, ReadStatus = 0x09, ReadSignalMode = 0x0E, PTLON = 0x12, PLTAR = 0x30, TEOFF = 0x34, TEON = 0x35,
         IDMOFF = 0x38, IDMON = 0x39, WriteBrightness = 0x51, ReadBrightness = 0x52, WriteControl = 0x53, ReadControl = 0x54,
@@ -56,10 +59,15 @@ public sealed class St7789Display : ISpiDevice
     // MADCTL bits
     private const byte MY = 0x80, MX = 0x40, MV = 0x20, ML = 0x10, BGR = 0x08;
 
+    // LCMCTRL bits, which reverse MADCTL's and INVON's, and their value after a reset, with which the modules show what MADCTL says
+    private const byte XMY = 0x40, XBGR = 0x20, XINV = 0x10, XMX = 0x08, XMV = 0x02, LcmControlAtReset = 0x2C;
+
     private readonly IDigitalPin chipSelect;
     private readonly IDigitalPin dataCommand;
     private readonly int[] frame;
 
+    private bool inversionOn;
+    private byte lcmControl = LcmControlAtReset;
     private byte command;
     private readonly List<byte> parameters = [];
     private int columnStart, columnEnd, rowStart, rowEnd;
@@ -92,8 +100,8 @@ public sealed class St7789Display : ISpiDevice
     /// <summary>True after DISPON, false after DISPOFF and reset.</summary>
     public bool DisplayOn { get; private set; }
 
-    /// <summary>True after INVON, false after INVOFF and reset.</summary>
-    public bool Inverted { get; private set; }
+    /// <summary>True after INVON, false after INVOFF and reset; the other way around with LCMCTRL's XINV bit changed.</summary>
+    public bool Inverted => inversionOn != (0 != ((lcmControl ^ LcmControlAtReset) & XINV));
 
     /// <summary>
     /// True for a panel that shows the frame memory's colors only with INVON, as the IPS panels on ST7789 modules
@@ -119,6 +127,17 @@ public sealed class St7789Display : ISpiDevice
 
     /// <summary>The MADCTL value: memory access order and the RGB or BGR order.</summary>
     public byte MemoryAccessControl { get; private set; }
+
+    /// <summary>What MADCTL's bits do with LCMCTRL's applied to them.</summary>
+    private int Access
+    {
+        get
+        {
+            int changed = lcmControl ^ LcmControlAtReset;
+            return MemoryAccessControl ^ (0 != (changed & XMY) ? MY : 0) ^ (0 != (changed & XMX) ? MX : 0) ^ (0 != (changed & XMV) ? MV : 0)
+                ^ (0 != (changed & XBGR) ? BGR : 0);
+        }
+    }
 
     /// <summary>The COLMOD value: 0x55 for 16 bits per pixel, 0x66 for 18 bits per pixel.</summary>
     public byte PixelFormat { get; private set; }
@@ -251,7 +270,8 @@ public sealed class St7789Display : ISpiDevice
         readIndex = 0;
         Sleeping = true;
         DisplayOn = false;
-        Inverted = false;
+        inversionOn = false;
+        lcmControl = LcmControlAtReset;
         if (!keepsSettings)
         {
             MemoryAccessControl = 0;
@@ -315,11 +335,11 @@ public sealed class St7789Display : ISpiDevice
                 Changed?.Invoke(this);
                 break;
             case INVOFF:
-                Inverted = false;
+                inversionOn = false;
                 Changed?.Invoke(this);
                 break;
             case INVON:
-                Inverted = true;
+                inversionOn = true;
                 Changed?.Invoke(this);
                 break;
             case DISPOFF:
@@ -444,7 +464,7 @@ public sealed class St7789Display : ISpiDevice
             {
                 int color = MemoryPlace() is int place ? frame[place] : 0;
                 int red = color >> 16, blue = color & 0xFF;
-                if ((0 != (MemoryAccessControl & BGR)) != PanelIsBgr)
+                if ((0 != (Access & BGR)) != PanelIsBgr)
                 {
                     (red, blue) = (blue, red);
                 }
@@ -526,6 +546,10 @@ public sealed class St7789Display : ISpiDevice
             case MADCTL:
                 MemoryAccessControl = value;
                 break;
+            case LCMCTRL when !Readable:
+                lcmControl = value;
+                Changed?.Invoke(this);
+                break;
             case COLMOD:
                 PixelFormat = value;
                 break;
@@ -567,7 +591,7 @@ public sealed class St7789Display : ISpiDevice
             green |= green >> 6;
             blue |= blue >> 6;
         }
-        if ((0 != (MemoryAccessControl & BGR)) != PanelIsBgr)
+        if ((0 != (Access & BGR)) != PanelIsBgr)
         {
             (red, blue) = (blue, red);
         }
@@ -585,15 +609,15 @@ public sealed class St7789Display : ISpiDevice
     private int? MemoryPlace()
     {
         int memoryColumn = column, memoryRow = row;
-        if (0 != (MemoryAccessControl & MV))
+        if (0 != (Access & MV))
         {
             (memoryColumn, memoryRow) = (memoryRow, memoryColumn);
         }
-        if (0 != (MemoryAccessControl & MX))
+        if (0 != (Access & MX))
         {
             memoryColumn = Width - 1 - memoryColumn;
         }
-        if (0 != (MemoryAccessControl & MY))
+        if (0 != (Access & MY))
         {
             memoryRow = Height - 1 - memoryRow;
         }

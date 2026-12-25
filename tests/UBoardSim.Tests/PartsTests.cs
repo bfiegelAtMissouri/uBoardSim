@@ -332,6 +332,32 @@ public class PartsTests
         Assert.Equal(0xFFFF00, screen.GetPixel(0, 0));
     }
 
+    [Fact(DisplayName = "ST7789: LCMCTRL's bits reverse MADCTL's and INVON's, so CircuitPython's 0x0C with MADCTL's BGR bit shows red as red, until a reset")]
+    public void St7789LcmControl()
+    {
+        var (bus, chipSelect, dataCommand, screen) = Screen();
+        int Red(byte control, byte madctl)
+        {
+            Command(bus, dataCommand, 0xC0, control);
+            Command(bus, dataCommand, 0x36, madctl);
+            Window(bus, dataCommand, 0, 0, 1, 1);
+            bus.Send(0xF8, 0x00);
+            return screen.GetPixel(0, 0);
+        }
+        TurnOn(bus, chipSelect, dataCommand, 0xC0);
+        Assert.Equal(0xFF0000, Red(0x2C, 0xC0)); // the value after a reset
+        Assert.Equal(0x0000FF, Red(0x2C, 0xC8));
+        Assert.Equal(0xFF0000, Red(0x0C, 0xC8));
+        Assert.Equal(0x0000FF, Red(0x0C, 0xC0));
+        Assert.Equal(0x00FFFF, Red(0x3C, 0xC0)); // XINV
+        Assert.Equal(0xFF0000, Red(0x64, 0x00)); // XMY and XMX for MADCTL's MY and MX
+        Command(bus, dataCommand, 0x01); // SWRESET
+        TurnOn(bus, chipSelect, dataCommand, 0xC0);
+        Window(bus, dataCommand, 0, 0, 1, 1);
+        bus.Send(0xF8, 0x00);
+        Assert.Equal(0xFF0000, screen.GetPixel(0, 0));
+    }
+
     [Fact(DisplayName = "ST7789: bytes are ignored while CS is high, and SWRESET and the reset line restore the reset state")]
     public void St7789SelectAndReset()
     {

@@ -1,0 +1,175 @@
+{
+  "format": 1,
+  "parts": [
+    {
+      "id": "bb",
+      "type": "breadboard-830",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "feather",
+      "type": "adafruit-feather-esp32s3-tft",
+      "x": 3,
+      "y": 2
+    },
+    {
+      "id": "amp",
+      "type": "max98357",
+      "x": 26,
+      "y": 9
+    },
+    {
+      "id": "mic",
+      "type": "mp34dt01",
+      "x": 26,
+      "y": 2
+    },
+    {
+      "id": "speaker",
+      "type": "speaker",
+      "x": 39,
+      "y": 19,
+      "rotation": 90
+    }
+  ],
+  "wires": [
+    {
+      "from": "bb.a5",
+      "to": "bb.tp3",
+      "color": "red"
+    },
+    {
+      "from": "bb.a7",
+      "to": "bb.tn5",
+      "color": "black"
+    },
+    {
+      "from": "bb.tp50",
+      "to": "bb.bp50",
+      "color": "red"
+    },
+    {
+      "from": "bb.tn49",
+      "to": "bb.bn49",
+      "color": "black"
+    },
+    {
+      "from": "bb.j14",
+      "to": "bb.j27",
+      "color": "yellow",
+      "bends": [
+        {
+          "x": 13,
+          "y": 15
+        },
+        {
+          "x": 26,
+          "y": 15
+        }
+      ]
+    },
+    {
+      "from": "bb.j15",
+      "to": "bb.j28",
+      "color": "green",
+      "bends": [
+        {
+          "x": 14,
+          "y": 16
+        },
+        {
+          "x": 27,
+          "y": 16
+        }
+      ]
+    },
+    {
+      "from": "bb.j13",
+      "to": "bb.j29",
+      "color": "blue",
+      "bends": [
+        {
+          "x": 12,
+          "y": 17
+        },
+        {
+          "x": 28,
+          "y": 17
+        }
+      ]
+    },
+    {
+      "from": "bb.j32",
+      "to": "bb.bn25",
+      "color": "black"
+    },
+    {
+      "from": "bb.j33",
+      "to": "bb.bp26",
+      "color": "red"
+    },
+    {
+      "from": "bb.j34",
+      "to": "speaker.+",
+      "color": "red",
+      "bends": [
+        {
+          "x": 33,
+          "y": 19
+        }
+      ]
+    },
+    {
+      "from": "bb.j35",
+      "to": "speaker.-",
+      "color": "black",
+      "bends": [
+        {
+          "x": 34,
+          "y": 20
+        }
+      ]
+    },
+    {
+      "from": "bb.a27",
+      "to": "bb.tp21",
+      "color": "red"
+    },
+    {
+      "from": "bb.a28",
+      "to": "bb.tn22",
+      "color": "black"
+    },
+    {
+      "from": "bb.a13",
+      "to": "bb.a30",
+      "color": "orange",
+      "bends": [
+        {
+          "x": 12,
+          "y": -4
+        },
+        {
+          "x": 29,
+          "y": -4
+        }
+      ]
+    },
+    {
+      "from": "bb.a12",
+      "to": "bb.a31",
+      "color": "purple",
+      "bends": [
+        {
+          "x": 11,
+          "y": -5
+        },
+        {
+          "x": 30,
+          "y": -5
+        }
+      ]
+    }
+  ]
+}

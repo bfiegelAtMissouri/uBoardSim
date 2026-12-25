@@ -30,7 +30,8 @@ var screen = new St7789Display(board.Spi, board.Pin("D10"), board.Pin("A0"), boa
 The parts model logic levels and timing as the firmware sees them. Current, voltage drops, propagation delays,
 contact bounce, and brightness are not modeled. `St7789Display` shows the frame memory turned 180 degrees, the
 orientation in which Adafruit_ST7789 rotation 0 draws upright, and assumes an IPS panel that shows colors as
-written when INVON is set, as Adafruit_ST7789 sets it. Raising CS does not end a memory write: pixel data sent
+written when INVON is set, as Adafruit_ST7789 sets it. LCMCTRL (0xC0) reverses MADCTL's orientation and color order bits and the
+inversion, as the ST7789V data sheet has it: CircuitPython on the Feathers clears its XBGR bit and sets MADCTL's BGR bit, which shows red as red. Raising CS does not end a memory write: pixel data sent
 after CS falls again continues it, as drivers that send the command and the pixels in separate transactions expect.
 The sensors report the values a program or the user sets (`Distance`; `Acceleration`, `AngularRate`, and
 `Temperature`; `Temperature`, `Pressure`, and `Humidity`) through the registers their drivers use, and a new sample is

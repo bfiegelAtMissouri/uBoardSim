@@ -162,6 +162,16 @@ VL53L1X, PMSA003I, LTR-390UV, and DRV2605L chained to it. Its program goes to `u
 your documents, with Adafruit's libraries in the `lib` folder beside it, as on a CIRCUITPY drive. **Edit program**, in the Feather's properties
 and the Program menu, opens it in VS Code, or in the computer's text editor without VS Code (`ProgramEditor`); any other editor works too. Files that are there already are left as they are.
 
+### The Feather's sound and camera examples
+
+**Feather: sound** (`feather-sound`) has a MAX98357A amplifier with a speaker, and an MP34DT01-M PDM microphone. Its program plays a tune with `audiobusio.I2SOut`, then
+measures each tenth of a second that `audiobusio.PDMIn` records and shows the loudness as a number and a bar on the TFT, and once a second in the Serial Monitor.
+**Feather: a camera's pictures on the screen** (`feather-camera`) has the OV5640; `espcamera` takes pictures of 240 by 176 pixels, of which the TFT shows the middle 135 rows,
+six or seven a second. The camera's lines go to the pins that keep its 14 wires from crossing, which the ESP32-S3's GPIO matrix allows. Both need only modules inside
+CircuitPython, so they have no `lib` folder. The microphone and the camera are the computer's own unless their properties choose something else.
+
+### A program's files
+
 Saving a Feather's CircuitPython program while the design runs copies it to the board, which starts it anew, as saving to a real
 CIRCUITPY drive does, and so does saving one of the folder's other files that are on the drive. When the design stops, the files that the program wrote
 are copied to its folder (`ProgramWatch.BringBack`): not Python files, `settings.toml`, or `lib`, and never over a file that is not as the program found it.

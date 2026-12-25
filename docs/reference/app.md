@@ -92,6 +92,8 @@ under Messages. Enter saves, Escape cancels the save, and a blank note adds noth
 note. File > Examples opens a design that ships with the app:
 
 - **Tic-Tac-Toe**: the Tic-Tac-Toe build's design.
+- **Feather**, three designs whose programs are CircuitPython files in a folder of their own: the
+  [six I2C boards](breadboard.md#the-feather-sensor-example), and the [sound and the camera](breadboard.md#the-feathers-sound-and-camera-examples).
 - **The digital electronics labs**, each lab's build on an 830-point breadboard with a 5 V bench supply,
   wired as the lab's figures draw it (every chip decoupled, every unused input tied):
   - Lab 1: 555 clock, too fast to see blink (NE555 astable, 4.7 kΩ, 10 kΩ, 0.1 µF: about 583 Hz on an LED).
