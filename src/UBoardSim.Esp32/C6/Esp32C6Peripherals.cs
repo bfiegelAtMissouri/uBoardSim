@@ -50,7 +50,7 @@ public sealed class Esp32C6Peripherals
     // Interrupt sources, numbered by the order of the INTMTX_CORE0 map registers.
     public const int SourceUhci0 = 42, SourceIeee802154 = 12, SourcePmu = 13, SourceEfuse = 14, SourceLpTimer = 15, SourceLpUart = 16, SourceLpWdt = 18, SourceFromCpu0 = 22, SourceGpio = 30, SourceUart0 = 43, SourceUart1 = 44,
         SourceI2s = 41, SourceLedc = 45, SourceTwai0 = 46, SourceUsbSerialJtag = 48, SourceRmt = 49, SourceI2c0 = 50, SourceTg0T0 = 51, SourceTg0Wdt = 53,
-        SourceTg1T0 = 54, SourceTg1Wdt = 56, SourceSystimerT0 = 57, SourceAdc = 60, SourcePwm = 61, SourcePcnt = 62, SourceDmaIn0 = 66, SourceDmaOut0 = 69,
+        SourceTg1T0 = 54, SourceTg1Wdt = 56, SourceSystimerT0 = 57, SourceAdc = 60, SourcePwm = 61, SourcePcnt = 62, SourceParallelIo = 63, SourceDmaIn0 = 66, SourceDmaOut0 = 69,
         SourceSpi2 = 72, SourceAes = 73, SourceSha = 74, SourceRsa = 75, SourceEcc = 76;
 
     // GPIO matrix signals (ESP-IDF components/soc/esp32c6/include/soc/gpio_sig_map.h).
@@ -85,6 +85,9 @@ public sealed class Esp32C6Peripherals
 
     /// <summary>PCR_TIMERGROUP0_CONF_REG, which the timers' and the watchdog's clocks follow, and the distance to timer group 1's.</summary>
     const uint PcrTimerGroup0 = 0x3C, PcrTimerGroupStride = 0x0C;
+
+    /// <summary>PCR_PARL_IO_CONF_REG; the receiver's and the transmitter's clocks follow.</summary>
+    const uint PcrParallelIo = 0xA4;
 
     const uint RsaBlock = 0x8A;
 
@@ -161,6 +164,9 @@ public sealed class Esp32C6Peripherals
     /// <summary>What the GDMA moves data for.</summary>
     public readonly Uhci Uhci = new() { NoSetRegister = true };
     public readonly GdmaClients GdmaClients;
+
+    /// <summary>The parallel IO controller.</summary>
+    public readonly ParallelIo ParallelIo = new();
     public readonly I2s I2s = new() { DateValue = 0x0220_1070, DoneAfterReset = false };
     public readonly SigmaDelta SigmaDelta = new(SigmaDeltaSignal0, 4, Esp32C6ResetValues.SigmaDelta);
     public readonly CompactRmt Rmt = new(RmtSignal0);
@@ -302,6 +308,7 @@ public sealed class Esp32C6Peripherals
             new(0x06, "RMT", new ReclockedDevice(Rmt, ClockDomain.Pll80), [SourceRmt]),
             new(0x12, "PCNT", new ReclockedDevice(Pcnt, ClockDomain.Pll80), [SourcePcnt]),
             new(0x14, "MCPWM", pwmClock, [SourcePwm]),
+            new(0x15, "PARL_IO", new ReclockedDevice(ParallelIo, ClockDomain.Pll80), [SourceParallelIo]),
             new(0x0C, "I2S", new ReclockedDevice(I2s, ClockDomain.Pll80), [SourceI2s]),
             new(0x0E, "APB_SARADC", new ReclockedDevice(Adc, ClockDomain.Pll80), [SourceAdc]),
         ];
@@ -313,7 +320,9 @@ public sealed class Esp32C6Peripherals
             gates.Update();
             if (!Clocks.RsaPoweredDown && !rsaPowered) Rsa.PowerOn();
             rsaPowered = !Clocks.RsaPoweredDown;
+            ParallelIo.ClocksChanged();
         };
+        ParallelIo.ClockRegisters = () => (Clocks.Ram.Read(PcrParallelIo + 4), Clocks.Ram.Read(PcrParallelIo + 8));
         for (int n = 0; TimerGroup.Length > n; ++n)
         {
             uint timerClock = PcrTimerGroup0 + 4 + PcrTimerGroupStride * (uint)n;
@@ -400,6 +409,7 @@ public sealed class Esp32C6Peripherals
             {
                 FunctionClock = PwmClocked, Counts = PwmClocked, Stop = stopped => pwmClock.Stopped = stopped,
             },
+            On(PcrParallelIo, 0x15, ParallelIo, Esp32C6ResetValues.ParallelIo) with { Unclocked = GatedAccess.Closed },
             On(0xBC, 0x80, Gdma, Gdma.AtReset(Esp32C6ResetValues.Gdma)),
             OnFunctionClock(0xC0, 0xC4, 0x81, Spi2, Esp32C6ResetValues.Spi) with
             {
@@ -456,11 +466,13 @@ public sealed class Esp32C6Peripherals
         Mcpwm.Connect(Gpio);
         I2s.Connect(Gpio, new(13, 14, 15, 16, 17, 15, 12, 18));
         SigmaDelta.Connect(Gpio);
+        ParallelIo.Connect(Gpio);
         Gpio.InputChanged = (pin, level) =>
         {
             Pcnt.Edge(Gpio, pin);
             Rmt.Model.Edge(Gpio, pin, level);
             I2s.PinChanged(Gpio, pin);
+            ParallelIo.PinChanged(Gpio.EdgeAge);
             Mcpwm.Edge(Gpio, pin, level);
             I2c.FollowLines(Gpio.EdgeAge);
             LowPower.I2c.FollowLines(Gpio.EdgeAge);

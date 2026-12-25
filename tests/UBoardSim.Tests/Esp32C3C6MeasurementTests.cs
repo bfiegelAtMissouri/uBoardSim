@@ -296,6 +296,31 @@ public partial class Esp32C3C6MeasurementTests
         Compare(LowPowerLines([.. FeatherMeasurement.Printed("c6_low_power_buses", Printout("c6")).Skip(2)]), LowPowerLines(Run("c6", "LowPowerBuses")),
             number => 100 < number ? 0.12 * number : 30 < number ? 6 : 1);
 
+    /// <summary>The parallel IO's printout without what depends on the moment: the clocks that an earlier program left in the PCR, the lines and
+    /// states before the first data, interrupts that the driver has not cleared yet, bytes that come while it handles a frame's end, and bytes
+    /// that it lost. The board of this printout also sent one transaction's first word twice.</summary>
+    static string[] ParallelLines(string[] lines)
+    {
+        string Line(string line, int n)
+        {
+            if (2 < n && lines[n - 2].StartsWith("8 wide with a valid") || 3 < n && lines[n - 3].StartsWith("8 wide with a valid")) return "";
+            line = Regex.Replace(line, " / PCR ([0-3]) .*", " / PCR $1");
+            line = line.Replace("30\\ 30=", "30\\=");
+            line = Regex.Replace(line, "^  before .*?: ((?:\\S+ ){20}).*", "$1").Replace("51=a5 ", "").Replace("=8005", "=8049");
+            line = Regex.Replace(line, "^  states: \\S+", "  states:");
+            line = Regex.Replace(line, " -?[0-9]+=[0-9a-f]?[08]4(?= )", "");
+            if (0 < n && Regex.IsMatch(lines[n - 1], "^  [-#]+, CFG0") || 1 < n && lines[n - 2].StartsWith("a length of 6"))
+                line = Regex.Replace(line, "^  (\\d) frames: (\\d+).*INT_RAW .: ([0-9a-f]{2,8}).*", "first $2, $3");
+            return line;
+        }
+        return [.. lines.Select(Line).Select(line => line.TrimEnd())];
+    }
+
+    [Fact(DisplayName = "ESP32-C6: the parallel IO sends and receives at each clock, by its modes, with the times and interrupts of the real one")]
+    public void ParallelIo() =>
+        Compare(ParallelLines([.. FeatherMeasurement.Printed("c6_parallel_io", Printout("c6")).Skip(2)]), ParallelLines(Run("c6", "ParallelIo", 12)),
+            number => 60 < number ? Math.Max(13, 0.03 * number) : 5);
+
     [Fact(DisplayName = "ESP32-C3: a program sleeps deeply, wakes by the timer, and counts its boots in the RTC memory")]
     public void DeepSleep()
     {

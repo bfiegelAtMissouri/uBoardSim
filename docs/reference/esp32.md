@@ -409,8 +409,9 @@ the ESP32-C6 Technical Reference Manual (version 1.2) and ESP-IDF's register hea
   Wire1, on their pins as measured in tools/measurements/c6_low_power_buses, with their interrupts to both cores). AES, SHA, RSA, ECC,
   HMAC, and the digital signature work, the first four in the times measured on an ESP32-C6 (`Esp32C6EngineTimes`), and
   the PCR's clocks and resets act on the peripherals as on the board (`ModuleGates`). The two CAN controllers are the S3's `Twai`, and the I2S
-  controller and the sigma-delta modulator are the S3's models too, on the pins as measured (tools/measurements/c3_c6_pads_and_sound). Blocks not listed, among them
-  PARL_IO and Assist Debug, are register memory.
+  controller and the sigma-delta modulator are the S3's models too, on the pins as measured (tools/measurements/c3_c6_pads_and_sound). The parallel IO (`ParallelIo`) sends and
+  receives on up to 16 pins at each clock, as measured (tools/measurements/c6_parallel_io). Blocks not listed, among them the event matrix and
+  Assist Debug, are register memory.
 - Wi-Fi and Bluetooth LE: `WifiBridge` and `BluetoothBridge` stand in for the radio, as on the ESP32-S3. Espressif's driver starts
   because the registers it waits for read as done: the baseband's calibrations (`Esp32C6Baseband`), the MAC (`Esp32C6WifiMac`), its
   microsecond counter (`Esp32C6WifiTimer`), and the frequency synthesizer's state behind the analog I2C master. The C6's Bluetooth

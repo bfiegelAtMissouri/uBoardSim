@@ -1810,9 +1810,9 @@ them reach the classes.
   peripherals on the DevKitC-1, its RMT frame lighting the RGB LED on GPIO8. The LP core (`Esp32C6LpCore`) runs from LP
   SRAM when the HP core wakes it through the PMU, and ESP-IDF's LP core build_system example computes its sum on it.
   `XiaoEsp32C6` and `Esp32C6DevKitC1` are the boards, and `RiscVGdbStub` serves the HP core to GDB. Not built:
-  - Peripherals: PARL_IO, SOC_ETM (and LEDC's ETM events and tasks), Assist Debug, the TEE and APM permission blocks, and
+  - Peripherals: SOC_ETM (and LEDC's ETM events and tasks), Assist Debug, the TEE and APM permission blocks, and
     the super watchdog. They are register memory. The GDMA serves SPI2, I2S, AES, SHA, copies from memory to memory, and
-    the ADC's continuous conversions, and UHCI. LEDC, the RMT, SPI2, I2S, the sigma-delta modulator, I2C0, PCNT, MCPWM, and the UARTs
+    the ADC's continuous conversions, UHCI, and PARL_IO. LEDC, the RMT, SPI2, I2S, the sigma-delta modulator, I2C0, PCNT, MCPWM, and the UARTs
     (`Esp32C6Uart` lists what it leaves out) reach the pins.
   - The radio: Wi-Fi and Bluetooth LE work at the driver's and controller's edges, with the S3's gaps (S3-24, S3-26), for compiled
     programs with their symbol table: no table is kept for CircuitPython's C6 images. The calibrations Espressif's code starts read as
@@ -1832,6 +1832,12 @@ them reach the classes.
     oscillator that clocks them (16.2 MHz there, 17.5 here), the order of the characters that a full FIFO keeps after it overflows (the
     board reads its memory as a ring with 4 characters taken ahead), the raw interrupts and status bits of CTS and DSR, and SCL's slow rise
     on the pads' weak pull-ups, which makes the bus 5 to 10 % slower on the board.
+  - The parallel IO is measured (`tools/measurements/c6_parallel_io`). It differs from the board in this: on 8 lines the board now and then
+    sends a transaction's first word twice (once in 72 transactions of one build, always for one transaction of another), where here only the
+    first transaction on 16 lines does, as the board always does; a later transaction of one word on 16 lines raises TX_EOF again at each
+    clock on the board; and data that change at the clock edge where the receiver takes them come out mixed on the board, and as they were
+    before the edge here. TX_GATING_EN (ESP-IDF's driver refuses it on this chip), a transmitter clock from a pin, and the ends by the valid
+    line on 16 lines are unmeasured.
   - The LP core's interrupt by the radio and its wakeup by the ETM (the LP timer's and LP IO's follow the headers, unmeasured); its debug module; the stall and clock gating of its sleep flow; the PMU's power states in light sleep (see E1);
     delegation of interrupts to user mode (mideleg holds its value, and the user trap CSRs never take a trap); what a computer sends the
     ROM in download boot mode; the triggers, debug mode, and PMP and PMA checks; and the performance counter's events other than CYCLE.
@@ -1913,7 +1919,7 @@ What the simulator's own code still needs, first to last. Items 1 to 6 need no b
 and move up when it comes. What a student sees comes before small differences in timing.
 
 1. What the check of every chip's blocks (docs/reference/features.md) found missing that a program can meet, on the chips at hand: the
-   C6's parallel IO and event matrix, and Wi-Fi's promiscuous mode. It comes first so that what a program would meet is done before the smaller differences in the items after it.
+   C6's event matrix, and Wi-Fi's promiscuous mode. It comes first so that what a program would meet is done before the smaller differences in the items after it.
 2. The Picos: what is left of the RP and RP2350 entries, small differences in timing and settings that few programs use; as they come up.
 3. The ESP32-S3: the other S3 entries.
 4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.

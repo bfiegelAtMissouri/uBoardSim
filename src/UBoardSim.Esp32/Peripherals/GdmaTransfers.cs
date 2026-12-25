@@ -3,6 +3,7 @@
 // Reference: ESP32-C3 Technical Reference Manual, version 1.4, chapter 2 (GDMA Controller); ESP32-C6 Technical
 // Reference Manual, version 1.2, chapter 4.
 
+using UBoardSim.Esp32.C6;
 using UBoardSim.RiscV;
 
 namespace UBoardSim.Esp32.Peripherals;
@@ -20,12 +21,12 @@ public sealed record GdmaClients(GpSpi Spi, Sha Sha, Aes Aes, Uhci Uhci, IReadOn
 /// words: the size (bits 0 to 11), the length (bits 12 to 23), the EOF flag (bit 30), and the owner (bit 31); the
 /// buffer address; and the next descriptor's address. The ADC controller's results (8) go to its IN
 /// channel as they come, and the I2S controller (3) takes and gives its samples through its channels at its own pace. SPI2's moves are
-/// instantaneous. UHCI (2) carries frames between its channels and the UART it is linked to. The C6's PARL_IO is not connected.
+/// instantaneous. UHCI (2) carries frames between its channels and the UART it is linked to. The C6's PARL_IO (9) takes and gives its data at its lines' clocks.
 /// </summary>
 public static class GdmaTransfers
 {
-    /// <summary>The PERI_IN_SEL and PERI_OUT_SEL values (ESP-IDF SOC_GDMA_TRIG_PERIPH_SPI2, _UHCI0, _I2S0, _AES0, _SHA0, and _ADC0).</summary>
-    public const uint TriggerSpi2 = 0, TriggerUhci = 2, TriggerI2s = 3, TriggerAes = 6, TriggerSha = 7, TriggerAdc = 8;
+    /// <summary>The PERI_IN_SEL and PERI_OUT_SEL values (ESP-IDF SOC_GDMA_TRIG_PERIPH_SPI2, _UHCI0, _I2S0, _AES0, _SHA0, _ADC0, and _PARLIO0).</summary>
+    public const uint TriggerSpi2 = 0, TriggerUhci = 2, TriggerI2s = 3, TriggerAes = 6, TriggerSha = 7, TriggerAdc = 8, TriggerParallelIo = 9;
 
     const uint DescriptorEof = 1u << 30;
     const uint DescriptorOwner = 1u << 31;
@@ -81,6 +82,17 @@ public static class GdmaTransfers
     {
         if (gdma.InFor(TriggerAdc) is { } input) ScatterIn(input, BitConverter.GetBytes(result), endOfFrame, memory);
     };
+
+    /// <summary>Has the parallel IO controller's data taken from the OUT channel bound to it and stored through its IN channel.</summary>
+    public static void Connect(ParallelIo parallel, Gdma gdma, IRiscVBus memory)
+    {
+        parallel.PullDma = wanted => gdma.OutFor(TriggerParallelIo) is { } output ? Gather(output, wanted, memory) : [];
+        parallel.DmaReady = () => gdma.InFor(TriggerParallelIo) is { Running: true } input && 0 != input.Descriptor;
+        parallel.PushDma = (data, endOfFrame) =>
+        {
+            if (gdma.InFor(TriggerParallelIo) is { } input) ScatterIn(input, data, endOfFrame, memory);
+        };
+    }
 
     /// <summary>Has UHCI carry its channels' frames to and from the UART it is linked to.</summary>
     public static void Connect(GdmaClients clients, Gdma gdma, IRiscVBus memory)

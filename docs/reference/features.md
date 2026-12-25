@@ -83,7 +83,8 @@ TWI, configurable custom logic, comparator, ADC, references, watchdog, and CRC s
 | Touch pads | Yes | - | - | Yes | Yes | `Esp32S3TouchTests` |
 | Temperature sensor | Yes | Yes | Yes | - | Yes | `Esp32C3C6MeasurementTests` |
 | Camera and parallel display port | Yes | - | - | By I2S | - | `Esp32S3LcdCamTests`, `CameraTests` |
-| Parallel IO, event matrix (ETM) | - | - | No | - | - | |
+| Parallel IO | - | - | Yes | - | - | `Esp32C3C6MeasurementTests` |
+| Event matrix (ETM) | - | - | No | - | - | |
 | SD card host | Yes | - | - | No | - | `Esp32S3SdHostTests`, `Esp32S3SdMmcSketchTests` |
 | SDIO as a card | - | - | No | No | - | |
 | USB Serial/JTAG | Serial port | Serial port | Serial port | - | - | `Esp32S3UsbTests` |

@@ -1,0 +1,162 @@
+The printout of ParallelIo on an ESP32-C6 (revision v0.2), 2026-12-25. Nothing was wired.
+
+ParallelIo
+at the start 0 0 0 0 0 0 0 0 0 0 / PCR 0 10005 100ef
+with its clock 0 ffff008 0 0 0 0 0 0 0 2203070 / PCR 1 10005 100ef
+ones written 7ffbfffd fffff008 3e17fffc ffff0000 0 0 0 0 0 2203070 / PCR 1 10005 100ef
+in reset 0 0 0 0 0 0 0 0 0 0 / PCR 3 10005 100ef
+after its reset 0 ffff008 0 0 0 0 0 0 0 2203070 / PCR 1 10005 100ef
+8 wide
+  registers 0 ffff008 a000018 5a0000 80000000 4 0 0 0 2203070 / PCR 1 10005 5bb80
+  before 0, at rest 0: 0\=81 5/ 10\=9e 15/ 20\=bb 25/ 30\=d8 35/ 40\=f5 45/ 50\=12 55/ 60\=5a 65/ 70\ 75/ 80\ 85/ 90\ 95/ 100\ 105/ 110\ 115/ 120\ 125/ 130\ 135/ 140\ 145/
+  states: 0=80 50=184 50=180
+8 wide, on the rising edge
+  registers 0 ffff008 8000018 5a0000 80000000 4 0 0 0 2203070 / PCR 1 10005 5bb80
+  before 0, at rest 5a: 0/=81 5\ 10/=9e 15\ 20/=bb 25\ 30/=d8 35\ 40/=f5 45\ 50/=12 55\ 60/=5a 65\ 70/ 75\ 80/ 85\ 90/ 95\ 100/ 105\ 110/ 115\ 120/ 125\ 130/ 135\ 140/ 145\
+  states: -4=80 50=180
+8 wide with a valid line
+  registers 0 ffff008 a100018 5a0000 80000000 4 0 0 0 2203070 / PCR 1 10005 5bb80
+  before 0, at rest 5a: 0\=8081 5/ 10\=809e 15/ 20\=80bb 25/ 30\=80d8 35/ 40\=8081 45/ 50\=809e 55/ 60\=80bb 65/ 70\=80d8 75/ 80\=80f5 85/ 90\=8012 95/ 100\=5a 105/ 110\ 115/ 120\ 125/ 130\ 135/ 140\ 145/
+  states: 0=80 90=184 90=180
+8 wide, two in a row
+  registers 0 ffff008 a100014 a50000 0 4 1 0 0 2203070 / PCR 1 10005 5bb80
+  before 0, at rest 5a: 0\=8081 5/ 10\=809e 15/ 20\=80bb 25/ 30\=80d8 35/ 40\=80f5 45/ 50\=8012 51=a5 55/ 60\=80d5 65/ 70\=80f2 75/ 80\=800f 85/ 90\=802c 95/ 100\=8005 105/ 110\=a5 115/ 120\ 125/ 130\ 135/ 140\ 145/ 150\ 155/ 160\ 165/ 170\ 175/ 180\ 185/ 190\ 195/
+  states: -3=80 50=184 51=180 100=204 100=200 110=201
+8 wide, two in a row of whole words
+  registers 0 ffff008 a100010 a50000 0 4 1 0 0 2203070 / PCR 1 10005 5bb80
+  before 0, at rest 5a: 0\=8081 5/ 10\=809e 15/ 20\=80bb 25/ 30\=80d8 35/ 40\=80f5 45/ 50\=8012 55/ 60\=802f 65/ 71\=a5 75/ 80\=80d5 85/ 90\=80f2 95/ 100\=800f 105/ 110\=802c 115/ 120\=a5 125/ 130\ 135/ 140\ 145/ 150\ 155/ 160\ 165/ 170\ 175/ 180\ 185/ 190\ 195/ 200\
+  states: -4=80 71=180 110=280 120=200 130=201
+4 wide
+  registers 0 ffff008 12000010 a0000 0 4 1 0 0 2203070 / PCR 1 10005 41f40
+  before 0, at rest a: 0\=1 5/ 10\=8 15/ 20\=e 25/ 30\=9 35/ 40\=b 45/ 50\ 55/ 60\=8 65/ 70\=d 75/ 80\=a 85/ 90\ 95/ 100\ 105/ 110\ 115/ 120\ 125/ 130\ 135/ 140\ 145/ 150\ 155/ 160\
+  states: -5=80 70=180 80=100 90=101
+4 wide, high bits first
+  registers 0 ffff008 16000010 a0000 0 4 1 0 0 2203070 / PCR 1 10005 41f40
+  before 0, at rest a: 0\=8 5/ 10\=1 15/ 20\=9 25/ 30\=e 35/ 40\=b 45/ 50\ 55/ 60\=d 65/ 70\=8 75/ 80\=a 85/ 90\ 95/ 100\ 105/ 110\ 115/ 120\ 125/ 130\ 135/ 140\ 145/ 150\ 155/ 160\
+  states: -7=80 70=84 70=180 80=100 90=101
+2 wide
+  registers 0 ffff008 1a10000c 20000 80000000 4 0 0 0 2203070 / PCR 1 10005 41f40
+  before 0, at rest 2: 0\=8001 5/ 10\=8000 15/ 20\ 25/ 30\=8002 35/ 40\ 45/ 50\=8003 55/ 60\=8001 65/ 70\=8002 75/ 80\=8003 85/ 90\=8002 95/ 100\=8003 105/ 110\=8002 115/ 120\=2 125/ 130\ 135/ 140\ 145/ 150\ 155/ 160\ 165/ 170\ 175/ 180\ 185/ 190\ 195/ 200\
+  states: -9=80 110=180
+2 wide, high bits first
+  registers 0 ffff008 1e10000c 20000 80000000 4 0 0 0 2203070 / PCR 1 10005 41f40
+  before 0, at rest 2: 0\=8002 5/ 10\=8000 15/ 20\ 25/ 30\ 30=8001 35/ 40\=8002 45/ 50\=8001 55/ 60\=8003 65/ 70\=8002 75/ 80\ 85/ 90\=8003 95/ 100\=8002 105/ 110\=8003 115/ 120\=2 125/ 130\ 135/ 140\ 145/ 150\ 155/ 160\ 165/ 170\ 175/ 180\ 185/ 190\ 195/ 200\
+  states: -5=80 110=180
+1 wide
+  registers 0 ffff008 22100008 0 80000000 4 0 0 0 2203070 / PCR 1 10005 41f40
+  before 0, at rest 0: 0\=8001 5/ 10\=8000 15/ 20\ 25/ 30\ 35/ 40\ 45/ 50\ 55/ 60\ 65/ 70\=8001 75/ 80\=8000 85/ 90\=8001 95/ 100\ 105/ 110\ 115/ 120\ 125/ 130\=8000 135/ 140\ 145/ 150\=8001 155/ 160\=0 165/ 170\ 175/ 180\ 185/ 190\ 195/ 200\ 205/ 210\ 215/
+  states: -1=80 150=184 150=180
+1 wide, high bits first
+  registers 0 ffff008 24100008 0 80000000 4 0 0 0 2203070 / PCR 1 10005 41f40
+  before 0, at rest 0: 0/=8001 5\ 10/=8000 15\ 20/ 25\ 30/ 35\ 40/ 45\ 50/ 55\ 60/ 65\ 70/=8001 75\ 80/ 85\ 90/=8000 95\ 100/ 105\ 110/=8001 115\ 120/ 125\ 130/ 135\ 140/ 145\ 150/=8000 155\ 160/=0 165\ 170/ 175\ 180/ 185\ 190/ 195\ 200/ 205\ 210/ 215\
+  states: -6=80 150=180
+16 wide
+  registers 0 ffff008 2000030 5a5a0000 0 4 1 0 0 2203070 / PCR 1 10005 41f40
+  before 0, at rest 5a5a: 0\=9e81 5/ 10\=d8bb 15/ 20\=9e81 25/ 30\=d8bb 35/ 40\=12f5 45/ 50\=4c2f 55/ 60\=8669 65/ 70\=c0a3 75/ 80\=5a5a 85/ 90\ 95/ 100\ 105/ 110\ 115/ 120\ 125/ 130\ 135/ 140\ 145/
+  states: -3=80 70=184 70=180 80=100 90=101
+1000000 Hz, 8 wide, 4 bytes: done after 19 us; CLK_TX 500ef
+  four in a row: 83 us
+1000000 Hz, 8 wide, 6 bytes: done after 21 us; CLK_TX 500ef
+  four in a row: 74 us
+1000000 Hz, 8 wide, 100 bytes: done after 114 us; CLK_TX 500ef
+  four in a row: 451 us
+1000000 Hz, 8 wide, 4000 bytes: done after 4015 us; CLK_TX 500ef
+  four in a row: 16050 us
+10000000 Hz, 8 wide, 4000 bytes: done after 415 us; CLK_TX 50017
+  four in a row: 1651 us
+20000000 Hz, 8 wide, 4000 bytes: done after 215 us; CLK_TX 5000b
+  four in a row: 852 us
+40000000 Hz, 8 wide, 4000 bytes: done after 115 us; CLK_TX 50005
+  four in a row: 452 us
+20000000 Hz, 16 wide, 4000 bytes: done after 116 us; CLK_TX 5000b
+  four in a row: 452 us
+40000000 Hz, 16 wide, 4000 bytes: done after 66 us; CLK_TX 50005
+  four in a row: 252 us
+10000000 Hz, 1 wide, 400 bytes: done after 335 us; CLK_TX 50017
+  four in a row: 1332 us
+3000000 Hz, 8 wide, 1000 bytes: done after 365 us; CLK_TX 4000d
+  four in a row: 1452 us
+sent on the falling edge, taken on the falling
+  registers 10000022 ffff000 a100000 0 0 4 0 0 0 2203070 / PCR 1 70000 500ef
+  1 frames: 8; 1 partial, 0 timeouts, INT_RAW 1: 819ebbd8f5122f4c /  / 
+sent on the rising edge, taken on the rising
+  registers 14000022 ffff000 8100000 0 0 4 0 0 0 2203070 / PCR 1 70000 500ef
+  1 frames: 8; 1 partial, 0 timeouts, INT_RAW 1: 819ebbd8f5122f4c /  / 
+a length of 4, three frames
+  registers 10000012 ffff000 a100000 0 0 4 0 0 0 2203070 / PCR 1 70000 500ef
+  3 frames: 4 4 4; 3 partial, 0 timeouts, INT_RAW 1: 819ebbd8 / c1defb18 / 011e3b58
+a length of 6, frames of 4, 9, and 5
+  registers 1000001a ffff000 a100000 0 0 4 0 0 0 2203070 / PCR 1 70000 500ef
+  3 frames: 6 6 6; 3 partial, 0 timeouts, INT_RAW 1: 819ebbd8c1de / fb1835526f8c / 52011e3b5829
+by software
+  registers 120000a2 ffff000 a000000 0 0 4 0 0 0 2203070 / PCR 1 70000 500ef
+  3 frames: 40 40 40; 3 partial, 0 timeouts, INT_RAW 3: 5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a / 5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a / 5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+4 wide
+  registers 20000022 ffff000 12100000 0 0 4 0 0 0 2203070 / PCR 1 70000 500ef
+  2 frames: 8 8; 2 partial, 0 timeouts, INT_RAW 1: 819ebbd8f5122f4c / c1defb1835526f8c / 
+4 wide, high bits first
+  registers 28000022 ffff000 12100000 0 0 4 0 0 0 2203070 / PCR 1 70000 500ef
+  2 frames: 8 8; 2 partial, 0 timeouts, INT_RAW 1: 18e9bb8d5f21f2c4 / 1cedbf815325f6c8 / 
+2 wide
+  registers 30000022 ffff000 1a100000 0 0 4 0 0 0 2203070 / PCR 1 70000 500ef
+  2 frames: 8 8; 2 partial, 0 timeouts, INT_RAW 1: 819ebbd8f5122f4c / c1defb1835526f8c / 
+2 wide, high bits first
+  registers 38000022 ffff000 1a100000 0 0 4 0 0 0 2203070 / PCR 1 70000 500ef
+  2 frames: 8 8; 2 partial, 0 timeouts, INT_RAW 1: 42b6ee275f84f831 / 43b7ef245c85f932 / 
+1 wide
+  registers 40000022 ffff000 22100000 0 0 4 0 0 0 2203070 / PCR 1 70000 500ef
+  2 frames: 8 8; 2 partial, 0 timeouts, INT_RAW 1: 819ebbd8f5122f4c / c1defb1835526f8c / 
+1 wide, high bits first
+  registers 48000022 ffff000 22100000 0 0 4 0 0 0 2203070 / PCR 1 70000 500ef
+  2 frames: 8 8; 2 partial, 0 timeouts, INT_RAW 1: 8179dd1baf48f432 / 837bdf18ac4af631 / 
+4 wide by the valid level alone
+  registers 20000003 ffff000 12100000 0 0 4 0 0 0 2203070 / PCR 1 70000 500ef
+  0 frames:; 0 partial, 0 timeouts, INT_RAW 1: 819ebbd8f5122f4cc1defb1835526f8c /  / 
+a level alone
+  --#####---###-----, CFG0 10000003
+  3 frames: 1 1 1; 3 partial, 0 timeouts, INT_RAW 1: 03 / 04 / 05
+a level alone, later the same
+  --####################----------###-----, CFG0 10000003
+  3 frames: 1 1 1; 3 partial, 0 timeouts, INT_RAW 1: 03 / 04 / 05
+a level and a length of 4
+  --######---###-----#-----, CFG0 10000012
+  2 frames: 4 4; 2 partial, 0 timeouts, INT_RAW 0: 03040506 / 07080c0d / 
+a low level and a length of 4
+  ##------###---#####-#####, CFG0 10800012
+  3 frames: 4 4 4; 3 partial, 0 timeouts, INT_RAW 2: 00000000 / 00000000 / 00000000
+a pulse and a length of 4, included
+  --#-------#---------#-------, CFG0 11200012
+  1 frames: 4; 1 partial, 0 timeouts, INT_RAW 1: 03040506 /  / 
+a pulse and a length of 4, not included
+  --#-------#---------#-------, CFG0 11280012
+  1 frames: 4; 1 partial, 0 timeouts, INT_RAW 1: 04050607 /  / 
+a pulse and a length of 4, inverted
+  ##-#######-#########-#######, CFG0 11500012
+  3 frames: 4 4 4; 3 partial, 0 timeouts, INT_RAW 3: 00000000 / 00000000 / 00000000
+a pulse and a length of 8, pulses in between
+  --#--##-------#-#---------, CFG0 11200022
+  1 frames: 8; 1 partial, 0 timeouts, INT_RAW 1: 030405060708090a /  / 
+two pulses, both included
+  --#---#----#--#------#-----#---, CFG0 11000003
+  2 frames: 5 4; 3 partial, 0 timeouts, INT_RAW 2: 0304050607 / 0c0d0e0f / 1c1d1e000000000000000000000000000000000000000000
+two pulses, the start included
+  --#---#----#--#------#-----#---, CFG0 11080003
+  2 frames: 1 4; 2 partial, 0 timeouts, INT_RAW 0: 03 / 04050616 / 
+two pulses, the end included
+  --#---#----#--#------#-----#---, CFG0 11100003
+  3 frames: 4 3 6; 3 partial, 0 timeouts, INT_RAW 0: 04050607 / 0d0e0f / 1718191a1b1c
+two pulses, neither included
+  --#---#----#--#------#-----#---, CFG0 11180003
+  0 frames:; 0 partial, 0 timeouts, INT_RAW 0: 0405060d0e171819 /  / 
+two pulses and a length of 3
+  --#------#----#--#------#-----#---, CFG0 1100000e
+  3 frames: 3 3 3; 3 partial, 0 timeouts, INT_RAW 3: 030405 / 060708 / 090a19
+a long pulse and a length of 4
+  --########-------, CFG0 11200012
+  2 frames: 4 4; 2 partial, 0 timeouts, INT_RAW 0: 03040506 / 0708090a / 
+sampling at 1000000 Hz, 8 wide, 100 bytes: 110, 91, 92 us, 100 bytes: 5a5a5a5a5a5a5a5a
+sampling at 1000000 Hz, 16 wide, 100 bytes: 57, 41, 42 us, 100 bytes: 5a5a5a5a5a5a5a5a
+sampling at 10000000 Hz, 4 wide, 1000 bytes: 210, 204, 204 us, 1000 bytes: aaaaaaaaaaaaaaaa
+sampling at 20000000 Hz, 8 wide, 4000 bytes: 208, 206, 206 us, 4000 bytes: 5a5a5a5a5a5a5a5a
+sampling at 40000000 Hz, 1 wide, 100 bytes: 29, 24, 24 us, 100 bytes: 0000000000000000
+end
