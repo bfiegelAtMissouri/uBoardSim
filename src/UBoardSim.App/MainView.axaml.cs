@@ -249,6 +249,7 @@ public partial class MainView : UserControl
         espPrograms.Clear();
         memories.Clear();
         soundFiles.Clear();
+        pictureFiles.Clear();
         programNames.Clear();
         UBoardSim.Circuit.Packages.PartPackages.Register(Canvas.Library, project);
         PartArt.Remember(project);
@@ -1342,6 +1343,7 @@ public partial class MainView : UserControl
         StartWifi(simulation);
         StartBluetooth(simulation);
         StartMicrophones(simulation);
+        StartCameras(simulation);
         runner.PollDebuggers = () =>
         {
             bool active = false;
@@ -1365,6 +1367,7 @@ public partial class MainView : UserControl
         {
             saved?.Look();
             PlaySound(simulation);
+            Look(simulation);
             for (; solverReported < simulation.SolverWarnings.Count; ++solverReported)
             {
                 Message(simulation.SolverWarnings[solverReported]);
@@ -1388,7 +1391,7 @@ public partial class MainView : UserControl
                 Schematic.InvalidateVisual();
             }
             FlushSerial();
-            RunText.Text = $"{(simulation.Halted ? "Halted by the debugger" : "Running")}   {runner.TimeText}{GdbText()}{MicrophoneText}";
+            RunText.Text = $"{(simulation.Halted ? "Halted by the debugger" : "Running")}   {runner.TimeText}{GdbText()}{MicrophoneText}{CameraText}";
         };
         Canvas.SetRun(run);
         Schematic.Run = run;
@@ -1447,6 +1450,7 @@ public partial class MainView : UserControl
         bluetooth?.Dispose();
         bluetooth = null;
         StopSound();
+        StopCameras();
         radioBoard?.Dispose();
         radioBoard = null;
         KeepSerialProgramming(runner.Simulation);
@@ -2240,6 +2244,9 @@ public partial class MainView : UserControl
         {
             switch (name)
             {
+                case CameraModule.SourceParam when "ov5640" == part.Type:
+                    CameraSourceField(part);
+                    break;
                 case Microphone.SourceParam:
                     SourceField(part);
                     break;
@@ -2327,6 +2334,7 @@ public partial class MainView : UserControl
                 default:
                     var (label, choices) = name switch
                     {
+                        CameraModule.ClockParam => ("Clock (the XCLK jumper)", new[] { "ext", "int" }),
                         "color" => ("Color", new[] { "red", "yellow", "green", "blue", "white" }),
                         "common" => ("Common pin", ["cathode", "anode"]),
                         _ => ("Relay on when IN is", new[] { "high", "low" }),

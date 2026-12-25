@@ -58,7 +58,67 @@ public sealed partial class LcdCam
         if (level == cameraClock) return;
         cameraClock = level;
         if (level != Has(CamControl1, 22)) TakeLines();
-        if (level) Sample();
+        if (level) Sample(Input(CameraFrameInput));
+    }
+
+    /// <summary>
+    /// Clocks from a camera whose lines go to this chip alone, all at once: a camera's pixel clock is too fast to send each of its edges through a
+    /// circuit. The lines reach the controller through the pins and the GPIO matrix as the edges would.
+    /// </summary>
+    /// <param name="lineOfPin">What each pin is wired to: the camera's data line 0 to 7, <see cref="FrameSyncLine"/>, <see cref="LineSyncLine"/>,
+    /// or <see cref="PixelClockLine"/>, or -1.</param>
+    /// <param name="data">The data lines at each clock.</param>
+    /// <param name="idle">The clocks after them, or without any the clocks, with the data lines low.</param>
+    public void TakeClocks(ReadOnlySpan<sbyte> lineOfPin, bool frameSync, bool lineSync, ReadOnlySpan<byte> data, int idle)
+    {
+        if (!Has(CamControl1, 29) || cameraFull || PixelClockLine != Follow(CameraClockInput, lineOfPin).Line) return;
+        int steady = (frameSync ? 1 << FrameSyncLine : 0) | (lineSync ? 1 << LineSyncLine : 0);
+        var frame = Follow(CameraFrameInput, lineOfPin);
+        var enable = Follow(CameraEnableInput, lineOfPin);
+        var line = Follow(CameraLineInput, lineOfPin);
+        Span<(int Line, bool Flip)> bits = stackalloc (int, bool)[16];
+        for (int bit = 0; 16 > bit; ++bit) bits[bit] = Follow(FirstSignal + FirstData + (uint)bit, lineOfPin);
+        for (int clock = 0; data.Length + idle > clock && !cameraFull; ++clock)
+        {
+            int levels = steady | (data.Length > clock ? data[clock] : 0);
+            (enableLine, syncLine, dataLines) = (Level(enable, levels), Level(line, levels), 0);
+            for (int bit = 0; 16 > bit; ++bit)
+                if (Level(bits[bit], levels)) dataLines |= 1u << bit;
+            Sample(Level(frame, levels));
+        }
+    }
+
+    /// <summary>The clocks after which a resting input has passed the filter and the beginning of a capture.</summary>
+    const int RestingClocks = 16;
+
+    sbyte[]? restingPins;
+    bool restingFrameSync, restingLineSync;
+
+    /// <summary>Tells the levels of a camera whose clock runs on without <see cref="TakeClocks"/>, between its lines, or with null that they
+    /// change. Espressif's camera driver begins a capture between frames by inverting VSYNC in the matrix for 10 us.</summary>
+    public void Rest(sbyte[]? lineOfPin, bool frameSync, bool lineSync)
+    {
+        if (null == lineOfPin) TakeRestingClocks();
+        (restingPins, restingFrameSync, restingLineSync) = (lineOfPin, frameSync, lineSync);
+    }
+
+    void TakeRestingClocks()
+    {
+        if (null != restingPins) TakeClocks(restingPins, restingFrameSync, restingLineSync, [], RestingClocks);
+    }
+
+    public const sbyte FrameSyncLine = 8, LineSyncLine = 9, PixelClockLine = 10;
+
+    static bool Level((int Line, bool Flip) source, int levels) => 0 <= source.Line && 0 != (levels & 1 << source.Line) != source.Flip ||
+        0 > source.Line && source.Flip;
+
+    /// <summary>The camera's line that an input signal follows, and whether the matrix inverts it; for another source -1 and its level.
+    /// </summary>
+    (int Line, bool Flip) Follow(uint signal, ReadOnlySpan<sbyte> lineOfPin)
+    {
+        int pin = pins?.SignalPin((int)signal) ?? -1;
+        return 0 <= pin && lineOfPin.Length > pin && 0 <= lineOfPin[pin] && pins!.InputEnabled(pin)
+            ? (lineOfPin[pin], pins.InputInverted((int)signal)) : (-1, Input(signal));
     }
 
     void TakeLines()
@@ -68,11 +128,11 @@ public sealed partial class LcdCam
             if (Input(FirstSignal + FirstData + (uint)bit)) dataLines |= 1u << bit;
     }
 
-    void Sample()
+    void Sample(bool frameLevel)
     {
         bool settled = SettleClocks < ++cameraClocks;
         // On the chip bit 25, which the header names CAM_DE_INV, inverts VSYNC, and bit 27, CAM_VSYNC_INV, inverts DE.
-        bool frameSync = Input(CameraFrameInput) ^ (settled && Has(CamControl1, 25));
+        bool frameSync = frameLevel ^ (settled && Has(CamControl1, 25));
         frameSyncClocks = frameSync ? frameSyncClocks + 1 : 0;
         if (Has(CamControl1, 23)) frameSync = Math.Max(2, Field(CamControl, 1, 3)) <= frameSyncClocks;
         bool begins = frameSync && !frameSyncBefore && settled;

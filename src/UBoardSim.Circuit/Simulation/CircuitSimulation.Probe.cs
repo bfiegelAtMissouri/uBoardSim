@@ -55,8 +55,18 @@ public sealed partial class CircuitSimulation
         }
         Action<Node> nodeHandler = _ => changed();
         node.Changed += nodeHandler;
-        return () => node.Changed -= nodeHandler;
+        watchedNodes[node] = watchedNodes.GetValueOrDefault(node) + 1;
+        return () =>
+        {
+            node.Changed -= nodeHandler;
+            --watchedNodes[node];
+        };
     }
+
+    private readonly Dictionary<Node, int> watchedNodes = [];
+
+    /// <summary>Whether a recorder or a meter follows a pin's net.</summary>
+    internal bool IsWatched(PinRef pin) => 0 < watchedNodes.GetValueOrDefault(NodeOf(pin));
 
     /// <summary>A voltmeter from <paramref name="black"/> to <paramref name="red"/>: the red lead's voltage less the
     /// black lead's.</summary>

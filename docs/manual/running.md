@@ -41,6 +41,29 @@ does. Click the part to have it hear a steady tone, a WAV file, or a quiet room 
 - **Analog**, for an analog input: the MAX4466, whose trimmer sets the gain, and the MAX9814, which turns its gain down by itself when it is loud.
 - **Digital**: the PDM microphone, for `audiobusio.PDMIn`, and the I2S microphone, for `audioi2sin.I2SIn` with `bit_depth=32`.
 
+## The camera
+
+The OV5640 camera in a design sees what your computer's camera sees. uBoardSim asks before it uses it, and the status line says "Camera on" while it does.
+Click the part to have it see a drawn scene or a picture file instead. While a program uses the camera, its lens shows what is in front of it.
+
+It works with a Feather, a Reverse TFT Feather, or an Arduino Nano ESP32, and takes most of the board's pins. In CircuitPython:
+
+```python
+import board, espcamera
+
+cam = espcamera.Camera(
+    data_pins=[board.D5, board.D6, board.D9, board.D10, board.D11, board.D12, board.D13, board.A0],  # D2 to D9 of the camera
+    pixel_clock_pin=board.A1, vsync_pin=board.A2, href_pin=board.A3, external_clock_pin=board.A4, reset_pin=board.A5,
+    i2c=board.I2C(), external_clock_frequency=20_000_000,
+    pixel_format=espcamera.PixelFormat.JPEG, frame_size=espcamera.FrameSize.QVGA, jpeg_quality=12)
+cam.hmirror = True
+
+picture = cam.take(1)
+print(len(picture), "bytes")
+```
+
+The camera's pictures are mirrored unless `hmirror` is True, as on the real sensor.
+
 ## The Serial Monitor
 
 It shows what the board sends and has a box for text to send back. For an Arduino, set the same baud rate as the program's

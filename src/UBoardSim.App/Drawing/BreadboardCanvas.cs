@@ -611,6 +611,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "speaker" => "speaker",
             "max4466" or "max9814" or "sph0645" or "mp34dt01" => "mic",
             "pam8302" or "max98357" => "amp",
+            "ov5640" => "camera",
             "relay-module" or "relay-dpdt" => "relay",
             "clock-generator" => "clk",
             "can-pal" => "can",

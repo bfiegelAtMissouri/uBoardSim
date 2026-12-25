@@ -139,12 +139,23 @@ public sealed partial class CircuitSimulation
         /// <summary>The time until the turn ends, the radio is polled, or a level from another microcontroller arrives.</summary>
         protected double SecondsUndisturbed => 0 < arrivals.Count ? 0 : Math.Min(Limit, nextRadioPoll) - TimeSeconds - 1e-12;
 
+        // The pins that only give a part its clock.
+        private ulong clockPins;
+
+        /// <summary>Has a pin that only gives a part its clock leave the clock's edges out of the circuit: the part asks for its frequency.
+        /// </summary>
+        public void KeepClock(int gpio)
+        {
+            clockPins |= 1ul << gpio;
+            Gpio.FollowedPins &= ~clockPins;
+        }
+
         /// <summary>Gives the chip's new GPIO the nets' levels again after a chip reset.</summary>
         public void Reconnect()
         {
             Array.Clear(applied);
             arrivals.Clear();
-            Gpio.FollowedPins = WiredPins.Aggregate(0ul, (pins, pin) => pins | 1ul << pin.Gpio);
+            Gpio.FollowedPins = WiredPins.Aggregate(0ul, (pins, pin) => pins | 1ul << pin.Gpio) & ~clockPins;
             Gpio.SignalEdge = (signal, age) =>
             {
                 EdgeAge = age;
@@ -190,7 +201,14 @@ public sealed partial class CircuitSimulation
         }
 
         // The levels that came from microcontrollers ahead of this one in time, until it reaches their times.
-        private readonly Queue<(double Time, int Gpio, bool Level)> arrivals = [];
+        private readonly Queue<(double Time, int Gpio, bool Level, Action? Other)> arrivals = [];
+
+        /// <summary>Does something to the chip once it has reached a time, after the levels of the times before.</summary>
+        public void At(double time, Action action)
+        {
+            if (0 < arrivals.Count || time > TimeSeconds + 1e-12) arrivals.Enqueue((time, 0, false, action));
+            else action();
+        }
 
         /// <summary>Applies a net's level to its pin at the time it changed, unless the pin drives the net itself: an
         /// output reads its own level back. The microcontrollers run in turns, so the change can be some time ago for this
@@ -199,7 +217,7 @@ public sealed partial class CircuitSimulation
         {
             if (0 < arrivals.Count || time > TimeSeconds + 1e-12)
             {
-                arrivals.Enqueue((time, gpio, level));
+                arrivals.Enqueue((time, gpio, level, null));
                 return;
             }
             Arrive(gpio, level, time);
@@ -220,7 +238,8 @@ public sealed partial class CircuitSimulation
             while (arrivals.TryPeek(out var next) && next.Time <= TimeSeconds + 1e-12)
             {
                 arrivals.Dequeue();
-                Arrive(next.Gpio, next.Level, next.Time);
+                if (null != next.Other) next.Other();
+                else Arrive(next.Gpio, next.Level, next.Time);
             }
         }
 
@@ -447,6 +466,27 @@ public sealed partial class CircuitSimulation
     private abstract class S3InCircuit(string id, Esp32S3 chip) : EspInCircuit(id)
     {
         protected Esp32S3 Chip { get; } = chip;
+
+        /// <summary>Clocks from a camera (<see cref="UBoardSim.Esp32.Peripherals.LcdCam.TakeClocks"/>).</summary>
+        public void TakeCameraClocks(sbyte[] lineOfPin, bool frameSync, bool lineSync, byte[] data, int idle, double time) => At(time, () =>
+        {
+            Chip.Bus.Peripherals.LcdCam.TakeClocks(lineOfPin, frameSync, lineSync, data, idle);
+            Chip.Bus.InterruptsDirty = true;
+        });
+
+        /// <summary>The levels of a camera's lines while only its clock runs, or null pins while they change
+        /// (<see cref="UBoardSim.Esp32.Peripherals.LcdCam.Rest"/>).</summary>
+        public void RestCamera(sbyte[]? lineOfPin, bool frameSync, bool lineSync, double time) =>
+            At(time, () => Chip.Bus.Peripherals.LcdCam.Rest(lineOfPin, frameSync, lineSync));
+
+        /// <summary>The frequency of the clock a pin gives, from the camera controller or the LED PWM controller; 0 without one.</summary>
+        public double ClockHertz(int gpio)
+        {
+            var peripherals = Chip.Bus.Peripherals;
+            if (ResetLow) return 0;
+            return UBoardSim.Esp32.Peripherals.LcdCam.CameraClockSignal == peripherals.Gpio.CarriedSignal(gpio)
+                ? peripherals.LcdCam.CameraClockHertz : peripherals.Ledc.Output(peripherals.Gpio, gpio) is (double hertz, > 0) ? hertz : 0;
+        }
 
         private ulong origin;
 

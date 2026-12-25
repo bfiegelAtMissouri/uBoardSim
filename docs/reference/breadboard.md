@@ -434,6 +434,26 @@ The computer's microphone is opened only while a running design hears it, and on
 the part. The answer is kept until the app closes. The part has a red dot, and the status line says "Microphone on", while it is open. The design hears it 0.08 s late; when it falls more than 0.4 s behind real time it skips to the present
 (`ComputerEar`).
 
+## The camera
+
+The OV5640 breakout (Adafruit's) is a sensor model (`Ov5640`, from OmniVision's data sheet) behind the board's pins (`CameraModule`). Its registers over I2C at 0x3C
+select the window, subsampling, scaler, mirror and flip, the format (YUV422, RGB565, RGB888, grayscale, raw, or JPEG in compression mode 2), color bars, and special
+digital effects, and the PLL's registers its pixel clock and frame rate. A frame has its VSYNC pulse, its blank lines, and its lines at their
+times. The sensor answers only with a clock: from XC, or from the board's oscillator with the clock jumper on "int".
+
+VS and HS change on their nets. PC and the data lines run at 8 to 25 MHz, more than a circuit can be solved for. When only one ESP32-S3 is on those nets,
+its camera controller gets the clocks and bytes of a line together at the line's end, through the pins that are wired and the GPIO matrix, so an exchanged data
+wire gives wrong colors as on a bench (`LcdCam.TakeClocks`). While the logic analyzer or a meter follows one of those nets, or another part is on it, every edge goes through the
+circuit, far slower than real time. PC then runs during the lines and for 16 clocks after each change of VS and HS, not without end. A clock from an ESP32-S3 pin that only
+goes to XC stays out of the circuit too: the camera asks for its frequency.
+
+The camera sees the computer's camera (`IComputerCameras`: Media Foundation on Windows, AVFoundation on macOS, the browser's own; none on Linux), a picture file, or a drawn scene, always
+its middle, 4 to 3. The computer's camera is opened only while a running design sees through it, and only after the user allowed it, by the question at Run or by
+choosing it on the part. The answer is kept until the app closes. The part has a red dot, and the status line says "Camera on", while it is open. Each frame takes the newest picture, so a design
+that falls behind real time still sees the present.
+
+CircuitPython's `espcamera` and Arduino's `esp_camera` both run with it. A camera on a pin of another chip than the ESP32-S3 goes edge by edge.
+
 ## Sound on the computer's speakers
 
 The voltage across each speaker and buzzer is averaged over each 1/48000 s, so that a PWM output is heard as its average, and filtered of

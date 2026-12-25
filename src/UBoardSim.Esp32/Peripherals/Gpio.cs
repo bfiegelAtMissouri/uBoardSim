@@ -145,6 +145,12 @@ public sealed partial class Gpio : EspDevice
     bool PadLevel(int pin) => InputEnabled(pin) && (0 != (replayedPins & (1ul << pin)) ? 0 != (replayedLevels & (1ul << pin)) : 0 != (delivering & ~externalMask & (1ul << pin)) ? 0 != (carriedLevels & (1ul << pin)) : 0 == (externalMask & (1ul << pin)) && 0 < signalSources.Count && DrivenLevel(pin) is bool driven
         ? driven : Level(pin));
 
+    /// <summary>Called with an input signal of the matrix just before its setting is written.</summary>
+    public Action<uint>? InputRouting { get; set; }
+
+    /// <summary>Whether the matrix inverts input signal <paramref name="index"/>.</summary>
+    public bool InputInverted(int index) => 0 != (FunctionInSelect[index] & Matrix.InputInvert);
+
     /// <summary>The pin whose level input signal <paramref name="index"/> takes through the matrix, or -1.</summary>
     public int SignalPin(int index) => Signal(index) is (int pin, _) ? pin : -1;
 
@@ -438,6 +444,7 @@ public sealed partial class Gpio : EspDevice
                 }
                 else if (0x154 <= offset && 0x550 >= offset)
                 {
+                    InputRouting?.Invoke((offset - 0x154) / 4);
                     FunctionInSelect[(offset - 0x154) / 4] = value;
                     routesChanged = true;
                 }

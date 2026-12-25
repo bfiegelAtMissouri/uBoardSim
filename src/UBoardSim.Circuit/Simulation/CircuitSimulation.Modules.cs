@@ -156,6 +156,9 @@ public sealed partial class CircuitSimulation
             case "max4466" or "max9814" or "sph0645" or "mp34dt01":
                 AddMicrophone(part, spec, N, S);
                 break;
+            case "ov5640":
+                AddCamera(part, spec, N);
+                break;
             case "max98357":
                 behaviors[part.Id] = new I2sAmplifier(this, N("VIN"), N("GND"), N("SD"), N("GAIN"), N("DIN"), N("BCLK"), N("LRC"), N("SPK+"), N("SPK-"));
                 break;

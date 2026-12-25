@@ -21,8 +21,10 @@ internal static class Program
             UBoardSim.App.MainView.ComputerBluetooth = () => new UBoardSim.Bluetooth.Mac.MacBluetooth();
         }
 #endif
-        if (OperatingSystem.IsWindows()) UBoardSim.App.MainView.ComputerSound = new UBoardSim.ComputerSound.WindowsSound();
-        if (OperatingSystem.IsMacOS()) UBoardSim.App.MainView.ComputerSound = new UBoardSim.ComputerSound.MacSound();
+        if (OperatingSystem.IsWindows()) UBoardSim.App.MainView.ComputerSound = new UBoardSim.ComputerDevices.WindowsSound();
+        if (OperatingSystem.IsWindows()) UBoardSim.App.MainView.ComputerCameras = new UBoardSim.ComputerDevices.WindowsCamera();
+        if (OperatingSystem.IsMacOS()) UBoardSim.App.MainView.ComputerSound = new UBoardSim.ComputerDevices.MacSound();
+        if (OperatingSystem.IsMacOS()) UBoardSim.App.MainView.ComputerCameras = new UBoardSim.ComputerDevices.MacCamera();
         UBoardSim.App.MainView.SerialPorts = (ListPorts, OpenPort);
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }

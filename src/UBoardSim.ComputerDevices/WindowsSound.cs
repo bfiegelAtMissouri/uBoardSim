@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using UBoardSim.Components.Sound;
 
-namespace UBoardSim.ComputerSound;
+namespace UBoardSim.ComputerDevices;
 
 /// <summary>Windows's default speakers and microphone, through the waveform audio functions, which every Windows has and which convert
 /// to the hardware's own format.</summary>

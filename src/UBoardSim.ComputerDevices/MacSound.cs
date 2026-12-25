@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using UBoardSim.Components.Sound;
 
-namespace UBoardSim.ComputerSound;
+namespace UBoardSim.ComputerDevices;
 
 /// <summary>The Mac's chosen speakers and microphone, through audio queues. macOS asks its user itself before the app first gets the
 /// microphone's sound, and gives silence until then.</summary>

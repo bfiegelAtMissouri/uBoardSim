@@ -126,6 +126,10 @@ public sealed partial class LcdCam : EspDevice
     internal void Connect(Gpio gpio)
     {
         pins = gpio;
+        gpio.InputRouting = signal =>
+        {
+            if (CameraEnableInput <= signal && CameraFrameInput >= signal) TakeRestingClocks();
+        };
         for (int n = 0; Signals > n; ++n)
         {
             int signal = n;
@@ -176,6 +180,12 @@ public sealed partial class LcdCam : EspDevice
         MakeEdges(now);
         MoveCameraClock(from);
     }
+
+    /// <summary>CAM_CLK's frequency; 0 while it stands.</summary>
+    public double CameraClockHertz => 0 == Field(CamControl, 29, 2) ? 0 : ModuleClock(CamControl);
+
+    /// <summary>The GPIO matrix's output signal of CAM_CLK.</summary>
+    public const uint CameraClockSignal = FirstSignal + CameraClock;
 
     /// <summary>CAM_CLK, the master clock for a camera, while something follows it.</summary>
     void MoveCameraClock(double from)

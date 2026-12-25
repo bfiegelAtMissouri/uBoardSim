@@ -252,6 +252,15 @@ public static class ModuleCatalog
                 "Adafruit's PDM microphone, for CircuitPython's audiobusio.PDMIn. The microcontroller gives CLK, 1 to 3.25 MHz, and reads a bit " +
                 "from DAT for each clock: the share of ones is the sound pressure. SEL open or low is the left channel, high the right one.")
                 { Settings = HearsComputer },
+            new(DipPart("ov5640", "Camera, 5 megapixels (OV5640)", Sensors, 3,
+                    ["3V", "SCL", "VS", "PC", "D9", "D7", "D5", "D3", "RT", "PD", "D2", "D4", "D6", "D8", "XC", "HS", "SDA", "GND"]),
+                [],
+                "Adafruit's OV5640 camera breakout, for an ESP32-S3's camera controller: CircuitPython's espcamera, and Arduino's esp_camera. " +
+                "It needs 3.3 V, SCL and SDA, VS (VSYNC), HS (HREF), PC (PCLK), D2 to D9 (the driver's D0 to D7), and a clock of about 20 MHz " +
+                "on XC, unless its jumper selects its own 24 MHz oscillator. RT low resets it, PD high turns it off. It straddles the center gap.")
+            {
+                Settings = new Dictionary<string, object> { [Simulation.CameraModule.SourceParam] = "computer", [Simulation.CameraModule.ClockParam] = "ext" },
+            },
             new(Row("relay-module", "Relay module, 5 V", Switching, "VCC", "GND", "IN", "NC", "COM", "NO"),
                 [],
                 "With VCC at 4 V or more, IN high (or low, with Active low chosen) energizes the relay: COM joins NO; " +

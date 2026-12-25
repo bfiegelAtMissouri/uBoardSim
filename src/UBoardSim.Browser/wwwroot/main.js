@@ -36,6 +36,28 @@ async function listen(rate) {
   }
 }
 
+// The computer's camera, once the browser's user allows it: a video that is never shown, and a canvas to read its pictures from.
+let eye = null;
+let eyeRefusal = '';
+let eyeWidth = 0;
+
+async function look() {
+  const video = document.createElement('video');
+  const mine = eye = { video, stream: null, canvas: document.createElement('canvas'), seen: -1 };
+  video.muted = video.playsInline = true;
+  try {
+    mine.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 } } });
+    if (mine !== eye) { // the design was stopped while the browser asked
+      mine.stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    video.srcObject = mine.stream;
+    await video.play();
+  } catch (problem) {
+    if (mine === eye) eyeRefusal = `The browser did not open it (${problem.name}).`;
+  }
+}
+
 // Local storage for the work kept between visits and a crash's report (BrowserWorkStore). Storage can be full or
 // blocked (some private windows), so a refused write returns false instead of failing.
 runtime.setModuleImports('main.js', {
@@ -45,6 +67,29 @@ runtime.setModuleImports('main.js', {
     },
     set: (key, value) => {
       try { localStorage.setItem(key, value); return true; } catch { return false; }
+    },
+  },
+  camera: {
+    open: () => {
+      eyeRefusal = '';
+      eyeWidth = 0;
+      look();
+    },
+    newest: () => {
+      const video = eye?.video;
+      if (!video || !video.videoWidth || video.currentTime === eye.seen) return new Uint8Array(0);
+      eye.seen = video.currentTime;
+      eyeWidth = eye.canvas.width = video.videoWidth;
+      eye.canvas.height = video.videoHeight;
+      const context = eye.canvas.getContext('2d', { willReadFrequently: true });
+      context.drawImage(video, 0, 0);
+      return new Uint8Array(context.getImageData(0, 0, eyeWidth, eye.canvas.height).data.buffer);
+    },
+    width: () => eyeWidth,
+    refusal: () => eyeRefusal,
+    close: () => {
+      eye?.stream?.getTracks().forEach(track => track.stop());
+      eye = null;
     },
   },
   sound: {

@@ -94,25 +94,28 @@ public partial class MainView
                 {
                     microphoneQuestion = null;
                     microphoneAllowed = answer;
-                    if (runner?.Simulation is { } running) StartMicrophones(running);
+                    if (runner?.Simulation is not { } running) return;
+                    StartMicrophones(running);
+                    StartCameras(running);
                 });
             return;
         }
         ear = new ComputerEar();
         var sound = ComputerSound;
-        microphone = OperatingSystem.IsBrowser() ? OpenHere(sound) : Task.Run(sound.OpenMicrophone);
+        microphone = OperatingSystem.IsBrowser() ? OpenHere(sound.OpenMicrophone) : Task.Run(sound.OpenMicrophone);
         foreach (var part in simulation.Microphones) part.Sound.Ear = ear;
     }
 
-    private static Task<IComputerMicrophone> OpenHere(IComputerSound sound)
+    /// <summary>Opens a device on this thread: the browser has no other.</summary>
+    private static Task<T> OpenHere<T>(Func<T> open)
     {
         try
         {
-            return Task.FromResult(sound.OpenMicrophone());
+            return Task.FromResult(open());
         }
         catch (IOException problem)
         {
-            return Task.FromException<IComputerMicrophone>(problem);
+            return Task.FromException<T>(problem);
         }
     }
 

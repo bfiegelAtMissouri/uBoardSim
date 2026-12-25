@@ -1632,16 +1632,19 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   boards, and Adafruit's M0 boards use the family. The RP2040's Cortex-M0+ core serves it; the chip's peripherals
   (SERCOM, TC, TCC, the generic clocks, EIC, the event system, DMAC, ADC, DAC, and USB) are new work, from the data sheet
   and then checked on two QT Py boards.
-- **P7. Camera module, linked to the computer's own.** A camera on the ESP32-S3's camera controller (the OV5640).
-  It can use the computer's own hardware, as a simulated board's Wi-Fi uses its network: the camera module sees what the webcam sees. It is
-  chosen on the part, asks before the camera is opened, shows while it is in use, and has a source that needs no hardware (a picture).
-  Windows comes first, then macOS and the browser. It has to keep up when a design runs slower than real time.
-  Speakers, buzzers, the PAM8302 and MAX98357A amplifiers, and four microphones (MAX4466, MAX9814, SPH0645, MP34DT01-M) are there, on the
-  computer's speakers and microphone. Open:
-  - They are modeled from their data sheets and are to be checked on the real boards. The MAX98357A's data sheet says that 11.025, 12,
-    22.05, and 24 kHz are not supported; the model plays them as any other rate. Whether the PDM board pulls SEL down is not known
-    (the model does). A real SPH0645 is said to have a steady offset in its samples; the model has none.
-  - Playing and hearing on Windows are to be tried on a Windows PC, and in a browser; hearing on a Mac, too. Linux has no sound.
+- **P7. Camera, microphones, and speakers, to check on real ones.** The OV5640 camera breakout sees through the computer's camera, the
+  microphones (MAX4466, MAX9814, SPH0645, MP34DT01-M) hear its microphone, and speakers, buzzers, and the PAM8302 and MAX98357A
+  amplifiers play on its speakers. All are modeled from their data sheets. Open:
+  - The MAX98357A's data sheet says that 11.025, 12, 22.05, and 24 kHz are not supported; the model plays them as any other rate.
+    Whether the PDM board pulls SEL down is not known (the model does). A real SPH0645 is said to have a steady offset in its samples;
+    the model has none.
+  - The camera's polarity bits (0x4740) and mirror bits follow Linux's and Espressif's drivers, not the data sheet. How its JPEG
+    quantization follows QS is an assumption. Left out: exposure, gain, white balance, the color matrix (`saturation`), gamma, sharpness,
+    RGB555, RGB444, YUV420, and YUV444, JPEG modes but 2, and a lens that focuses: the autofocus firmware's commands end without
+    a zone in focus.
+  - A camera on a Pico, or on another part than an ESP32-S3, goes edge by edge, far slower than real time, and was not tried. The ESP32's own
+    camera mode (I2S0) is missing (ESP32-15).
+  - The computer's camera, microphone, and speakers are to be tried on a Windows PC and in a browser, and the first two on a Mac. Linux has none of them.
   - A PDM or I2S microphone at 16 kHz takes most of real time on a fast computer (0.75 to 1.05 s a second on an M1).
 - **P8. Bare chips that are not DIPs.** A microcontroller in a surface-mount package (an RP2040, RP2350, ESP32-S3, ESP32-C3, ESP32-C6,
   or ATmega4809, among others) on a plain breakout board, for the breadboard: a "virtual DIP", with the package's pins split between
@@ -1818,28 +1821,28 @@ accuracy or appearance.
 
 ## Order of work
 
-What the simulator's own code still needs, first to last. Items 1 to 7 need no board that is not at hand; items 8 to 10 wait for one,
+What the simulator's own code still needs, first to last. Items 1 to 6 need no board that is not at hand; items 7 to 9 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. A camera module (P7), from its data sheet, linked to the computer's own.
-2. Bare chips on breakout boards (P8), the RP2040 first.
-3. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
-4. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
+1. Bare chips on breakout boards (P8), the RP2040 first.
+2. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
+3. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
    The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-5. The ESP32-S3: the other S3 entries.
-6. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-7. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
+4. The ESP32-S3: the other S3 entries.
+5. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+6. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
    circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
-8. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
+7. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries, and D6 and B1 for that board.
-9. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
-10. The SAMD21 (P6), checked on the QT Py boards.
-11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+9. The SAMD21 (P6), checked on the QT Py boards.
+10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 
 - The Windows version on a Windows computer as students have: the Feather's speed with the six boards (B2). A real phone with the
   Mac's Bluetooth, and with a radio board (S3-26).
 - The first Feather labs: what the lab handouts show when they are written.
+- The camera, microphone, and speakers of the user's PC in a design (P7), then the real breakouts when they come.
 
 - The PMSA003I's failed messages with the sensor on a supply of its own.

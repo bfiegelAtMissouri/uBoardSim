@@ -39,6 +39,7 @@ public static partial class PartArt
             "slide-switch" => new Rect(new Point(-0.8, -2.4), new Point(2.8, 0.4)),
             "dip-switch-8" => new Rect(new Point(-0.45, 0.45), new Point(7.45, 2.55)),
             "led-bar-graph" => new Rect(new Point(-0.45, 0.45), new Point(9.45, 2.55)),
+            "ov5640" => new Rect(new Point(-0.45, -5.4), new Point(8.45, 3.4)),
             "slide-potentiometer" => new Rect(new Point(-3.5, -3.2), new Point(5.5, 0.4)),
             "analog-joystick" => new Rect(new Point(-0.8, -6.4), new Point(4.8, 0.4)),
             "pir-motion-sensor" => new Rect(new Point(-1.6, -5.2), new Point(3.6, 0.4)),
@@ -319,6 +320,21 @@ public static partial class PartArt
                     Label(context, FormattableString.Invariant($"{microphone.Sound.Decibels:0} dB"), new Point(body.X, -5.8), 0.7, Brushes.DarkOrange);
                 }
                 PinNames(context, definition, Brushes.White);
+                return;
+            }
+            case "ov5640":
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(ModuleBlack, Outline, body, 0.2, 0.2);
+                var camera = run?.Part<CameraModule>(part.Id);
+                // The camera's module, whose lens shows what it sees once it takes pictures.
+                context.DrawRectangle(Brushes.DimGray, Outline, new Rect(2.0, -5.0, 4.0, 3.2), 0.2, 0.2);
+                var lens = new Rect(2.4, -4.6, 3.2, 2.4);
+                if (camera is { Streaming: true }) context.DrawImage(CameraView.Of(camera), lens);
+                else context.DrawRectangle(Brushes.Black, null, lens, 0.6, 0.6);
+                // Red while it sees through the computer's camera.
+                if (null != camera?.Computer) context.DrawEllipse(Brushes.Red, null, new Point(0.2, -4.8), 0.25, 0.25);
+                foreach (var pin in definition.Pins) Label(context, pin.Name, new Point(pin.X - 0.4, 0 == pin.Y ? 0.6 : 1.9), 0.4, Brushes.White);
                 return;
             }
             case "relay-module":
