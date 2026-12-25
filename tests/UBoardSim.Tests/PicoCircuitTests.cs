@@ -138,6 +138,43 @@ public class PicoCircuitTests
         Assert.InRange(long.Parse(second[1]) - long.Parse(first[1]), 199, 201);
     }
 
+    [Fact(DisplayName = "Pico sketch: a Pico and a Pico 2 send each other lines at 115200 baud through Serial2's pins")]
+    public void SerialBetweenBoards()
+    {
+        string? programs = Environment.GetEnvironmentVariable("UBOARDSIM_PICO_SERIAL");
+        Assert.SkipUnless(Directory.Exists(programs), "UBOARDSIM_PICO_SERIAL does not name the folder of tests/Sketches/PicoSerial's builds, pico.uf2 and pico2.uf2.");
+        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_RP2040_ROM"), rom2 = Environment.GetEnvironmentVariable("UBOARDSIM_RP2350_ROM");
+        Assert.SkipUnless(File.Exists(rom) && File.Exists(rom2), "UBOARDSIM_RP2040_ROM and UBOARDSIM_RP2350_ROM do not name the boot ROM images.");
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "pico", Type = PicoParts.Pico });
+        project.Parts.Add(new PartInstance { Id = "pico2", Type = PicoParts.Pico2, X = 100 });
+        foreach (var (from, to) in new[] { ("pico.GP4", "pico2.GP5"), ("pico2.GP4", "pico.GP5"), ("pico.GND", "pico2.GND") })
+        {
+            project.Wires.Add(new Wire { From = from, To = to });
+        }
+        var simulation = new CircuitSimulation(project, Library, picoRom: model => File.ReadAllBytes(PicoModel.Pico == model ? rom! : rom2!),
+            binaryPrograms: new Dictionary<string, byte[]>
+            {
+                ["pico"] = File.ReadAllBytes(Path.Combine(programs!, "pico.uf2")),
+                ["pico2"] = File.ReadAllBytes(Path.Combine(programs!, "pico2.uf2")),
+            });
+        Assert.Empty(simulation.Warnings);
+        var shown = simulation.Picos.ToDictionary(board => board.Key, _ => new System.Text.StringBuilder());
+        foreach (var (id, board) in simulation.Picos)
+        {
+            board.UsbWritten += data => shown[id].Append(System.Text.Encoding.ASCII.GetString(data));
+        }
+        simulation.PowerOn();
+        simulation.RunMilliseconds(1300);
+        foreach (var (id, text) in shown)
+        {
+            string[] lines = text.ToString().Split("\r\n".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
+            Assert.True(5 <= lines.Length, $"{id} shows \"{text}\"");
+            int first = int.Parse(lines[1].Split(' ')[1]);
+            Assert.All(lines[1..^1].Select((line, index) => (line, index)), item => Assert.Equal($"line {first + item.index} of the serial link", item.line));
+        }
+    }
+
     [Fact(DisplayName = "Pico: pico-examples' spi_flash erases, programs, and reads a W25Q flash on SPI0's pins")]
     public void SerialFlash()
     {

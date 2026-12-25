@@ -18,6 +18,9 @@ public interface IPinBank
     /// <summary>The input the peripherals see: the level while the pad's input is enabled, after INOVER.</summary>
     bool Input(int pin);
 
+    /// <summary>Whether something outside the chip drives the pin.</summary>
+    bool IsDriven(int pin);
+
     /// <summary>Recomputes the levels after a peripheral output changed, latching edges and reporting changes.</summary>
     void Update();
 

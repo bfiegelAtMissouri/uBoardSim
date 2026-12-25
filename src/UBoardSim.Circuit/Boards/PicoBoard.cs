@@ -132,6 +132,8 @@ public sealed class PicoBoard
             driven[VbusSensePin] = true;
         }
         Connections.UsbHost.SerialReceived = data => UsbWritten?.Invoke(data);
+        // The console on UART0, as a serial adapter on its pins.
+        Connections.SerialTerminals[0] = SerialTerminal.AtFreePin;
         gp0Decoder.Received = value => Gp0Decoded?.Invoke(value);
         Restore();
     }

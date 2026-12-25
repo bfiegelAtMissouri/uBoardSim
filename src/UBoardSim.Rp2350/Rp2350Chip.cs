@@ -62,7 +62,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     const int InterruptCount = 52;
 
     // RESETS bits.
-    const int ResetTimer0 = 23, ResetTimer1 = 24;
+    const int ResetTimer0 = 23, ResetTimer1 = 24, ResetUart0 = 26;
 
     public Rp2350Bus Bus { get; private set; } = null!;
 
@@ -222,7 +222,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         Resets = new Resets { NonSecureBlocks = () => Bus.AccessControl.NonSecureResets };
         Ticks = new Ticks();
         Timers = [new Timer(), new Timer()];
-        Uart = [new Uart(0, Gpio, true), new Uart(1, Gpio, true)];
+        Uart = [new Uart(0, Gpio, true, Connections), new Uart(1, Gpio, true, Connections)];
         Uart[0].Transmit = b =>
         {
             Console.Append((char)b);
@@ -270,6 +270,8 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         Peripherals.ChipDreqCycle = dreq => DreqSha256 == dreq ? sha256.DreqCycle : 0;
         Resets.BlocksReset = blocks =>
         {
+            for (int i = 0; 2 > i; ++i)
+                if (0 != (blocks & (1u << (ResetUart0 + i)))) Uart[i].Reset();
             Peripherals.Rebuild(blocks);
             if (0 != (blocks & TrngResetBit)) trng.Reset();
             if (0 != (blocks & Sha256ResetBit)) sha256.Reset();

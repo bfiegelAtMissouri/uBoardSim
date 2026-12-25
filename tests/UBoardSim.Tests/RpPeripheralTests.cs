@@ -622,8 +622,9 @@ public class RpPeripheralTests
         Assert.Equal(0x5u, uart.Read(0x04));
         uart.Tick(100_000);
         Assert.Equal(0, uart.ReceiveCount);
-        // With GPIO 5 on the UART function, the line idles high and characters arrive through Receive.
+        // With GPIO 5 on the UART function and driven high, the line idles, and a terminal's characters come through Receive.
         gpio.Control[5] = Gpio.FunctionUart;
+        gpio.Drive(5, true);
         uart.Tick(100);
         uart.Receive((byte)'A');
         Assert.Equal((uint)'A', uart.Read(0x00));
@@ -638,6 +639,123 @@ public class RpPeripheralTests
         gpio.Drive(6, true);
         Assert.Equal(0u, uart.Read(0x18) & 1);
         Assert.Equal(0x106u, uart.Read(0x18) & 0x107);
+    }
+
+    /// <summary>Drives GPIO 5 as a serial line would: each bit for <paramref name="bitCycles"/> cycles, and the UART with it.</summary>
+    static void SendBits(Uart uart, Gpio gpio, string bits, double bitCycles = 1085)
+    {
+        double at = 0;
+        ulong passed = 0;
+        foreach (char bit in bits)
+        {
+            gpio.Drive(5, '1' == bit);
+            at += bitCycles;
+            while (passed < (ulong)at)
+            {
+                ulong step = Math.Min(64, (ulong)at - passed);
+                gpio.CycleCount += step;
+                uart.Tick(step);
+                passed += step;
+            }
+        }
+    }
+
+    static (Gpio Gpio, Uart Uart) Uart1OnGpio5()
+    {
+        var gpio = new Gpio();
+        gpio.Control[5] = Gpio.FunctionUart;
+        gpio.Drive(5, true);
+        return (gpio, PicoUart1(gpio));
+    }
+
+    [Fact(DisplayName = "UART: the RX pin's bits make characters, at a baud rate a few percent off, with parity, framing, and break errors")]
+    public void UartReceivesFromPin()
+    {
+        var (gpio, uart) = Uart1OnGpio5();
+        foreach (double bitCycles in new[] { 1085, 1085 * 0.97, 1085 * 1.03 })
+        {
+            // 'K' (0x4B) and 0xF0, back to back; the least significant bit goes first.
+            SendBits(uart, gpio, "1" + "0110100101" + "0000011111" + "11", bitCycles);
+            Assert.Equal((0x4Bu, 0xF0u), (uart.Read(0), uart.Read(0)));
+        }
+        Assert.Equal(0x10u, uart.Read(0x18) & 0x10);
+        // A short pulse is no start bit.
+        SendBits(uart, gpio, "01111", 300);
+        Assert.Equal(0, uart.ReceiveCount);
+        // A low stop bit, then a break of three characters' time, then 'K'.
+        SendBits(uart, gpio, "0110100100" + "111" + new string('0', 30) + "11" + "0110100101" + "1");
+        Assert.Equal((0x14Bu, 0x500u, 0x4Bu), (uart.Read(0), uart.Read(0), uart.Read(0)));
+        Assert.Equal(0x280u, uart.Read(0x3C) & 0x780);
+        // 7 data bits and even parity: 0x4B has four 1s, so its parity bit is 0.
+        uart.Write(0x2C, 2u << 5 | 0x10 | 0x04 | 0x02);
+        SendBits(uart, gpio, "1" + "0110100101" + "1" + "0110100111" + "1");
+        Assert.Equal((0x4Bu, 0x24Bu), (uart.Read(0), uart.Read(0)));
+        Assert.Equal(2u, uart.Read(0x04));
+        uart.Write(0x04, 0);
+        Assert.Equal(0u, uart.Read(0x04));
+    }
+
+    [Fact(DisplayName = "UART: RXRIS follows UARTIFLS's level, RTRIS 32 bit times of silence, and a character for a full FIFO is an overrun")]
+    public void UartReceiveInterrupts()
+    {
+        var (gpio, uart) = Uart1OnGpio5();
+        const string character = "01010101011";
+        const uint received = 0x10, timeout = 0x40;
+        uart.Write(0x34, 0);                                // 4 characters
+        for (int i = 0; 3 > i; ++i) SendBits(uart, gpio, character);
+        Assert.Equal(0u, uart.Read(0x3C) & (received | timeout));
+        SendBits(uart, gpio, character);
+        Assert.Equal(received, uart.Read(0x3C) & (received | timeout));
+        uart.Read(0);
+        Assert.Equal(0u, uart.Read(0x3C) & received);
+        SendBits(uart, gpio, new string('1', 29));
+        Assert.Equal(0u, uart.Read(0x3C) & timeout);
+        SendBits(uart, gpio, "1111");
+        Assert.Equal(timeout, uart.Read(0x3C) & timeout);
+        for (int i = 0; 3 > i; ++i) uart.Read(0);
+        Assert.Equal(0u, uart.Read(0x3C) & timeout);
+        // With the FIFOs off, the second of two characters is lost, and the next says so.
+        uart.Write(0x2C, 3u << 5);
+        SendBits(uart, gpio, character + "0110100101" + "1");
+        Assert.Equal(0x400u, uart.Read(0x3C) & 0x400);
+        Assert.Equal(8u, uart.Read(0x04));
+        Assert.Equal(0x55u, uart.Read(0));
+        SendBits(uart, gpio, character);
+        Assert.Equal(0x855u, uart.Read(0));
+    }
+
+    [Fact(DisplayName = "UART: loopback carries characters and the modem outputs to the inputs, RTSEN drops RTS at the FIFO's level, and a break waits its turn")]
+    public void UartLoopbackAndFlow()
+    {
+        var (gpio, uart) = Uart1OnGpio5();
+        uart.Write(0x30, 0x381);                            // UARTEN, LBE, TXE, RXE
+        uart.Write(0x44, 0x7FF);
+        uart.Write(0x00, 0x5A);
+        uart.Tick(12_000);
+        Assert.Equal(0x5Au, uart.Read(0));
+        Assert.Equal(0u, uart.Read(0x18) & 0x107);
+        uart.Write(0x30, 0xB81);                            // and RTS, which is CTS now
+        Assert.Equal((1u, 2u), (uart.Read(0x18) & 0x107, uart.Read(0x3C) & 0xF));
+        // RTSEN: RTS goes high with 4 characters waiting, and low again below that.
+        uart.Write(0x34, 0);
+        uart.Write(0x30, 0x4301);
+        for (int i = 0; 3 > i; ++i) uart.Receive(1);
+        Assert.False(uart.RtsLine);
+        uart.Receive(1);
+        Assert.True(uart.RtsLine);
+        uart.Read(0);
+        Assert.False(uart.RtsLine);
+        // BRK during a character: its stop bit still comes, then the line goes low until BRK is cleared.
+        uart.Write(0x00, 0xFF);
+        uart.Tick(3 * 68 + 2 * 1085);
+        uart.Write(0x2C, 3u << 5 | 0x11);
+        Assert.False(uart.Tick(64));
+        Assert.True(uart.TxLine);
+        uart.Tick(9 * 1085);
+        Assert.False(uart.TxLine);
+        uart.Write(0x2C, 3u << 5 | 0x10);
+        uart.Tick(64);
+        Assert.True(uart.TxLine);
     }
 
     [Fact(DisplayName = "USB: the controller takes IN and OUT transactions from available buffers, NAKs otherwise, and STALLs")]

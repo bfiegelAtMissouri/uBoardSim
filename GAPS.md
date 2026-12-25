@@ -462,19 +462,15 @@ and RP-1, RP-3, RP-4, RP-6, RP-8, RP-9, and RP-13 by a second program (tools/mea
   XIP line on the timed path stalls the simulated core (RP-1); the 3 ticks were fitted before those stalls were modeled.
   TXFF, TXFE, BUSY, TXRIS (at the UARTIFLS level), and the transmit DREQ (room in the FIFO) follow the FIFO, which is
   one deep with LCR_H.FEN clear; the TX pin carries the bits, and the console receives each character as its stop bit
-  ends. An input with no pin on its function reads 0 on the chip. The modem inputs (nUARTCTS, nUARTDSR, nUARTDCD,
-  nUARTRI) are active low, so UARTFR shows CTS, DSR, DCD, and RI set, and an RX input held at 0 is a break: the PL011
-  loads one 0 character with BE and FE set and loads no more until RX returns to 1, so RXFE reads 0. The simulator does
-  the same, with the break character loaded one character time after the receiver is enabled with RX at 0. No pin
-  carries DSR, DCD, or RI, so they always read set. CTS reads its pin (the OR of the pins that select it), RTS drives
-  its pin from UARTCR.RTS, and CTSEN holds the next character while CTS is deasserted; RTSEN is not modeled. While a pin
-  selects RX, its level is not read: the line idles high and characters arrive from the simulator's receive path, so a
-  break on a connected RX pin is not modeled, and those characters arrive whatever CR.UARTEN and CR.RXE say. The receive
-  FIFO stays 32 deep with FEN clear, and RXRIS and RTRIS both rise with each received character, where the hardware
-  raises RXRIS at the UARTIFLS level and RTRIS after the line is idle with data waiting. Only the break character
-  carries error bits (UARTDR's BE and FE, and UARTRSR's); a character arriving at a full receive FIFO is dropped without
-  OE. LCR_H.BRK holds TX low at once, where the PL011 waits for the character being sent to end. Loopback (CR.LBE), the
-  modem status interrupts, IrDA (CR.SIREN and UARTILPR), and DMACR.DMAONERR are not modeled.
+  ends. The receiver samples its pin at the ticks of baud16, so a character arrives from any part of the circuit, with the
+  PL011's parity, framing, break, and overrun errors, its FIFO levels, and its timeout of 32 bit times. An input with no pin on
+  its function reads 0 on the chip, so UARTFR shows CTS, DSR, DCD, and RI set (they are active low, and no pin carries the last
+  three), and an RX input held at 0 is a break: one 0 character with BE and FE set, and no more until RX returns to 1. The
+  console's characters go to UART0 as from a serial adapter at its RX pin, which it holds high where nothing in the circuit
+  drives it. RTSEN and CTSEN, the break (after the character being sent), loopback, the modem interrupts, and DMAONERR follow the
+  PL011's manual, unmeasured, as do when the timeout rises again after UARTICR clears it with data waiting (32 bit times later) and
+  that the receiver looks at bits once, in their middle. Not modeled: the input's synchronizer, and IrDA (CR.SIREN and UARTILPR),
+  which the data sheets say the chips do not support.
 - **RP-12. SPI.** Measured on a Pico 2 W (tools/measurements/rp2350_shared), whose PL022 is the RP2040's too: CSn, SCK,
   and TX in the four Motorola modes and the TI and Microwire formats, half a bit at a time, which the simulator gives
   exactly, and RTRIS, 32 bit periods after the end of the last frame and again 32 after SSPICR clears it. On the chip

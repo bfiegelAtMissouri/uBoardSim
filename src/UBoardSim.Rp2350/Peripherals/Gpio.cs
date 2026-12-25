@@ -151,6 +151,8 @@ public sealed class Gpio : IPinBank
         Update();
     }
 
+    public bool IsDriven(int pin) => null != external[pin];
+
     (bool Output, bool Enable) PeripheralOutput(int pin)
     {
         uint function = Control[pin] & 0x1F;

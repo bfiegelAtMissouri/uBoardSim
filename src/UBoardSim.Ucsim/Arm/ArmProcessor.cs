@@ -227,6 +227,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
     protected override void Restart()
     {
         chip = new Rp2040Chip(FlashSize);
+        chip.Connections.SerialTerminals[0] = Rp2040.Peripherals.SerialTerminal.InsteadOfPin;
         last = null;
         now = pending = cycleRemainder = 0;
         PutInMemory((int)EndLoop, BitConverter.GetBytes(EndlessLoop));

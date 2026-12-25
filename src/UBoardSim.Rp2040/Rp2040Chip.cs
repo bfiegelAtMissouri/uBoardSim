@@ -38,6 +38,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
     /// <summary>RESETS's RTC bit.</summary>
     const int ResetRtc = 15;
     const int ResetTimer = 21;
+    const int ResetUart0 = 22;
     const int DreqXipStream = 37;
 
     public Rp2040Bus Bus { get; private set; } = null!;
@@ -127,7 +128,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Clocks = new Clocks(Xosc, Rosc, PllSys, PllUsb);
         Resets = new Resets();
         Timer = new Timer();
-        Uart = [new Uart(0, Gpio), new Uart(1, Gpio)];
+        Uart = [new Uart(0, Gpio, false, Connections), new Uart(1, Gpio, false, Connections)];
         Uart[0].Transmit = b =>
         {
             Console.Append((char)b);
@@ -159,6 +160,8 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Rtc = new Rtc();
         Resets.BlocksReset = blocks =>
         {
+            for (int i = 0; 2 > i; ++i)
+                if (0 != (blocks & (1u << (ResetUart0 + i)))) Uart[i].Reset();
             Peripherals.Rebuild(blocks);
             if (0 != (blocks & (1u << ResetRtc))) Rtc.Reset();
             if (0 != (blocks & (1u << ResetTimer))) Timer.Reset();

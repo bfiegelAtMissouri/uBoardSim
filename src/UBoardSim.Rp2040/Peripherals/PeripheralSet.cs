@@ -16,9 +16,16 @@ public sealed class PeripheralConnections(int adcInputs)
     public double?[] AdcVoltages { get; } = new double?[adcInputs];
     public double TemperatureCelsius { get; set; } = 27;
 
+    /// <summary>The terminal at each UART's RX pin, whose characters come by <see cref="Uart.Receive"/>.</summary>
+    public SerialTerminal[] SerialTerminals { get; } = new SerialTerminal[2];
+
     /// <summary>The computer at the other end of the USB cable.</summary>
     public UsbHost UsbHost { get; } = new();
 }
+
+/// <summary>Whether a terminal of the simulator stands at a UART's RX pin: none, one that holds the pin high while nothing in the
+/// circuit drives it, or one that takes the pin's place whatever drives it.</summary>
+public enum SerialTerminal { None, AtFreePin, InsteadOfPin }
 
 /// <summary>A block that one chip has beyond the shared set, and that takes turns with it.</summary>
 public interface IChipBlock
@@ -301,7 +308,7 @@ public sealed class PeripheralSet
     }
 
     /// <summary>Whether a peripheral is doing something that the cores sleeping through would delay: a DMA channel
-    /// running, a PIO state machine enabled, an SPI or I2C transfer, a UART shifting a character out or timing a break,
+    /// running, a PIO state machine enabled, an SPI or I2C transfer, a UART shifting a character out or in or timing one that waits,
     /// or an ADC conversion.</summary>
     public bool Active
     {
@@ -353,7 +360,7 @@ public sealed class PeripheralSet
         if (paced && !fifoPaced) fifoTurn = 1;
         fifoPaced = paced;
         bool pinTurns = spiShifting && pioRunning;
-        ulong freeTurn = Pwm.SamplesInput || uarts[0].Shifting || uarts[1].Shifting ? InputSampleCycles : systemCycles;
+        ulong freeTurn = Pwm.SamplesInput || uarts[0].Active || uarts[1].Active ? InputSampleCycles : systemCycles;
         ulong chunk = pinTurns ? PinTurnCycles : paced ? fifoTurn : freeTurn;
         ulong cycles;
         for (ulong done = 0; systemCycles > done; done += cycles)
@@ -370,10 +377,10 @@ public sealed class PeripheralSet
             ulong peripheralCycles = (ulong)(peripheralTotal / systemHz);
             peripheralRemainder = (ulong)(peripheralTotal % systemHz);
             bool uartEdges = false;
-            foreach (var uart in uarts)
-                if (uart.Tick(peripheralCycles)) uartEdges = true;
-            if (uartEdges) pins.Update();
             double ratio = 0 == peripheralHz ? 1 : (double)systemHz / peripheralHz;
+            foreach (var uart in uarts)
+                if (uart.Tick(peripheralCycles, ratio)) uartEdges = true;
+            if (uartEdges) pins.Update();
             if (0 == (inReset & (1u << resetBits.Spi0))) Spi[0].Tick(peripheralCycles, firstCycle + done, ratio);
             if (0 == (inReset & (1u << resetBits.Spi1))) Spi[1].Tick(peripheralCycles, firstCycle + done, ratio);
             I2c[0].SystemHz = I2c[1].SystemHz = systemHz;

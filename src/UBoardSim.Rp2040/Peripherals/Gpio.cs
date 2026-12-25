@@ -62,6 +62,8 @@ public sealed class Gpio : IPinBank
         Update();
     }
 
+    public bool IsDriven(int pin) => null != external[pin];
+
     /// <summary>The output and output enable of the pin's selected function, before the overrides.</summary>
     public (bool Output, bool Enable) PeripheralOutput(int pin)
     {
