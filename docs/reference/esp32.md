@@ -16,7 +16,7 @@ repository.
   on the Feather, 16 MB and 8 MB on the Nano ESP32). A store to flash (a string constant, for example), an address whose
   MMU entry is invalid, and an access while the caches are off, as during a flash write, raise the cache controller's
   interrupts, which end in ESP-IDF's "Cache error" panic as on the chip.
-- Timing: an instruction takes the cycles measured on a Feather ESP32-S3 TFT (`tools/measurements/s3_cycles`): 1, and more
+- Timing: an instruction takes the cycles measured on a Feather ESP32-S3 TFT (`tools/measurements/s3_cycles`, and `s3_vector_times` for the vector instructions): 1, and more
   for a taken branch, a wait for the result of the one before, a division, a peripheral's register, and a miss in the
   instruction or data cache. The CPU clock is the one the program selects (80, 160, or 240 MHz from the
   PLL, or the 40 MHz crystal or the 17.5 MHz RC oscillator over PRE_DIV_CNT + 1; 20 MHz after a reset), in turns of 64
@@ -467,7 +467,7 @@ the Wi-Fi bridge (`FirmwareHooks`) runs host code in place of a program's functi
   8-bit GPIO_OUT and GPIO_IN ports (`XtensaCpu.Pie.cs`). The encodings (`XtensaPie.cs`) come from Espressif's
   toolchain (`tools/gen_xtensa_pie.py`). Using the PIE state with CPENABLE bit 3 clear takes the Coprocessor 3
   Disabled exception (cause 35), and EE.LDF and EE.STF with bit 0 clear take Coprocessor 0 Disabled, as FreeRTOS's
-  lazy context switch expects. Each takes one cycle, and gives the results a Feather ESP32-S3 TFT gave for 4526 cases
+  lazy context switch expects. Each takes one cycle, waits for loaded vectors, products, and the accumulators as on a Feather, and gives the results a Feather ESP32-S3 TFT gave for 4526 cases
   of random operands, shift amounts, addresses, and coinciding registers (`tools/measurements/s3_pie`). ESP-DSP's ESP32-S3 kernels (FFT, FIR, dot products, add and
   multiply) give the results of its ANSI C versions (`tests/XtensaPrograms/esp_dsp`; `tools/build_esp_dsp_program.sh` builds the program, which is not kept in the repository). GAPS.md S3-2 lists what is
   estimated or unverified.

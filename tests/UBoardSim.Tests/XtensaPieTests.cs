@@ -929,6 +929,77 @@ public class XtensaPieTests
         Assert.Equal(expected, output);
     }
 
+    [Fact(DisplayName = "PIE: the vector registers whose results an instruction's timing waits for are those it reads, and those it leaves late it writes")]
+    public void VectorUses()
+    {
+        const int Registers = 8;
+        int[] state = [.. Enumerable.Range(0, 12), .. Enumerable.Range(13, 6)]; // all but GPIO_OUT
+        var wrong = new List<string>();
+        var random = new Random(1);
+        foreach (var encoding in XtensaPie.Encodings)
+        {
+            var uses = XtensaCpu.VectorUses(encoding.Op);
+            // A QR register of its own for each operand, and a2 to a4 for the address registers.
+            uint word = encoding.Match;
+            int vectors = 0, addresses = 2;
+            var registers = new int[encoding.Operands.Length];
+            for (int k = 0; registers.Length > k; ++k)
+            {
+                var (kind, bits) = (encoding.Operands[k].Kind, encoding.Operands[k].Bits);
+                if (kind is not (PieOperandKind.Q or PieOperandKind.A)) continue;
+                registers[k] = PieOperandKind.Q == kind ? vectors++ : addresses++;
+                for (int b = 0; bits.Length > b; ++b) word |= (uint)(registers[k] >> b & 1) << bits[b];
+            }
+            for (int k = 0; 4 > k; ++k) bus.Ram[Code - XtensaTestBus.RamStart + k] = (byte)(word >> 8 * k);
+            var before = new UInt128[Registers];
+            var memory = new byte[256];
+
+            // The state after the instruction: the vectors, and everything else.
+            (UInt128[] Vectors, string Others) After()
+            {
+                memory.CopyTo(bus.Ram, Offset - 128);
+                for (int k = 0; Registers > k; ++k) cpu.SetQ(k, before[k]);
+                foreach (int user in state) cpu.WriteUser(user, 0x1234);
+                cpu.WriteSpecial(XtensaCpu.SAR, 3);
+                for (int a = 2; 6 > a; ++a) cpu.SetA(a, Data);
+                cpu.Pc = Code;
+                cpu.Step();
+                Assert.Equal(Code + (uint)encoding.Length, cpu.Pc);
+                return ([.. Enumerable.Range(0, Registers).Select(cpu.GetQ)], Convert.ToHexString(bus.Ram, Offset - 128, 256)
+                    + string.Join(' ', state.Select(cpu.ReadUser)) + string.Join(' ', Enumerable.Range(2, 4).Select(cpu.GetA)));
+            }
+
+            var (read, written) = (new bool[registers.Length], new bool[registers.Length]);
+            for (int round = 0; 64 > round; ++round)
+            {
+                random.NextBytes(memory);
+                // Small indices, for the instructions that take an address from a vector, and nearly equal vectors, for those that compare.
+                for (int k = 0; Registers > k; ++k) before[k] = Q16([.. Enumerable.Range(0, 8).Select(_ => random.Next(encoding.Op is PieOp.LDXQ_32 or PieOp.STXQ_32 ? 16 : 0 == round % 2 ? 2 : 0x10000))]);
+                var (whole, rest) = After();
+                for (int k = 0; registers.Length > k; ++k)
+                {
+                    if (PieOperandKind.Q != encoding.Operands[k].Kind) continue;
+                    var kept = before[registers[k]];
+                    written[k] |= whole[registers[k]] != kept;
+                    before[registers[k]] = kept ^ UInt128.One << random.Next(16) * 8 ^ UInt128.One << random.Next(4);
+                    var (changed, changedRest) = After();
+                    read[k] |= rest != changedRest || Enumerable.Range(0, Registers).Any(r => registers[k] != r && whole[r] != changed[r]);
+                    before[registers[k]] = kept;
+                }
+            }
+            for (int k = 0; registers.Length > k; ++k)
+            {
+                if (PieOperandKind.Q != encoding.Operands[k].Kind) continue;
+                // These change the vector they read, which nothing else may show.
+                bool alone = written[k] && 0 != (uses[k] & XtensaCpu.VectorUse.Reads)
+                    && (new[] { "VRELU", "SLC", "SRC" }.Any(encoding.Op.ToString().StartsWith) || encoding.Op.ToString().EndsWith("_QUP"));
+                if (read[k] != (0 != (uses[k] & XtensaCpu.VectorUse.Reads)) && !alone) wrong.Add($"{encoding.Mnemonic}, operand {k}: reads {read[k]}, {uses[k]}");
+                if (!written[k] && 0 != (uses[k] & (XtensaCpu.VectorUse.Writes | XtensaCpu.VectorUse.WritesLate))) wrong.Add($"{encoding.Mnemonic}, operand {k}: does not write, {uses[k]}");
+            }
+        }
+        Assert.True(0 == wrong.Count, string.Join('\n', wrong));
+    }
+
     [Fact(DisplayName = "PIE: the fast GPIO instructions use GPIO_OUT and GPIO_IN")]
     public void FastGpio()
     {

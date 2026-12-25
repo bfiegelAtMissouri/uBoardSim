@@ -51,4 +51,13 @@ public class EspInstructionTimeTests
         Assert.True(150 < compared, $"{compared}");
         Assert.True(0 == wrong.Count, string.Join('\n', wrong));
     }
+
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: the vector instructions and the waits between them take exactly the cycles a real one's do")]
+    public void Vectors()
+    {
+        static string[] Instructions(IEnumerable<string> lines) => [.. lines.Where(line => Regex.IsMatch(line, @"for \d+$"))];
+        string[] measured = Instructions(FeatherMeasurement.Printed("s3_vector_times", "measured_feather_esp32s3_tft.txt"));
+        Assert.True(200 < measured.Length);
+        Assert.Equal(measured, Instructions(FeatherMeasurement.Run("UBOARDSIM_FEATHER_VECTOR_SKETCH", "VectorTimes")));
+    }
 }

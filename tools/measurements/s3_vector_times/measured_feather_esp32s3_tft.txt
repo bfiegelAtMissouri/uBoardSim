@@ -1,0 +1,310 @@
+VectorTimes
+empty: 1 for 1
+nop: 32 for 32
+zero.q: 32 for 32
+vld.128.ip: 32 for 32
+vst.128.ip: 32 for 32
+vld.l.64.ip: 32 for 32
+vst.l.64.ip: 32 for 32
+vldbc.16.ip: 32 for 32
+vldbc.32: 32 for 32
+vldhbc.16.incp: 32 for 32
+ldf.128.ip: 32 for 32
+ldf.64.ip: 32 for 32
+stf.128.ip: 32 for 32
+vadds.s16: 32 for 32
+vadds.s16 chained: 32 for 32
+vmul.s16: 32 for 32
+vmul.s16 chained: 63 for 32
+vmulas.s16.accx: 32 for 32
+vmulas.s8.accx: 32 for 32
+vmulas.s16.qacc: 32 for 32
+vsmulas.s16.qacc: 32 for 32
+cmul.s16: 32 for 32
+cmul.s16 chained: 63 for 32
+vrelu.s16: 63 for 32
+vprelu.s16: 32 for 32
+vcmp.gt.s16: 32 for 32
+vmax.s16 chained: 32 for 32
+orq chained: 32 for 32
+vsr.32 chained: 32 for 32
+src.q: 32 for 32
+src.q.qup: 32 for 32
+vzip.16: 32 for 32
+vunzip.16: 32 for 32
+movi.32.a: 32 for 32
+movi.32.q: 32 for 32
+srs.accx: 32 for 32
+srcmb.s16.qacc: 32 for 32
+zero.accx: 32 for 32
+zero.qacc: 32 for 32
+mov.s16.qacc: 32 for 32
+ldqa.s16.128.ip: 32 for 32
+ld.accx.ip: 32 for 32
+st.accx.ip: 32 for 32
+ld.qacc_h.l.128.ip: 63 for 32
+st.qacc_h.l.128.ip: 32 for 32
+fft.r2bf.s16: 32 for 32
+fft.cmul.s16.ld.xp: 32 for 32
+bitrev: 32 for 32
+clr_bit_gpio_out: 32 for 32
+get_gpio_in: 32 for 32
+wur.sar_byte: 32 for 32
+rur.accx_0: 32 for 32
+wsr.sar: 32 for 32
+vmulas.s16.accx.ld.ip: 32 for 32
+vmulas.s16.accx.ld.ip.qup: 32 for 32
+vadds.s16.ld.incp: 32 for 32
+vadds.s16.st.incp: 32 for 32
+vld, vadds, 0 between: 96 for 32
+vld, vadds, 1 between: 96 for 32
+vld, vadds, 2 between: 128 for 32
+vld, vmul, 0 between: 96 for 32
+vld, vmul, 1 between: 96 for 32
+vld, vmul, 2 between: 128 for 32
+vld, vmulas.accx, 0 between: 96 for 32
+vld, vmulas.accx, 1 between: 96 for 32
+vld, vmulas.accx, 2 between: 128 for 32
+vld, vst its value, 0 between: 96 for 32
+vld, vst its value, 1 between: 96 for 32
+vld, vst its value, 2 between: 128 for 32
+vld, orq, 0 between: 96 for 32
+vld, orq, 1 between: 96 for 32
+vld, orq, 2 between: 128 for 32
+vld, movi.32.a, 0 between: 96 for 32
+vld, movi.32.a, 1 between: 96 for 32
+vld, movi.32.a, 2 between: 128 for 32
+vld, src.q, 0 between: 96 for 32
+vld, src.q, 1 between: 96 for 32
+vld, src.q, 2 between: 128 for 32
+vld, vzip, 0 between: 96 for 32
+vld, vzip, 1 between: 96 for 32
+vld, vzip, 2 between: 128 for 32
+vldbc, vmul, 0 between: 96 for 32
+vldbc, vmul, 1 between: 96 for 32
+vldbc, vmul, 2 between: 128 for 32
+vadds, vmul, 0 between: 64 for 32
+vadds, vmul, 1 between: 96 for 32
+vadds, vmul, 2 between: 128 for 32
+vadds, vst its value, 0 between: 64 for 32
+vadds, vst its value, 1 between: 96 for 32
+vadds, vst its value, 2 between: 128 for 32
+vadds, movi.32.a, 0 between: 64 for 32
+vadds, movi.32.a, 1 between: 96 for 32
+vadds, movi.32.a, 2 between: 128 for 32
+vmul, vadds, 0 between: 96 for 32
+vmul, vadds, 1 between: 96 for 32
+vmul, vadds, 2 between: 128 for 32
+vmul, vmul, 0 between: 96 for 32
+vmul, vmul, 1 between: 96 for 32
+vmul, vmul, 2 between: 128 for 32
+vmul, vst its value, 0 between: 96 for 32
+vmul, vst its value, 1 between: 96 for 32
+vmul, vst its value, 2 between: 128 for 32
+vmul, movi.32.a, 0 between: 96 for 32
+vmul, movi.32.a, 1 between: 96 for 32
+vmul, movi.32.a, 2 between: 128 for 32
+vcmp, andq, 0 between: 64 for 32
+vcmp, andq, 1 between: 96 for 32
+vcmp, andq, 2 between: 128 for 32
+cmul, vadds, 0 between: 96 for 32
+cmul, vadds, 1 between: 96 for 32
+cmul, vadds, 2 between: 128 for 32
+fft.r2bf, vadds, 0 between: 64 for 32
+fft.r2bf, vadds, 1 between: 96 for 32
+fft.r2bf, vadds, 2 between: 128 for 32
+srcmb, vadds, 0 between: 95 for 32
+srcmb, vadds, 1 between: 127 for 32
+srcmb, vadds, 2 between: 159 for 32
+vmulas.accx, srs.accx, 0 between: 96 for 32
+vmulas.accx, srs.accx, 1 between: 96 for 32
+vmulas.accx, srs.accx, 2 between: 128 for 32
+vmulas.accx, srs.accx, 3 between: 160 for 32
+vmulas.qacc, srcmb, 0 between: 96 for 32
+vmulas.qacc, srcmb, 1 between: 96 for 32
+vmulas.qacc, srcmb, 2 between: 128 for 32
+vmulas.qacc, srcmb, 3 between: 160 for 32
+vmulas.accx, rur.accx_0, 0 between: 96 for 32
+vmulas.accx, rur.accx_0, 1 between: 96 for 32
+vmulas.accx, rur.accx_0, 2 between: 128 for 32
+vmulas.accx, rur.accx_0, 3 between: 160 for 32
+vmulas.accx, st.accx, 0 between: 96 for 32
+vmulas.accx, st.accx, 1 between: 96 for 32
+vmulas.accx, st.accx, 2 between: 128 for 32
+vmulas.qacc, st.qacc_h, 0 between: 96 for 32
+vmulas.qacc, st.qacc_h, 1 between: 96 for 32
+vmulas.qacc, st.qacc_h, 2 between: 128 for 32
+zero.accx, vmulas.accx, 0 between: 64 for 32
+zero.accx, vmulas.accx, 1 between: 96 for 32
+zero.accx, vmulas.accx, 2 between: 128 for 32
+ld.accx, vmulas.accx, 0 between: 64 for 32
+ld.accx, vmulas.accx, 1 between: 96 for 32
+ld.accx, vmulas.accx, 2 between: 128 for 32
+srs.accx, add, 0 between: 64 for 32
+srs.accx, add, 1 between: 96 for 32
+srs.accx, add, 2 between: 128 for 32
+movi.32.a, add, 0 between: 64 for 32
+movi.32.a, add, 1 between: 96 for 32
+movi.32.a, add, 2 between: 128 for 32
+movi.32.q, vadds, 0 between: 64 for 32
+movi.32.q, vadds, 1 between: 96 for 32
+movi.32.q, vadds, 2 between: 128 for 32
+vld its address, l32i, 0 between: 64 for 32
+vld its address, l32i, 1 between: 96 for 32
+vld its address, l32i, 2 between: 128 for 32
+l32i, vld at it, 0 between: 96 for 32
+l32i, vld at it, 1 between: 96 for 32
+l32i, vld at it, 2 between: 128 for 32
+l32i, movi.32.q, 0 between: 96 for 32
+l32i, movi.32.q, 1 between: 96 for 32
+l32i, movi.32.q, 2 between: 128 for 32
+add, vld at it, 0 between: 64 for 32
+add, vld at it, 1 between: 96 for 32
+add, vld at it, 2 between: 128 for 32
+wsr.sar, vmul, 0 between: 64 for 32
+wsr.sar, vmul, 1 between: 96 for 32
+wsr.sar, vmul, 2 between: 128 for 32
+wsr.sar, vsr.32, 0 between: 64 for 32
+wsr.sar, vsr.32, 1 between: 96 for 32
+wsr.sar, vsr.32, 2 between: 128 for 32
+wur.sar_byte, src.q, 0 between: 64 for 32
+wur.sar_byte, src.q, 1 between: 96 for 32
+wur.sar_byte, src.q, 2 between: 128 for 32
+vmulas.ld, use of the load, 0 between: 96 for 32
+vmulas.ld, use of the load, 1 between: 96 for 32
+vmulas.ld, use of the load, 2 between: 128 for 32
+vadds.ld, use of the sum, 0 between: 64 for 32
+vadds.ld, use of the sum, 1 between: 96 for 32
+vadds.ld, use of the sum, 2 between: 128 for 32
+ldf, add.s, 0 between: 64 for 32
+ldf, add.s, 1 between: 96 for 32
+ldf, add.s, 2 between: 128 for 32
+add.s, stf, 0 between: 160 for 32
+add.s, stf, 1 between: 160 for 32
+add.s, stf, 2 between: 160 for 32
+add.s, stf, 3 between: 160 for 32
+bitrev, use, 0 between: 64 for 32
+bitrev, use, 1 between: 96 for 32
+bitrev, use, 2 between: 128 for 32
+vadds of others, srcmb, 0 between: 96 for 32
+vadds of others, srcmb, 1 between: 96 for 32
+vadds of its register, srcmb, 0 between: 96 for 32
+vadds of its register, srcmb, 1 between: 96 for 32
+vadds to its register, srcmb, 0 between: 96 for 32
+vadds to its register, srcmb, 1 between: 96 for 32
+orq of its register, srcmb, 0 between: 64 for 32
+orq of its register, srcmb, 1 between: 96 for 32
+vst of its register, srcmb, 0 between: 64 for 32
+vst of its register, srcmb, 1 between: 96 for 32
+mov.s16.qacc, srcmb, 0 between: 64 for 32
+mov.s16.qacc, srcmb, 1 between: 96 for 32
+zero.qacc, srcmb, 0 between: 64 for 32
+zero.qacc, srcmb, 1 between: 96 for 32
+ldqa, srcmb, 0 between: 96 for 32
+ldqa, srcmb, 1 between: 96 for 32
+vsmulas.qacc, srcmb, 0 between: 96 for 32
+vsmulas.qacc, srcmb, 1 between: 96 for 32
+ld.qacc_h.l, srcmb, 0 between: 96 for 32
+ld.qacc_h.l, srcmb, 1 between: 96 for 32
+srcmb, vst its value, 0 between: 64 for 32
+srcmb, vst its value, 1 between: 96 for 32
+srcmb, orq of others, 0 between: 64 for 32
+srcmb, orq of others, 1 between: 96 for 32
+srs.accx, vmulas.accx, 0 between: 95 for 32
+srs.accx, vmulas.accx, 1 between: 127 for 32
+ldqa, vmulas.qacc, 0 between: 64 for 32
+ldqa, vmulas.qacc, 1 between: 96 for 32
+ld.qacc_h.l, vmulas.qacc, 0 between: 95 for 32
+ld.qacc_h.l, vmulas.qacc, 1 between: 127 for 32
+ld.qacc_h.h, vmulas.qacc, 0 between: 95 for 32
+ld.qacc_h.h, vmulas.qacc, 1 between: 127 for 32
+mov.s16.qacc, vmulas.qacc, 0 between: 64 for 32
+mov.s16.qacc, vmulas.qacc, 1 between: 96 for 32
+vld its factor q2, vmulas.qacc, 0 between: 96 for 32
+vld its factor q2, vmulas.qacc, 1 between: 96 for 32
+ld.accx, srs.accx, 0 between: 96 for 32
+ld.accx, srs.accx, 1 between: 96 for 32
+fft.cmul.ld, vadds, 0 between: 127 for 32
+fft.cmul.ld, vadds, 1 between: 127 for 32
+fft.ams.ld.incp, vadds, 0 between: 127 for 32
+fft.ams.ld.incp, vadds, 1 between: 127 for 32
+vprelu, vadds, 0 between: 96 for 32
+vprelu, vadds, 1 between: 96 for 32
+vrelu, vadds, 0 between: 96 for 32
+vrelu, vadds, 1 between: 96 for 32
+vmul.ld its product, vadds, 0 between: 96 for 32
+vmul.ld its product, vadds, 1 between: 96 for 32
+vmul.ld its load, vadds, 0 between: 96 for 32
+vmul.ld its load, vadds, 1 between: 96 for 32
+src.q.ld its load, vadds, 0 between: 96 for 32
+src.q.ld its load, vadds, 1 between: 96 for 32
+ldxq.32, vadds, 0 between: 96 for 32
+ldxq.32, vadds, 1 between: 96 for 32
+vld.h.64, vadds, 0 between: 96 for 32
+vld.h.64, vadds, 1 between: 96 for 32
+movi.32.q, vadds, 0 between: 64 for 32
+movi.32.q, vadds, 1 between: 96 for 32
+mv.qr, vadds, 0 between: 64 for 32
+mv.qr, vadds, 1 between: 96 for 32
+vsl.32, vadds, 0 between: 64 for 32
+vsl.32, vadds, 1 between: 96 for 32
+slci.2q, vadds, 0 between: 64 for 32
+slci.2q, vadds, 1 between: 96 for 32
+vzip, vadds, 0 between: 64 for 32
+vzip, vadds, 1 between: 96 for 32
+fft.ams.ld.incp, its second, 0 between: 127 for 32
+fft.ams.ld.incp, its second, 1 between: 127 for 32
+ld.ua_state, fft.r2bf, 0 between: 64 for 32
+ld.ua_state, fft.r2bf, 1 between: 96 for 32
+get_gpio_in, add, 0 between: 64 for 32
+get_gpio_in, add, 1 between: 96 for 32
+rur.accx_0, add, 0 between: 64 for 32
+rur.accx_0, add, 1 between: 96 for 32
+vmul, vmax to its product, 0 between: 64 for 32
+vmul, vmax to its product, 1 between: 96 for 32
+l32i, srs.accx by it, 0 between: 96 for 32
+l32i, srs.accx by it, 1 between: 96 for 32
+ldf.128, add.s of its last, 0 between: 64 for 32
+ldf.128, add.s of its last, 1 between: 96 for 32
+vst, memw: 160 for 32
+vst, l32i: 64 for 32
+64 at once, core 0's memory at 0x3fcb52c0, its code at 0x4038a7b0, core 1's at 0x4037538c
+core 1's nops 0 away: nops 65 (65 to 65) loads 65 (65 to 65) stores 65 (65 to 73) vector loads 65 (65 to 65)
+core 1's loads 0 away: nops 65 (65 to 65) loads 105 (90 to 128) stores 104 (88 to 124) vector loads 104 (90 to 128)
+core 1's loads 4 away: nops 65 (65 to 66) loads 65 (65 to 65) stores 65 (65 to 65) vector loads 105 (90 to 125)
+core 1's loads 10 away: nops 65 (65 to 65) loads 104 (90 to 125) stores 105 (88 to 126) vector loads 104 (90 to 128)
+core 1's loads 20 away: nops 65 (65 to 66) loads 105 (90 to 128) stores 104 (88 to 124) vector loads 105 (90 to 125)
+core 1's loads 100 away: nops 65 (65 to 65) loads 105 (90 to 125) stores 104 (88 to 126) vector loads 104 (90 to 128)
+core 1's loads 1000 away: nops 65 (65 to 65) loads 105 (90 to 125) stores 104 (88 to 126) vector loads 104 (90 to 128)
+core 1's loads 4000 away: nops 65 (65 to 65) loads 105 (90 to 128) stores 105 (88 to 126) vector loads 104 (90 to 128)
+core 1's loads 8000 away: nops 65 (65 to 65) loads 105 (90 to 128) stores 105 (88 to 126) vector loads 104 (90 to 128)
+core 1's loads 10000 away: nops 65 (65 to 65) loads 65 (65 to 65) stores 65 (65 to 65) vector loads 65 (65 to 65)
+core 1's loads 18000 away: nops 65 (65 to 65) loads 65 (65 to 65) stores 65 (65 to 65) vector loads 65 (65 to 65)
+core 1's loads 20000 away: nops 65 (65 to 65) loads 65 (65 to 65) stores 65 (65 to 65) vector loads 65 (65 to 65)
+core 1's stores 0 away: nops 65 (65 to 65) loads 98 (97 to 99) stores 97 (97 to 104) vector loads 98 (97 to 99)
+core 1's stores 4 away: nops 65 (65 to 65) loads 65 (65 to 65) stores 65 (65 to 65) vector loads 99 (99 to 100)
+core 1's stores 10 away: nops 65 (65 to 65) loads 99 (99 to 99) stores 97 (97 to 97) vector loads 99 (99 to 99)
+core 1's stores 20 away: nops 65 (65 to 65) loads 99 (99 to 99) stores 97 (97 to 104) vector loads 99 (99 to 99)
+core 1's stores 100 away: nops 65 (65 to 65) loads 99 (99 to 99) stores 97 (97 to 97) vector loads 99 (99 to 99)
+core 1's stores 1000 away: nops 65 (65 to 65) loads 99 (99 to 99) stores 97 (96 to 98) vector loads 128 (128 to 128)
+core 1's stores 4000 away: nops 65 (65 to 65) loads 99 (97 to 104) stores 97 (97 to 97) vector loads 99 (99 to 99)
+core 1's stores 8000 away: nops 65 (65 to 65) loads 107 (107 to 116) stores 106 (105 to 118) vector loads 107 (107 to 107)
+core 1's stores 10000 away: nops 65 (65 to 65) loads 65 (65 to 65) stores 65 (65 to 65) vector loads 65 (65 to 65)
+core 1's stores 18000 away: nops 65 (65 to 65) loads 65 (65 to 65) stores 65 (65 to 65) vector loads 65 (65 to 65)
+core 1's stores 20000 away: nops 65 (65 to 65) loads 65 (65 to 65) stores 65 (65 to 65) vector loads 65 (65 to 65)
+core 1's vector loads 0 away: nops 65 (65 to 65) loads 104 (89 to 128) stores 103 (87 to 126) vector loads 103 (89 to 128)
+core 1's vector loads 4 away: nops 65 (65 to 65) loads 104 (89 to 128) stores 102 (87 to 126) vector loads 104 (89 to 128)
+core 1's vector loads 10 away: nops 65 (65 to 65) loads 104 (89 to 128) stores 103 (87 to 126) vector loads 103 (89 to 128)
+core 1's vector loads 20 away: nops 65 (65 to 65) loads 105 (89 to 128) stores 102 (87 to 126) vector loads 105 (89 to 128)
+core 1's vector loads 100 away: nops 65 (65 to 65) loads 105 (89 to 128) stores 102 (87 to 126) vector loads 104 (89 to 128)
+core 1's vector loads 1000 away: nops 65 (65 to 65) loads 104 (89 to 128) stores 102 (87 to 126) vector loads 105 (89 to 128)
+core 1's vector loads 4000 away: nops 65 (65 to 65) loads 103 (89 to 128) stores 103 (87 to 126) vector loads 103 (89 to 128)
+core 1's vector loads 8000 away: nops 65 (65 to 65) loads 103 (89 to 128) stores 102 (87 to 126) vector loads 105 (89 to 128)
+core 1's vector loads 10000 away: nops 65 (65 to 65) loads 65 (65 to 65) stores 65 (65 to 65) vector loads 65 (65 to 65)
+core 1's vector loads 18000 away: nops 65 (65 to 65) loads 65 (65 to 65) stores 65 (65 to 65) vector loads 65 (65 to 65)
+core 1's vector loads 20000 away: nops 65 (65 to 65) loads 65 (65 to 65) stores 65 (65 to 65) vector loads 65 (65 to 65)
+copy from 0 to 4000, core 0 at 0: nops 65 (65 to 65) loads 67 (67 to 77) stores 67 (67 to 68)
+copy from 0 to 4000, core 0 at 8000: nops 65 (65 to 65) loads 67 (67 to 68) stores 67 (67 to 68)
+copy from 0 to 4000, core 0 at 10000: nops 65 (65 to 65) loads 65 (65 to 65) stores 65 (65 to 65)
+copy from 0 to 4000, core 0 at 18000: nops 65 (65 to 66) loads 65 (65 to 65) stores 65 (65 to 65)
+end

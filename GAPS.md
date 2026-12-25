@@ -807,9 +807,8 @@ measurement; the others follow from the manual and the headers.
   manual (`tools/gen_xtensa_pie.py`: the overlay's encode functions and objdump, checked over every 24-bit word of op0
   0 and 4 and a million random 32-bit words). Using that state with CPENABLE bit 3 clear takes Coprocessor3Disabled
   (cause 35), and EE.LDF and EE.STF, which move FR registers, take Coprocessor0Disabled with bit 0 clear, by the state
-  lists of `tie.h` (the fast GPIO instructions use no coprocessor). Each instruction takes one cycle, an estimate:
-  Table 1.7-2 gives the pipeline stages at which each operand is read and written, from which interlocks follow
-  (S3-1), but no instruction takes more than one issue cycle by itself. Each instruction gives a Feather ESP32-S3
+  lists of `tie.h` (the fast GPIO instructions use no coprocessor). Each instruction takes one cycle, and waits for
+  the results of the one before as a Feather's do (S3-27). Each instruction gives a Feather ESP32-S3
   TFT's results for 4526 cases (`tools/measurements/s3_pie`), also where the manual is silent or differs: a shift by
   the product's or accumulator's width or more gives 0, EE.VSL.32 by 32 or more the largest or smallest word, the
   1-bit immediates of EE.SRS.ACCX and EE.SRCMB round by half of the whole register, EE.BITREV's FFT_BIT_WIDTH of 0 to
@@ -1120,8 +1119,11 @@ measurement; the others follow from the manual and the headers.
   Approximate: which line a full cache set gives up (the oldest here); a miss's time, which is that of a flash and a PSRAM
   with four data lines at 80 MHz whatever the program sets, and has no wait for the other core's miss; loads of data through
   the instruction bus; division between the quotient sizes measured; a jump to the very next instruction, taken to last as long as
-  any other. Not modeled: the wait when both cores use one bank of
-  the SRAM or DMA does, the vector instructions' waits (1 cycle each), and the caches' preload and lock. The ESP32's and
+  any other. The vector instructions wait for each other as measured (`tools/measurements/s3_vector_times`); EE.VSUBS and the additions
+  and subtractions that also load or store, directly before EE.SRCMB or a multiplying FFT instruction, are taken to act as EE.VADDS
+  does. Not modeled: the caches' preload and lock, and the cores' waits for each other at the SRAM: they arise only when both
+  use one block of it (256 bytes apart, not 4096) at the same word of 16 bytes, or with a vector access, and then 64 accesses in
+  a row take about 105 cycles in place of 64; a copy by the DMA costs the cores a cycle in 64. The ESP32's and
   ESP32-S2's cores run an instruction a cycle; they were not measured.
 - **S3-28. Floating pins.** A pin that nothing drives any more reads high for 45 ms if it was high, then low. On a real
   Feather six pins held 7 to 114 ms (`tools/measurements/floating_pins`), by the pin and what is wired to it.
@@ -1637,6 +1639,10 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   (MAX4466 and MAX9814). A touchscreen is there already: the 2.8 in ILI9341 with the FT6206.
   Small speakers (an 8 ohm, 1 W oval one) come with the amplifiers that drive them, one with an analog input (PAM8302)
   and one with an I2S input (MAX98357A). The piezo buzzer is on the breadboard already.
+  Each can use the computer's own hardware, as a simulated board's Wi-Fi uses its network: the camera module sees what the webcam sees, a
+  microphone hears what the computer's hears, and a speaker plays through the computer's. Each is chosen on the part, asks before
+  the camera or a microphone is opened, shows while it is in use, and has a source that needs no hardware (a picture, a sound file, a tone).
+  Windows comes first, then macOS and the browser. It has to keep up when a design runs slower than real time.
 - **P8. Bare chips that are not DIPs.** A microcontroller in a surface-mount package (an RP2040, RP2350, ESP32-S3, ESP32-C3, ESP32-C6,
   or ATmega4809, among others) on a plain breakout board, for the breadboard: a "virtual DIP", with the package's pins split between
   two sides. Its name, its drawing, and its properties must say that no such DIP exists, and give the real package and each pin's number on

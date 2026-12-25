@@ -17,12 +17,12 @@ public sealed partial class XtensaCpu
     enum TimingClass : byte { Plain, LoadLiteral, Isync, Memw, Store, RaiseLevel, CompareAndSwap, StoreRelease, WriteSpecial }
 
     /// <summary>What an instruction's time depends on: the address registers it needs at its start, the floating-point registers
-    /// it needs, and the register it leaves for the instructions after it, with how many cycles late. A boolean register counts
+    /// it needs, and the register it leaves for the instructions after it, with how many cycles late; and the same for vectors (XtensaCpu.PieTiming.cs). A boolean register counts
     /// as address register 16.</summary>
     readonly struct InstructionTiming
     {
         public readonly uint Needs, Late;
-        public readonly ushort NeedsFloat, LateFloat;
+        public readonly ushort NeedsFloat, LateFloat, NeedsVector, LateVector;
         public readonly byte Latency;
         public readonly TimingClass Class;
         public readonly bool IsPlain;
@@ -68,6 +68,7 @@ public sealed partial class XtensaCpu
                     Class = PS == i.Imm ? TimingClass.WriteSpecial : TimingClass.Plain;
                     break;
                 case XtensaOp.WUR: Needs = t; break;
+                case XtensaOp.RUR when QACC_L_0 + 5 > i.Imm: NeedsVector = (ushort)(QACC_H_0 > i.Imm ? AccxBit : QaccBit); break;
                 case XtensaOp.L32R: (Late, Latency, Class) = (t, 1, TimingClass.LoadLiteral); break;
                 case >= XtensaOp.L8UI and <= XtensaOp.L32I:
                 case XtensaOp.L32AI or XtensaOp.L32E or XtensaOp.L32I_N:
@@ -108,8 +109,33 @@ public sealed partial class XtensaCpu
                     break;
                 case >= XtensaOp.MOVEQZ_S and <= XtensaOp.MOVGEZ_S: (Needs, NeedsFloat) = (t, (ushort)s); break;
                 case XtensaOp.MOVF_S or XtensaOp.MOVT_S: (Needs, NeedsFloat) = (Booleans, (ushort)s); break;
+                case XtensaOp.Pie:
+                {
+                    var operands = XtensaPie.Encodings[i.R].Operands;
+                    var vector = VectorTimings[i.R];
+                    int needs = vector.Needs, late = vector.Late;
+                    for (int k = 0; operands.Length > k; ++k)
+                    {
+                        int register = operands[k].Value((uint)i.Imm);
+                        switch (operands[k].Kind)
+                        {
+                            case PieOperandKind.Q:
+                                if (0 != (vector.Uses[k] & VectorUse.Reads)) needs |= 1 << register;
+                                if (0 != (vector.Uses[k] & VectorUse.WritesLate)) late |= 1 << register;
+                                break;
+                            // The first of SRS.ACCX's, and those of MOVI.32.A and GET_GPIO_IN, are written alone.
+                            case PieOperandKind.A when PieOp.MOVI_32_A != (PieOp)i.R && PieOp.GET_GPIO_IN != (PieOp)i.R && (PieOp.SRS_ACCX != (PieOp)i.R || 0 != k):
+                                Needs |= 1u << register;
+                                break;
+                            case PieOperandKind.F when vector.Stores: NeedsFloat |= (ushort)(1 << register); break;
+                        }
+                    }
+                    (NeedsVector, LateVector) = ((ushort)needs, (ushort)late);
+                    if (vector.Stores) Class = TimingClass.Store;
+                    break;
+                }
             }
-            IsPlain = TimingClass.Plain == Class && 0 == Latency && 0 == NeedsFloat;
+            IsPlain = TimingClass.Plain == Class && 0 == Latency && 0 == (NeedsFloat | NeedsVector | LateVector);
         }
     }
 
@@ -133,7 +159,8 @@ public sealed partial class XtensaCpu
     void ForgetTiming()
     {
         lateRegisters = 0;
-        lateReady = storeEnds = slowWriteEnds = 0;
+        lateReady = storeEnds = slowWriteEnds = vectorsReady = 0;
+        lateVectors = 0;
         Array.Clear(floatReady);
         fetchWait = FetchWait.None;
         jumpTaken = false;
@@ -171,7 +198,9 @@ public sealed partial class XtensaCpu
             long ready = floatReady[System.Numerics.BitOperations.TrailingZeroCount(needs)];
             if (ready > cycles + extra) extra = (int)(ready - cycles);
         }
+        if (0 != (timing.NeedsVector & lateVectors) && vectorsReady > cycles + extra) extra = (int)(vectorsReady - cycles);
         long issued = cycles + extra;
+        if (0 != timing.LateVector) (lateVectors, vectorsReady) = (timing.LateVector, issued + 2);
         if (0 != timing.Late) (lateRegisters, lateReady) = (timing.Late, issued + 1 + timing.Latency);
         else if (0 != timing.LateFloat)
             floatReady[System.Numerics.BitOperations.TrailingZeroCount((uint)timing.LateFloat)] = issued + 1 + timing.Latency;
