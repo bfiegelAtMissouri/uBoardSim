@@ -9,7 +9,7 @@ public readonly record struct UhciFrame(byte[] Data, bool EndOfFrame, bool Error
 
 /// <summary>
 /// UHCI0, the bridge between a UART and the general DMA controller (GDMA peripheral selection 2), with the register
-/// map of ESP-IDF's soc/esp32s3/register/soc/uhci_reg.h. CONF0 UART0_CE, UART1_CE, or UART2_CE links it to a UART.
+/// map of ESP-IDF's soc/esp32s3/register/soc/uhci_reg.h, or with <see cref="NoSetRegister"/> the ESP32-C3's and C6's. CONF0 UART0_CE, UART1_CE, or UART2_CE links it to a UART.
 /// <para>
 /// Toward the UART, the encoder takes bytes from the OUT channel and sends them through the UART; an OUT descriptor
 /// marked EOF ends a frame. With SEPER_EN each frame goes out between two separators (ESC_CONF0 SEPER_CHAR, 0xC0 by
@@ -20,22 +20,22 @@ public readonly record struct UhciFrame(byte[] Data, bool EndOfFrame, bool Error
 /// From the UART, the decoder takes the bytes the UART receives while an IN channel is running (until then they wait
 /// in the UART's receive FIFO), undoes the escape sequences ESCAPE_CONF enables, and writes them to the IN channel. A
 /// frame ends, with an EOF descriptor, at a separator (SEPER_EN, with LEN_EOF_EN clear); after PKT_THRS bytes
-/// (LEN_EOF_EN); when the UART goes idle (UART_IDLE_EOF_EN), which here is after each burst of bytes the UART
-/// receives; or at a break (UART_RX_BRK_EOF_EN). Separators delimit frames and are not stored; empty frames are not
+/// (LEN_EOF_EN); when the UART has been idle for its RX_IDLE_THRHD bit times (UART_IDLE_EOF_EN); or at a break (UART_RX_BRK_EOF_EN). Separators delimit frames and are not stored; empty frames are not
 /// written.
 /// </para>
 /// <para>
-/// With HEAD_EN, frames are packets (see <see cref="EncodePackets"/> and <see cref="Decode"/>); ESP-IDF does not
+/// With HEAD_EN and LEN_EOF_EN, frames are packets (see <see cref="EncodePackets"/> and <see cref="Decode"/>); ESP-IDF does not
 /// document this mode, and it follows measurements on a Feather ESP32-S3 TFT. The decoder takes a packet's header,
 /// checks its checksum (CHECK_SUM_EN) and sequence number (CHECK_SEQ_EN: a reliable packet must carry the number it
 /// expects, an unreliable one 0), writes the header (SAVE_HEAD) and payload, checks the CRC (CRC_REC_EN), and at the
 /// closing separator ends the frame good (a reliable packet then advances the expected number) or with the
 /// descriptor's error flag: for a bad checksum or sequence number, a packet with a CRC when CRC_DISABLE is set, bytes
-/// past the packet's end, a separator before it, or a bad CRC. RX_HEAD holds each header received.
+/// past the packet's end, a separator before it, or a bad CRC. RX_HEAD holds each header received. Without LEN_EOF_EN every packet with a
+/// payload ends as one cut short (measured on an ESP32-C3 and C6, tools/measurements/c3_c6_uhci).
 /// </para>
 /// <para>
-/// Interrupts, as the register descriptions name them: RX_START when the encoder sends a separator, TX_START when the
-/// decoder detects one, SEND_S_REG_Q and SEND_A_REG_Q from the quick-send registers, OUTLINK_EOF_ERR and RX_HUNG for a
+/// Interrupts: RX_START when the encoder begins a frame or sends a separator, TX_START when the decoder takes bytes (measured on an
+/// ESP32-C3 and C6, tools/measurements/c3_c6_uhci), SEND_S_REG_Q and SEND_A_REG_Q from the quick-send registers, OUTLINK_EOF_ERR and RX_HUNG for a
 /// packet its DMA data ended inside, and APP_CTRL0 and APP_CTRL1 from APP_INT_SET. The FIFO timeouts (HUNG_CONF) are
 /// not modeled.
 /// </para>
@@ -91,6 +91,9 @@ public sealed class Uhci : EspDevice
     byte? escapeFirst;
     int frameLength;
 
+    // The last of the bytes that waited for a channel, which goes ahead of the next ones.
+    byte? waiting;
+
     /// <summary>Sends bytes through the linked UART (the quick-send registers' packets).</summary>
     public Action<byte[]>? Transmit { get; set; }
 
@@ -98,6 +101,12 @@ public sealed class Uhci : EspDevice
     public Func<double> CharacterSeconds { get; set; } = () => 10.0 / 115_200;
 
     double alwaysOwed;
+
+    /// <summary>Whether the block has no APP_INT_SET, as on the ESP32-C3 and C6: the registers after it are 4 bytes lower.</summary>
+    public bool NoSetRegister { get; init; }
+
+    /// <summary>A register's place in the ESP32-S3's layout.</summary>
+    uint Place(uint offset) => NoSetRegister && 0x14 <= offset ? offset + 4 : offset;
 
     public Uhci() => Reset();
 
@@ -111,7 +120,9 @@ public sealed class Uhci : EspDevice
         interruptRaw = interruptEnable = state0 = 0;
         encoding = txInPacket = false;
         txCrc = null;
-        escapeFirst = null;
+        escapeFirst = waiting = null;
+        partWord.Clear();
+        moved = null;
         frameLength = 0;
         rxStage = RxStage.Idle;
         ReceiveSequence = 0;
@@ -143,9 +154,29 @@ public sealed class Uhci : EspDevice
 
     public override ClockDomain? Clock => ClockDomain.Apb;
 
+    // The work that waits for the DMA to have moved the bytes it found, and the ticks left.
+    Action? moved;
+    ulong moving;
+
+    /// <summary>Runs <paramref name="then"/> when the DMA has moved <paramref name="bytes"/> bytes that waited, for which one byte in 4 APB
+    /// clock cycles is taken (not measured; a program's interrupt comes after the start that caused it).</summary>
+    public void AfterMoving(int bytes, Action then) => (moved, moving) = (then, 4 * (ulong)Math.Max(1, bytes));
+
+    public override ulong? NextDeadline => null == moved ? null : moving;
+
     /// <summary>always_send (QUICK_SENT ALWAYS_SEND_EN) sends its packet again each time the last has gone out.</summary>
     public override void Tick(ulong ticks)
     {
+        if (null != moved)
+        {
+            moving -= Math.Min(moving, ticks);
+            if (0 == moving)
+            {
+                Action then = moved;
+                moved = null;
+                then();
+            }
+        }
         uint quick = ram.Read(0x34);
         if (0 == (quick & (1u << 7)))
         {
@@ -216,9 +247,9 @@ public sealed class Uhci : EspDevice
         if (0 != (Conf0 & HeadEnable)) return EncodePackets(data, endOfFrame);
         var output = new List<byte>(data.Length + 2);
         bool separators = 0 != (Conf0 & SeparatorEnable);
-        if (separators && !encoding && (0 < data.Length || endOfFrame))
+        if (!encoding && (0 < data.Length || endOfFrame))
         {
-            output.Add(Separator);
+            if (separators) output.Add(Separator);
             interruptRaw |= RxStart;
             encoding = true;
         }
@@ -233,10 +264,13 @@ public sealed class Uhci : EspDevice
             }
             else output.Add(b);
         }
-        if (separators && endOfFrame && encoding)
+        if (endOfFrame && encoding)
         {
-            output.Add(Separator);
-            interruptRaw |= RxStart;
+            if (separators)
+            {
+                output.Add(Separator);
+                interruptRaw |= RxStart;
+            }
             encoding = false;
         }
         return output.ToArray();
@@ -344,6 +378,49 @@ public sealed class Uhci : EspDevice
         return output.ToArray();
     }
 
+    /// <summary>Decodes bytes from the UART into frames for the IN channel; <paramref name="starting"/>: they waited in its FIFO when the
+    /// channel started.</summary>
+    public List<UhciFrame> Decode(ReadOnlySpan<byte> received, bool idle, bool lineBreak, bool starting)
+    {
+        if (starting) partWord.Clear();
+        var frames = new List<UhciFrame>();
+        // Memory gets whole words, and what is left at a frame's end.
+        foreach (var frame in DecodeAll(received, idle, lineBreak, starting))
+        {
+            partWord.AddRange(frame.Data);
+            int whole = frame.EndOfFrame || frame.Error ? partWord.Count : partWord.Count & ~3;
+            if (0 == whole && !frame.EndOfFrame && !frame.Error) continue;
+            frames.Add(frame with { Data = [.. partWord[..whole]] });
+            partWord.RemoveRange(0, whole);
+        }
+        return frames;
+    }
+
+    // Decoded bytes that have not reached memory.
+    readonly List<byte> partWord = [];
+
+    List<UhciFrame> DecodeAll(ReadOnlySpan<byte> received, bool idle, bool lineBreak, bool starting)
+    {
+        if (starting) return DecodeWaiting(received, idle);
+        if (!lineBreak || 0 == received.Length || 0 != received[^1]) return Decode(received, idle, lineBreak);
+        // The break ends the frame before the 0 that it leaves in the FIFO.
+        var frames = Decode(received[..^1], idle, true);
+        frames.AddRange(Decode(received[^1..], false, false));
+        return frames;
+    }
+
+    /// <summary>Decodes the bytes that waited in the UART's FIFO when an IN channel starts. If the line has been <paramref name="idle"/>
+    /// long enough, all but the last of them are a frame at once (measured). The last goes on with the bytes that follow, or is lost if the
+    /// channel starts anew before any.</summary>
+    List<UhciFrame> DecodeWaiting(ReadOnlySpan<byte> received, bool idle)
+    {
+        waiting = null;
+        if (!idle || 0 == received.Length) return Decode(received, false, false);
+        var frames = Decode(received[..^1], true, false);
+        waiting = received[^1];
+        return frames;
+    }
+
     /// <summary>
     /// Decodes bytes from the UART into frames for the IN channel. <paramref name="idle"/>: the UART is idle after
     /// them; <paramref name="lineBreak"/>: a break follows them.
@@ -353,6 +430,12 @@ public sealed class Uhci : EspDevice
         var frames = new List<UhciFrame>();
         var current = new List<byte>();
         uint conf0 = Conf0;
+        if (0 < received.Length) interruptRaw |= TxStart;
+        if (waiting is byte held && (0 < received.Length || lineBreak))
+        {
+            waiting = null;
+            received = (byte[])[held, .. received];
+        }
         bool packets = 0 != (conf0 & HeadEnable);
         bool byLength = 0 != (conf0 & LengthEof);
         bool bySeparator = !byLength && 0 != (conf0 & SeparatorEnable);
@@ -373,6 +456,9 @@ public sealed class Uhci : EspDevice
                 return;
             }
             current.Add(b);
+            // RX_HEAD takes each frame's first four bytes, packet or not.
+            if (4 > frameLength) rxHeader[frameLength] = b;
+            if (3 == frameLength && 0 != (conf0 & SeparatorEnable)) ram.Set(0x30, BitConverter.ToUInt32(rxHeader));
             ++frameLength;
             if (byLength && threshold <= frameLength) Close();
         }
@@ -436,6 +522,8 @@ public sealed class Uhci : EspDevice
                     rxCrc = integrity && 0 != (conf0 & CrcReceive) ? HeaderCrc() : null;
                     rxCrcBad = rxExtra = false;
                     rxRemaining = rxHeader[1] >> 4 | rxHeader[2] << 4;
+                    // Without LEN_EOF_EN the header's length does not count: the separator always comes before the end.
+                    if (!byLength && 0 < rxRemaining) rxRemaining = int.MaxValue;
                     rxStage = RxStage.Payload;
                     if (0 == rxRemaining) PayloadDone();
                     return;
@@ -515,7 +603,9 @@ public sealed class Uhci : EspDevice
         return frames;
     }
 
-    public override uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => ReadPlace(Place(offset));
+
+    uint ReadPlace(uint offset) => offset switch
     {
         0x04 => interruptRaw,
         0x1C => state0,
@@ -526,6 +616,7 @@ public sealed class Uhci : EspDevice
 
     public override WriteEffect Write(uint offset, uint value)
     {
+        offset = Place(offset);
         switch (offset)
         {
             case 0x00:

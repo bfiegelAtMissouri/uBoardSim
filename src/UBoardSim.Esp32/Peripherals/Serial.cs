@@ -139,7 +139,7 @@ public class Uart : EspDevice
     int rxBitsSampled;
     uint rxShift;
     ulong? rxIdleSince;
-    // When the line will have been idle for a character's time, for the bridge (see Received).
+    // When the line will have been idle for RX_IDLE_THRHD, for the bridge (see Received).
     ulong? bridgeIdleAt;
 
     readonly RegRam ram;
@@ -351,6 +351,7 @@ public class Uart : EspDevice
         nextByte = transmitFifo.Dequeue();
         transmitRead = (transmitRead + 1) % TransmitFifoSize;
         RefreshTransmit();
+        TransmitRoomMade?.Invoke();
     }
 
     void Queue(byte value)
@@ -412,7 +413,7 @@ public class Uart : EspDevice
 
     /// <summary>Called with (lineBreak, idle) for a bridge that takes the received bytes: after the host has sent bytes
     /// or a break, and with <see cref="Timed"/> after each byte from the line (idle false) and once the line has then been
-    /// idle for a character's time (idle true).</summary>
+    /// idle for RX_IDLE_THRHD (idle true).</summary>
     public Action<bool, bool>? Received;
 
     /// <summary>Sends a byte, as a write to the FIFO register does: at once, or with <see cref="Timed"/> into the
@@ -428,6 +429,12 @@ public class Uart : EspDevice
         Transmitted.Add(value);
         Transmit?.Invoke(value);
     }
+
+    /// <summary>The bytes that the transmit FIFO has room for.</summary>
+    public int TransmitRoom => Timed ? Math.Max(0, TransmitFifoSize - transmitFifo.Count) : 4096;
+
+    /// <summary>Called when the transmitter has taken a byte from its FIFO.</summary>
+    public Action? TransmitRoomMade;
 
     /// <summary>Sends bytes a DMA bridge feeds as the transmit FIFO drains: with <see cref="Timed"/> all of them queue,
     /// and go out one after another.</summary>
@@ -570,6 +577,17 @@ public class Uart : EspDevice
     public override void Tick(ulong ticks)
     {
         if (!Timed) return;
+        if (Loopback && (Transmitting || receiving))
+        {
+            // The receiver follows the transmitter's edges however long the chip's round was.
+            ulong step = Math.Max(1, (ulong)(BitTicks / 4));
+            for (; step < ticks; ticks -= step) Advance(step);
+        }
+        Advance(ticks);
+    }
+
+    void Advance(ulong ticks)
+    {
         ulong start = now, end = now + ticks;
         FollowCts();
         TransmitThrough(end);
@@ -798,7 +816,8 @@ public class Uart : EspDevice
         rxIdleSince = at;
         if (receiveCount >= Threshold) InterruptRaw |= RxFifoFull;
         if (null == Received) return;
-        bridgeIdleAt = at + (ulong)(10 * rxBitTicks);
+        // IDLE_CONF's RX_IDLE_THRHD, in bit times.
+        bridgeIdleAt = at + (ulong)((ram.Read(0x48) & 0x3FF) * rxBitTicks);
         Received(lineBreak, false);
     }
 
@@ -858,6 +877,9 @@ public class Uart : EspDevice
     /// <summary>The places in the FIFOs to write and to read next.</summary>
     protected (int Written, int Read) ReceivePlaces => (receiveWritten, receiveRead);
     protected (int Written, int Read) TransmitPlaces => (transmitWritten, transmitRead);
+
+    /// <summary>Whether no byte is on its way and the last one's idle time is over.</summary>
+    public bool LineIdle => !receiving && null == bridgeIdleAt;
 
     /// <summary>Takes all the bytes in the receive FIFO.</summary>
     public byte[] TakeReceived()

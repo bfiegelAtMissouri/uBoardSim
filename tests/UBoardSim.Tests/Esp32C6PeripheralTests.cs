@@ -243,7 +243,7 @@ public class Esp32C6PeripheralTests
         gpio.SetInput(2, false);
         Assert.Equal(1u << 2, bus.Read32(LpIo + 0x18));
         Assert.True(bus.Peripherals.LowPower.LpCoreInterrupt);
-        Assert.True(bus.Peripherals.LowPower.LpCoreWakeRequested);
+        Assert.True(bus.Peripherals.LowPower.LpCoreWakes);
         bus.Write32(LpIo + 0x20, 1u << 2);
         Assert.False(bus.Peripherals.LowPower.LpCoreInterrupt);
     }

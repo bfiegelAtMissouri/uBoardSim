@@ -1,0 +1,78 @@
+XIAO ESP32C3, UhciFrames (Arduino-ESP32 3.3.12), nothing wired.
+
+UhciFrames
+opened, ending frames when idle: 0=908 24=810810 6c=dcdbc0 70=dddbdb 74=dedb11 78=dfdb13 7c=80 80=2007170
+10 bytes: sent after 119 us, 1 events
+  476 us: 10 bytes at 0, the end
+  the first: 00 07 0e 15 1c 23 2a 31 38 3f
+  10 bytes, their sum 44db1823, UHCI INT_RAW 3
+300 bytes: sent after 1729 us, 1 events
+  3279 us: 300 bytes at 0, the end
+  the first: 00 07 0e 15 1c 23 2a 31 38 3f 46 4d 54 5b 62 69 70 77 7e 85 8c 93 9a a1
+  300 bytes, their sum c672041a, UHCI INT_RAW 3
+1000 bytes: sent after 8728 us, 1 events
+  10278 us: 1000 bytes at 0, the end
+  the first: 00 07 0e 15 1c 23 2a 31 38 3f 46 4d 54 5b 62 69 70 77 7e 85 8c 93 9a a1
+  1000 bytes, their sum e82d89ac, UHCI INT_RAW 3
+100 bytes with RX_IDLE_THRHD 1000: sent after 33 us, 1 events
+  2022 us: 100 bytes at 0, the end
+  the first: 00 07 0e 15 1c 23 2a 31 38 3f 46 4d 54 5b 62 69 70 77 7e 85 8c 93 9a a1
+  100 bytes, their sum 70843c5e, UHCI INT_RAW 3
+20 bytes without a receiver: 20 in the FIFO
+then a receiver: sent after 19 us, 1 events
+  4711 us: 19 bytes at 0, the end
+  the first: 00 07 0e 15 1c 23 2a 31 38 3f 46 4d 54 5b 62 69 70 77 7e
+  19 bytes, their sum 1006181f, UHCI INT_RAW 3
+and 5 more: sent after 18 us, 0 events
+  0 bytes, their sum 00000000, UHCI INT_RAW 1
+50 and 60 bytes: sent after 51 us, 1 events
+  1381 us: 110 bytes at 0, the end
+  the first: 00 07 0e 15 1c 23 2a 31 38 3f 46 4d 54 5b 62 69 70 77 7e 85 8c 93 9a a1
+  110 bytes, their sum dc5fac81, UHCI INT_RAW 3
+opened, ending frames after 16 bytes: 0=a08 24=810810 6c=dcdbc0 70=dddbdb 74=dedb11 78=dfdb13 7c=10 80=2007170
+40 bytes: sent after 94 us, 1 events
+  251 us: 16 bytes at 0, the end
+  the first: 00 07 0e 15 1c 23 2a 31 38 3f 46 4d 54 5b 62 69
+  16 bytes, their sum 417b1038, UHCI INT_RAW b
+16 bytes: sent after 26 us, 1 events
+  173 us: 15 bytes at 0, the end
+  the first: 00 07 0e 15 1c 23 2a 31 38 3f 46 4d 54 5b 62
+  15 bytes, their sum c00c3a51, UHCI INT_RAW 1
+opened, ending frames at a break: 0=1808 24=810810 6c=dcdbc0 70=dddbdb 74=dedb11 78=dfdb13 7c=80 80=2007170
+12 bytes: sent after 99 us, 0 events
+  0 bytes, their sum 00000000, UHCI INT_RAW 3
+and a break: sent after 99 us, 1 events
+  4943 us: 12 bytes at 0, the end
+  the first: 00 07 0e 15 1c 23 2a 31 38 3f 46 4d
+  12 bytes, their sum 7a75a42a, UHCI INT_RAW 2
+left in the FIFO:
+as the driver sets it: 01 c0 db 11 13 02
+every escape: 01 db dc db dd db de db df 02
+and separators: c0 01 db dc db dd db de db df 02 c0
+INT_RAW 1
+a frame there and back: sent after 51 us, 1 events
+  175 us: 6 bytes at 0, the end
+  the first: 01 c0 db 11 13 02
+  6 bytes, their sum 0caa48c4, UHCI INT_RAW 3
+a quick packet without a header: c0 41 c0
+one with a header, 5 bytes: c0 81 50 00 2e 41 42 43 44 00 c0
+one with a CRC, 5 bytes: c0 c1 50 00 ee 41 42 43 44 00 5b 91 c0
+with headers: 0=de8 4=11 14=3b 20=ff 24=810810 2c=11dbc001 34=50c1 38=44434241 6c=dcdbc0 70=dddbdb 74=dedb11 78=dfdb13 7c=80 80=2007170
+a packet received: sent after 0 us, 1 events
+  127 us: 2048 bytes at 0
+  the first: 80 50 00 2f 41 42 43 44 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  2048 bytes, their sum 9e8621c1, UHCI INT_RAW 13
+  STATE0 4, RX_HEAD 2f005080
+uhci_receive: ESP_ERR_INVALID_STATE
+a packet received: sent after 0 us, 1 events
+  501 us: 2048 bytes at 0
+  the first: c1 50 00 ee 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  2048 bytes, their sum cc14df5d, UHCI INT_RAW 13
+  STATE0 8, RX_HEAD ee0050c1
+uhci_receive: ESP_ERR_INVALID_STATE
+a packet received: sent after 0 us, 1 events
+  491 us: 2048 bytes at 0
+  the first: c5 50 00 ea 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  2048 bytes, their sum 35f22cd5, UHCI INT_RAW 13
+  STATE0 8, RX_HEAD ea0050c5
+end

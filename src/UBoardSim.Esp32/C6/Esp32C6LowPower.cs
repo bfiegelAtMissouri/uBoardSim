@@ -13,7 +13,7 @@ namespace UBoardSim.Esp32.C6;
 /// <summary>
 /// The ESP32-C6's low-power system blocks at 0x600B0000 to 0x600B3FFF, which keep their state through a reset of the
 /// HP system (only a power-on or RTC reset starts them anew), given by their offsets from 0x600B0000: PMU (0x0000),
-/// LP_CLKRST (0x0400), RTC_TIMER (0x0C00), LP_AON (0x1000), LP_UART (0x1400) and LP_I2C (0x1800) as register memory,
+/// LP_CLKRST (0x0400), RTC_TIMER (0x0C00), LP_AON (0x1000),
 /// RTC_WDT (0x1C00), LP_IO (0x2000), I2C_ANA_MST's LP copy (0x2400), LPPERI (0x2800), and LP_ANA_PERI (0x2C00). The
 /// eFuse controller at 0x0800 is a separate device. The registers start at the reset values of ESP-IDF's headers and
 /// hold what is written, except:
@@ -76,6 +76,7 @@ public sealed partial class Esp32C6LowPower : EspDevice
 
     public Esp32C6LowPower()
     {
+        ConnectBuses();
         // The nonzero reset values of the blocks' fields in ESP-IDF's headers, by offset from 0x600B0000.
         (uint Offset, uint Value)[] resets =
         [
@@ -144,15 +145,27 @@ public sealed partial class Esp32C6LowPower : EspDevice
 
     bool WatchdogUnlocked => WatchdogKey == Get(WatchdogProtect);
 
-    /// <summary>The HP core asked the LP core to wake (HP_TRIGGER_LP with the HP wakeup source enabled); the LP core
-    /// clears it when it wakes.</summary>
-    public bool LpCoreWakeRequested { get; set; }
+    /// <summary>Whether a source that WAKEUP_EN enables wakes the LP core now: HP_TRIGGER_LP, the LP UART's edges, LP_IO, and the LP timer.
+    /// Each stays until the program clears it, and starts a core that sleeps before that again (tools/measurements/c6_low_power_buses).</summary>
+    public bool LpCoreWakes
+    {
+        get
+        {
+            uint sources = Get(LpCpuPower1) & 0xFFFF;
+            return 0 != sources && (0 != (sources & 1) && 0 != (Get(PmuLpInterruptRaw) & HpSoftwareTrigger) || 0 != (sources & 1u << 1) && uartWakes
+                || 0 != (sources & WakeLpCoreByPin) && PinWakesLpCore || 0 != (sources & 1u << 4) && 0 != (Get(TimerLpInterruptRaw) & TargetReached));
+        }
+    }
+
+    /// <summary>The LP core starts to run (PMU_LP_CPU_WAKEUP_INT).</summary>
+    public void LpCoreWoke() => Set(PmuLpInterruptRaw, Get(PmuLpInterruptRaw) | 1u << 20);
 
     /// <summary>The LP core asked to sleep (SLEEP_REQ); the LP core clears it when it stops.</summary>
     public bool LpCoreSleepRequested { get; set; }
 
-    /// <summary>The LP core's interrupt line: its PMU interrupt (PMU_LP_INT_RAW and PMU_LP_INT_ENA), the LP timer's, and LP_IO's.</summary>
-    public bool LpCoreInterrupt => PmuLpInterrupt || TimerLpInterrupt || PinLpInterrupt;
+    /// <summary>The LP core's interrupt line: its PMU interrupt (PMU_LP_INT_RAW and PMU_LP_INT_ENA), the LP timer's, LP_IO's,
+    /// the LP UART's, and the LP I2C's.</summary>
+    public bool LpCoreInterrupt => PmuLpInterrupt || TimerLpInterrupt || PinLpInterrupt || 0 != (Uart.InterruptSources | I2c.InterruptSources);
 
     bool PmuLpInterrupt => 0 != (Get(PmuLpInterruptRaw) & Get(PmuLpInterruptEnable));
 
@@ -213,7 +226,7 @@ public sealed partial class Esp32C6LowPower : EspDevice
         RandomData => NextRandom(),
         PmuInterruptStatus => Get(PmuInterruptRaw) & Get(PmuInterruptEnable),
         PmuLpInterruptStatus => Get(PmuLpInterruptRaw) & Get(PmuLpInterruptEnable),
-        LpInterruptSource => (PmuLpInterrupt ? 1u << 5 : 0) | (TimerLpInterrupt ? 1u << 3 : 0) | (PinLpInterrupt ? 1u : 0),
+        LpInterruptSource => (PmuLpInterrupt ? 1u << 5 : 0) | (TimerLpInterrupt ? 1u << 3 : 0) | (0 != Uart.InterruptSources ? 1u << 2 : 0) | (0 != I2c.InterruptSources ? 1u << 1 : 0) | (PinLpInterrupt ? 1u : 0),
         LowPowerInput => LowPowerLevels,
         LowPowerStatusInterrupt => Get(LowPowerStatus),
         TimerInterruptStatus => Get(TimerInterruptRaw) & Get(TimerInterruptEnable),
@@ -279,11 +292,7 @@ public sealed partial class Esp32C6LowPower : EspDevice
                 }
                 break;
             case CpuCommunication:
-                if (0 != (value & (1u << 31)))
-                {
-                    Set(PmuLpInterruptRaw, Get(PmuLpInterruptRaw) | HpSoftwareTrigger);
-                    if (0 != (Get(LpCpuPower1) & 1)) LpCoreWakeRequested = true;
-                }
+                if (0 != (value & (1u << 31))) Set(PmuLpInterruptRaw, Get(PmuLpInterruptRaw) | HpSoftwareTrigger);
                 if (0 != (value & (1u << 30)))
                 {
                     Set(PmuInterruptRaw, Get(PmuInterruptRaw) | SoftwareInterrupt);
@@ -300,6 +309,8 @@ public sealed partial class Esp32C6LowPower : EspDevice
                 or RefusalCause: break;
             case TimerInterruptClear: Set(TimerInterruptRaw, Get(TimerInterruptRaw) & ~value); break;
             case TimerLpInterruptClear: Set(TimerLpInterruptRaw, Get(TimerLpInterruptRaw) & ~value); break;
+            case PeripheralReset: ResetPeripherals(value); break;
+            case UartWakeControl: WriteUartWakeControl(value); break;
             case LowPowerPins:
                 Set(offset, value);
                 ChangePads();

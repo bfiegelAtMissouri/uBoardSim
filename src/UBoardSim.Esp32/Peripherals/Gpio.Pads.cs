@@ -11,6 +11,11 @@ namespace UBoardSim.Esp32.Peripherals;
 /// levels, and those whose peripheral does not enable the pad.</summary>
 public sealed record IdleSignals(ulong[] High, ulong[] Disabled);
 
+/// <summary>The pads that a chip's low-power system has taken, a bit for each pin: its pins, those that carry a low-power peripheral's
+/// signal and not the pin controller's output, and what the controller sets for them.</summary>
+public readonly record struct LowPowerPads(ulong Pins, ulong Signals, ulong Enable, ulong Output, ulong PullUps, ulong PullDowns, ulong OpenDrain,
+    ulong Inputs);
+
 /// <summary>
 /// The pads between the pins and the matrix: the input enable (<see cref="ReadsInputEnable"/>), the hold that keeps a pad as it
 /// is whatever the registers say (<see cref="SetHold"/>), and the levels of signals without a model (<see cref="Idle"/>).
@@ -32,19 +37,21 @@ public sealed partial class Gpio
     public IdleSignals? Idle { get; init; }
 
     /// <summary>Whether what is on the pin reaches GPIO_IN, the interrupts, and the matrix.</summary>
-    public bool InputEnabled(int pin) => 0 != (inputEnables & 1ul << pin);
+    public bool InputEnabled(int pin) => 0 != (InputEnables & 1ul << pin);
+
+    ulong InputEnables => 0 == lowPower.Pins ? inputEnables : inputEnables & ~lowPower.Pins | lowPower.Inputs;
 
     // A pad's pulls, but for a hold's.
-    ulong OwnPullUps => pullUp & ~lowPowerPins | lowPowerPullUps;
+    ulong OwnPullUps => pullUp & ~lowPower.Pins | lowPower.PullUps;
 
-    ulong OwnPullDowns => pullDown & ~lowPowerPins | lowPowerPullDowns;
+    ulong OwnPullDowns => pullDown & ~lowPower.Pins | lowPower.PullDowns;
 
     ulong PullUps => OwnPullUps & ~padHold | heldPullUps;
 
     ulong PullDowns => OwnPullDowns & ~padHold | heldPullDowns;
 
     // The pins that carry a peripheral's signal, not GPIO_OUT.
-    ulong CarryingPins => signalPins & ~padHold & ~rtcEnable & ~lowPowerPins;
+    ulong CarryingPins => (signalPins & ~lowPower.Pins | lowPower.Signals) & ~padHold & ~rtcEnable;
 
     /// <summary>The chip sleeps deeply without power for the settings of its digital pads: these are neither driven nor pulled, but for what
     /// a pad's hold keeps.</summary>
@@ -55,17 +62,16 @@ public sealed partial class Gpio
         Resolve(PinMask);
     }
 
-    // The pins that are the low-power system's own, and what it gives their pads.
-    ulong lowPowerPins, lowPowerPullUps, lowPowerPullDowns;
+    LowPowerPads lowPower;
 
-    /// <summary>Gives <paramref name="pins"/> to the low-power system's pin controller, whose outputs, pulls, and open-drain settings
-    /// their pads take instead of IO_MUX's and the matrix's.</summary>
-    public void SetLowPowerPads(ulong pins, ulong enable, ulong output, ulong pullUps, ulong pullDowns, ulong openDrain)
+    /// <summary>Gives pins to the low-power system, whose settings their pads take instead of IO_MUX's and the matrix's. A pin that carries
+    /// a low-power peripheral's signal has it from <see cref="DirectOutput"/>.</summary>
+    public void SetLowPowerPads(LowPowerPads pads)
     {
-        ulong oldOutput = Output, oldEnable = Enable, changed = pins | lowPowerPins;
-        (lowPowerPins, lowPowerPullUps, lowPowerPullDowns) = (pins, pullUps, pullDowns);
-        rtcEnable = enable & ~(openDrain & output);
-        rtcOutput = output;
+        ulong oldOutput = Output, oldEnable = Enable, changed = pads.Pins | lowPower.Pins;
+        lowPower = pads;
+        rtcEnable = pads.Enable & ~pads.Signals & ~(pads.OpenDrain & pads.Output);
+        rtcOutput = pads.Output;
         routesChanged = true;
         Drive(oldOutput, oldEnable);
         Resolve(changed);
@@ -83,6 +89,11 @@ public sealed partial class Gpio
     {
         ulong bit = 1ul << pin;
         if (on == (0 != (inputEnables & bit))) return;
+        if (0 != (lowPower.Pins & bit))
+        {
+            inputEnables ^= bit;
+            return;
+        }
         bool high = 0 != (Filtered(InputWithSignals()) & bit);
         if (!on && high) NoteEdge(pin, false);
         inputEnables ^= bit;

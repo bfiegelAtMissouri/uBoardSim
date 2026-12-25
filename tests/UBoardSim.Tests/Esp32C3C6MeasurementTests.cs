@@ -256,6 +256,46 @@ public partial class Esp32C3C6MeasurementTests
         Compare(Lines(FeatherMeasurement.Printed("c3_c6_fast_gpio", Printout(chip))), Lines(Run(chip, "FastGpio", 4)), n => 1000 < n ? n / 100 : 0);
     }
 
+    [Theory(DisplayName = Boards + "UHCI carries a UART's bytes by DMA, ends frames when idle, by length, and at a break, and escapes them, as the real ones do")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void UhciFrames(string chip) =>
+        // The hang and start interrupts after bytes that a stopped channel left behind, on the C3 (INT_RAW b and 1); and when the driver
+        // reports a bad packet as a full buffer.
+        Compare([.. FeatherMeasurement.Printed("c3_c6_uhci", Printout(chip)).Skip(2)], Run(chip, "UhciFrames"), t => 4000 < t ? 500 : 15 < t ? 40 : 10 < t ? 4 : 0,
+            line => "c3" == chip && line.Contains("15 bytes, their sum") || line.EndsWith("UHCI INT_RAW b") || line.Contains("2048 bytes at"));
+
+    [Theory(DisplayName = Boards + "UHCI's packets with headers, checksums, sequence numbers, and CRCs are taken and refused as on the real ones")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void UhciPackets(string chip) =>
+        Compare([.. FeatherMeasurement.Printed("c3_c6_uhci", Printout(chip, "packets_")).Skip(2)], Run(chip, "UhciPackets"), _ => 0);
+
+    [Theory(DisplayName = Boards + "SCL_RST_SLV_EN clears an I2C bus with the real ones' pulses, and its bit clears itself")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void BusClear(string chip)
+    {
+        // Pulses that never end stop at any moment, so what SCL does next, and the state in SR, depend on that moment.
+        static string[] Lines(string[] lines) => [.. lines.Select(line => Regex.Replace(line, ", SR [0-9a-f]+$", ""))
+            .Select((line, n) => 0 < n && Regex.IsMatch(lines[n - 1], " 0 pulses| 1 pulses|9 pulses, CONF_UPGATE 0") || 1 < n && line.Contains("SCL and SDA") && lines[n - 3].Contains("CONF_UPGATE 0") ? "" : line)];
+        Compare(Lines([.. FeatherMeasurement.Printed("c3_c6_i2c_clear", Printout(chip)).Skip(2)]), Lines(Run(chip, "BusClear")), t => 100 < t ? 15 : 3);
+    }
+
+    /// <summary>The printout without what is known to differ: the low-power clock (16.2 MHz on the board and 17.5 here), the order in which
+    /// a UART's FIFO keeps characters after it overflows, status bits of unused modem lines, and LP_IO's interrupt left by the pins.</summary>
+    static string[] LowPowerLines(string[] lines) => [.. lines.Where(line => !line.StartsWith("received '") || 20 > line.Length)
+        .Select(line => Regex.Replace(line, @"CLKDIV [0-9a-f]+", "CLKDIV"))
+        .Select(line => line.StartsWith("LP UART a") ? Regex.Replace(line, @"\b(4|c|14)=[0-9a-f]+", "$1") : line)
+        .Select(line => Regex.Replace(line, @"(STATUS|LP_IO_STATUS|LPPERI_INTERRUPT_SOURCE) [0-9a-f]+", "$1"))
+        .Select(line => Regex.Replace(line, "^(cleared): .*", "$1"))
+        .Select(line => Regex.Replace(line, @"(: )\d+( edges, in 0.1 us: \d+).*", "$1$2"))];
+
+    [Fact(DisplayName = "ESP32-C6: the low-power UART and I2C send, receive, interrupt, and wake the low-power core as the real ones do")]
+    public void LowPowerBuses() =>
+        Compare(LowPowerLines([.. FeatherMeasurement.Printed("c6_low_power_buses", Printout("c6")).Skip(2)]), LowPowerLines(Run("c6", "LowPowerBuses")),
+            number => 100 < number ? 0.12 * number : 30 < number ? 6 : 1);
+
     [Fact(DisplayName = "ESP32-C3: a program sleeps deeply, wakes by the timer, and counts its boots in the RTC memory")]
     public void DeepSleep()
     {

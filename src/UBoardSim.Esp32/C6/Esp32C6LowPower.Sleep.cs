@@ -132,6 +132,7 @@ public sealed partial class Esp32C6LowPower
         foreach (var wakeup in UartWakeups.Values) heard |= wakeup.PinChanged(pin, level);
         if (0 != heard && Sleeping) EndSleep(heard);
         LookAtPin(pin, level);
+        CountWakeupEdge(pin, level);
         CheckWake();
     }
 
@@ -148,8 +149,6 @@ public sealed partial class Esp32C6LowPower
         if (Target(TimerTarget1) is ulong second && before < second && slowTicks >= second)
         {
             Set(TimerLpInterruptRaw, Get(TimerLpInterruptRaw) | TargetReached);
-            // WAKEUP_EN's bit 4: the LP timer.
-            if (0 != (Get(LpCpuPower1) & 1u << 4)) LpCoreWakeRequested = true;
         }
     }
 

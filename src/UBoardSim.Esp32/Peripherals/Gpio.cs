@@ -112,9 +112,9 @@ public sealed partial class Gpio : EspDevice
         externalMask = old.externalMask;
         externalLevels = old.externalLevels;
         if (!samplesStraps) (padHold, heldEnables, heldLevels, heldPullUps, heldPullDowns) = (old.padHold, old.heldEnables, old.heldLevels, old.heldPullUps, old.heldPullDowns);
-        if (!samplesStraps && 0 != old.lowPowerPins)
+        if (!samplesStraps && 0 != old.lowPower.Pins)
         {
-            (lowPowerPins, lowPowerPullUps, lowPowerPullDowns) = (old.lowPowerPins, old.lowPowerPullUps, old.lowPowerPullDowns);
+            lowPower = old.lowPower;
             (rtcEnable, rtcOutput) = (old.rtcEnable, old.rtcOutput);
         }
         Drive(Output, Enable);
@@ -423,8 +423,8 @@ public sealed partial class Gpio : EspDevice
             case 0x20: return (uint)digitalEnable;
             case 0x2C: return (uint)(digitalEnable >> 32);
             case 0x38: return SampledStrap;
-            case 0x3C: return (uint)(Filtered(InputWithSignals()) & inputEnables);
-            case 0x40: return (uint)((Filtered(InputWithSignals()) & inputEnables) >> 32);
+            case 0x3C: return (uint)(Filtered(InputWithSignals()) & InputEnables);
+            case 0x40: return (uint)((Filtered(InputWithSignals()) & InputEnables) >> 32);
             case 0x44: return (uint)StatusNow;
             case 0x50: return (uint)(StatusNow >> 32);
             case 0x5C: case 0x60: case 0x64: return (uint)(StatusNow & interruptEnables[(offset - 0x5C) / 4]);
@@ -503,7 +503,7 @@ public sealed partial class Gpio : EspDevice
     {
         ulong output = digitalOutput ^ (outputInverts & ~signalPins), enable = digitalEnable ^ (enableInverts & ~signalPins);
         output = (output & ~rtcEnable) | (rtcOutput & rtcEnable);
-        enable = enable & ~lowPowerPins | rtcEnable;
+        enable = enable & ~lowPower.Pins | rtcEnable;
         Output = (output & ~padHold) | heldLevels;
         Enable = (enable & ~padHold) | heldEnables;
         {

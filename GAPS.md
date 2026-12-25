@@ -1744,7 +1744,7 @@ them reach the classes.
   restarts, and an ESP-IDF v6.0 program drives GPIO, LEDC, I2C, SPI2 with and without DMA, the RMT, and the ADC on the
   XIAO's pins; `XiaoEsp32C3` is the board, which the app opens in a window with its USB Serial/JTAG console and a GDB
   server (`RiscVGdbStub`). Not built:
-  - Peripherals: UHCI, the Wi-Fi and Bluetooth radios (a program has both through `BoardRadio`, at the driver's
+  - Peripherals: the Wi-Fi and Bluetooth radios (a program has both through `BoardRadio`, at the driver's
     functions), Assist Debug, and Permission Control. They are register memory. The GDMA serves SPI2, I2S, AES, SHA,
     copies from memory to memory, and the ADC's continuous conversions. External memory encryption (XTS_AES) is storage, as on the S3 (S3-10).
   - What a computer sends the ROM in download boot mode, which GPIO9 low at a reset selects (GPIO2 is not sampled); the triggers (tselect to
@@ -1781,6 +1781,11 @@ them reach the classes.
     ESP-IDF's hello_world does not), in the app's window or elsewhere, and Espressif's riscv32-esp-elf-gdb against
     `RiscVGdbStub` with a program's ELF file (see D2 and D6). A program built from an ELF file for the C3 declares chip
     revision v1.99 as its highest, which is not checked against ESP-IDF.
+  - Measured on the same boards (`tools/measurements/c3_c6_uhci`): UHCI, for the ESP32-S3 too. Taken, not measured: the time the DMA needs
+    for bytes that waited before it started (4 APB cycles each), and a frame's start after a break. The FIFO timeouts of HUNG_CONF and the
+    values of STATE0 inside a frame are not modeled.
+  - Measured on the same boards (`tools/measurements/c3_c6_i2c_clear`): SCL_SP_CONF's pulses that free an I2C bus. What SCL does when a
+    program stops them halfway depends on the moment and is only roughly the same. The ESP32-S3 makes a STOP instead (S3's I2C).
   - Measured on a XIAO ESP32C3 and an ESP32-C6 (`tools/measurements/c3_c6_fast_gpio`): the dedicated GPIO's CSRs, when a pin's change comes
     back to them (5 CPU cycles after the write on the C3, 6 on the C6), and the pulses the glitch filters drop. Not modeled: with no filter,
     a pulse of one CPU cycle (6.25 ns) never sets the C6's GPIO_STATUS, and one in 50 missed the C3's. GPIO_IN's own delay and the time by
@@ -1805,10 +1810,9 @@ them reach the classes.
   peripherals on the DevKitC-1, its RMT frame lighting the RGB LED on GPIO8. The LP core (`Esp32C6LpCore`) runs from LP
   SRAM when the HP core wakes it through the PMU, and ESP-IDF's LP core build_system example computes its sum on it.
   `XiaoEsp32C6` and `Esp32C6DevKitC1` are the boards, and `RiscVGdbStub` serves the HP core to GDB. Not built:
-  - Peripherals: PARL_IO, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART and LP I2C,
-    Assist Debug, the TEE and APM permission blocks, and
+  - Peripherals: PARL_IO, SOC_ETM (and LEDC's ETM events and tasks), Assist Debug, the TEE and APM permission blocks, and
     the super watchdog. They are register memory. The GDMA serves SPI2, I2S, AES, SHA, copies from memory to memory, and
-    the ADC's continuous conversions. LEDC, the RMT, SPI2, I2S, the sigma-delta modulator, I2C0, PCNT, MCPWM, and the UARTs
+    the ADC's continuous conversions, and UHCI. LEDC, the RMT, SPI2, I2S, the sigma-delta modulator, I2C0, PCNT, MCPWM, and the UARTs
     (`Esp32C6Uart` lists what it leaves out) reach the pins.
   - The radio: Wi-Fi and Bluetooth LE work at the driver's and controller's edges, with the S3's gaps (S3-24, S3-26), for compiled
     programs with their symbol table: no table is kept for CircuitPython's C6 images. The calibrations Espressif's code starts read as
@@ -1824,8 +1828,11 @@ them reach the classes.
   - Unchecked against the C6: MCPWM (the S3's model, clocked by PCR_PWM_CLK_CONF, and its
     values after a reset); SPI2 and I2C0 on their lines; and the fast RC oscillator's frequency, about 16.2 MHz on the
     board measured and 17.5 here.
-  - The LP core's interrupts by the LP UART, LP I2C, and the radio, and its wakeups by the LP UART and ETM (the LP timer's and LP IO's follow
-    the headers, unmeasured); its debug module; the stall and clock gating of its sleep flow; the PMU's power states in light sleep (see E1);
+  - The LP UART and LP I2C are measured (`tools/measurements/c6_low_power_buses`). They differ from the board in this: the fast RC
+    oscillator that clocks them (16.2 MHz there, 17.5 here), the order of the characters that a full FIFO keeps after it overflows (the
+    board reads its memory as a ring with 4 characters taken ahead), the raw interrupts and status bits of CTS and DSR, and SCL's slow rise
+    on the pads' weak pull-ups, which makes the bus 5 to 10 % slower on the board.
+  - The LP core's interrupt by the radio and its wakeup by the ETM (the LP timer's and LP IO's follow the headers, unmeasured); its debug module; the stall and clock gating of its sleep flow; the PMU's power states in light sleep (see E1);
     delegation of interrupts to user mode (mideleg holds its value, and the user trap CSRs never take a trap); what a computer sends the
     ROM in download boot mode; the triggers, debug mode, and PMP and PMA checks; and the performance counter's events other than CYCLE.
   - Unchecked against the C6: whether INTPRI's controller registers (section 1.6.2 names them) are the same registers
@@ -1906,8 +1913,7 @@ What the simulator's own code still needs, first to last. Items 1 to 6 need no b
 and move up when it comes. What a student sees comes before small differences in timing.
 
 1. What the check of every chip's blocks (docs/reference/features.md) found missing that a program can meet, on the chips at hand: the
-   C6's LP UART and LP I2C, and the LP core's other interrupts; its parallel IO and event matrix; UHCI on it and the C3; and Wi-Fi's
-   promiscuous mode. It comes first so that what a program would meet is done before the smaller differences in the items after it.
+   C6's parallel IO and event matrix, and Wi-Fi's promiscuous mode. It comes first so that what a program would meet is done before the smaller differences in the items after it.
 2. The Picos: what is left of the RP and RP2350 entries, small differences in timing and settings that few programs use; as they come up.
 3. The ESP32-S3: the other S3 entries.
 4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.

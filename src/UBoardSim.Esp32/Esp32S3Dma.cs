@@ -94,7 +94,12 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
             if (GatherOut(shaOut, shaBytes, data)) sha.RunDma(data.ToArray());
             InterruptsDirty = true;
         }
-        ServiceUhci(false, true);
+        if (0 <= Peripherals.Uhci.LinkedUart)
+        {
+            var uart = Peripherals.Uart[Peripherals.Uhci.LinkedUart];
+            SendUhci(uart);
+            Peripherals.Uhci.AfterMoving(uart.Pending, () => ReceiveUhci(uart, false, uart.LineIdle, true));
+        }
         var aes = Peripherals.Aes;
         if (aes.DmaBlocksPending is int blocks && gdma.OutFor(DmaTriggerAes) is { } aesOut
             && gdma.InFor(DmaTriggerAes) is { } aesIn)
@@ -132,33 +137,32 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     /// <summary>GDMA peripheral selection of UHCI0.</summary>
     const uint DmaTriggerUhci = 2;
 
-    /// <summary>
-    /// Moves UHCI0's data: frames from its OUT channel, encoded, out through the linked UART; and the bytes the UART
-    /// has received, when an IN channel is running, decoded into it. <paramref name="lineBreak"/>: the UART has just
-    /// received a break. <paramref name="idle"/>: no byte is following on the line.
-    /// </summary>
-    void ServiceUhci(bool lineBreak, bool idle)
+    /// <summary>Fills a UART's transmit FIFO with frames from UHCI0's OUT channel, encoded.</summary>
+    void SendUhci(Uart uart)
     {
-        var uhci = Peripherals.Uhci;
-        int linked = uhci.LinkedUart;
-        if (0 > linked) return;
-        var uart = Peripherals.Uart[linked];
-        var gdma = Peripherals.Gdma;
-        for (int frames = 0; 64 > frames && gdma.OutFor(DmaTriggerUhci) is { } output; ++frames)
+        while (0 < uart.TransmitRoom && Peripherals.Gdma.OutFor(DmaTriggerUhci) is { } output)
         {
-            byte[] data = GatherStream(output, 4096, true, out bool endOfFrame);
+            byte[] data = GatherStream(output, uart.TransmitRoom, true, out bool endOfFrame);
             if (0 == data.Length && !endOfFrame) break;
-            uart.SendStream(uhci.Encode(data, endOfFrame));
+            uart.SendStream(Peripherals.Uhci.Encode(data, endOfFrame));
             InterruptsDirty = true;
         }
-        if (gdma.InFor(DmaTriggerUhci) is { } input)
-        {
-            byte[] received = uart.TakeReceived();
-            if (0 == received.Length && !lineBreak && !idle) return;
-            foreach (var frame in uhci.Decode(received, idle, lineBreak))
-                ScatterFrame(input, frame.Data, frame.EndOfFrame, frame.Error);
-            InterruptsDirty = true;
-        }
+    }
+
+    /// <summary>
+    /// Stores the bytes a UART has received, decoded, through UHCI0's IN channel when it is running. <paramref name="lineBreak"/>: the
+    /// UART has just received a break. <paramref name="idle"/>: the line has been idle. <paramref name="starting"/>: the channel has just
+    /// started.
+    /// </summary>
+    void ReceiveUhci(Uart uart, bool lineBreak, bool idle, bool starting = false)
+    {
+        if (Peripherals.Gdma.InFor(DmaTriggerUhci) is not { } input) return;
+        byte[] received = uart.TakeReceived();
+        if (0 == received.Length && !lineBreak && !idle) return;
+        var uhci = Peripherals.Uhci;
+        foreach (var frame in uhci.Decode(received, idle, lineBreak, starting))
+            ScatterFrame(input, frame.Data, frame.EndOfFrame, frame.Error);
+        InterruptsDirty = true;
     }
 
     /// <summary>GDMA peripheral selection of the AES accelerator.</summary>
@@ -176,7 +180,18 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     {
         Peripherals.Gpio.CatchUp = FlushTicks;
         Peripherals.Rtc.Ulp.Memory = RtcSlow;
-        foreach (var uart in Peripherals.Uart) uart.Received = ServiceUhci;
+        for (int n = 0; Peripherals.Uart.Length > n; ++n)
+        {
+            var (number, uart) = (n, Peripherals.Uart[n]);
+            uart.Received = (lineBreak, idle) =>
+            {
+                if (number == Peripherals.Uhci.LinkedUart) ReceiveUhci(uart, lineBreak, idle);
+            };
+            uart.TransmitRoomMade = () =>
+            {
+                if (number == Peripherals.Uhci.LinkedUart) SendUhci(uart);
+            };
+        }
         Peripherals.Uhci.Transmit = bytes =>
         {
             int linked = Peripherals.Uhci.LinkedUart;

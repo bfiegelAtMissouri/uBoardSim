@@ -46,7 +46,7 @@ public sealed class Esp32C3Peripherals
     public const ulong RtcSlowHz = 136_000;
 
     // Interrupt sources, numbered by the order of the INTERRUPT_CORE0 map registers (Table 8.3-1).
-    public const int SourceGpio = 16, SourceSpi2 = 19, SourceUart0 = 21, SourceUart1 = 22, SourceLedc = 23,
+    public const int SourceUhci0 = 15, SourceGpio = 16, SourceSpi2 = 19, SourceUart0 = 21, SourceUart1 = 22, SourceLedc = 23,
         SourceI2s = 20, SourceEfuse = 24, SourceTwai = 25, SourceUsbSerialJtag = 26, SourceRtcCore = 27, SourceRmt = 28, SourceI2c0 = 29, SourceTg0T0 = 32, SourceTg0Wdt = 33,
         SourceTg1T0 = 34, SourceTg1Wdt = 35, SourceSystimerT0 = 37, SourceAdc = 43, SourceDma0 = 44, SourceRsa = 47, SourceAes = 48, SourceSha = 49,
         SourceFromCpu0 = 50;
@@ -138,11 +138,12 @@ public sealed class Esp32C3Peripherals
     public readonly Hmac Hmac;
     public readonly DigitalSignature DigitalSignature;
     public readonly Ledc Ledc = new(LedcLayout.Esp32C3);
-    public readonly I2c I2c = new() { OnLines = true };
+    public readonly I2c I2c = new() { OnLines = true, Clearing = I2c.BusClearing.PulsesAtUpdate };
     public readonly GpSpi Spi2 = new() { RawWritable = true, Timed = true, RepeatsWholeByte = true, LeastBitFirst = (1u << 26, 1u << 25), LinesSwapped = (0, 0) };
     public readonly Twai Twai = new(TwaiLayout.Esp32C3);
     public readonly Gdma Gdma = new(GdmaLayout.Esp32C3);
     /// <summary>What the GDMA moves data for.</summary>
+    public readonly Uhci Uhci = new() { NoSetRegister = true };
     public readonly GdmaClients GdmaClients;
     public readonly I2s I2s = new() { DateValue = 0x0200_7220 };
     public readonly SigmaDelta SigmaDelta = new(SigmaDeltaSignal0, 4, Esp32C3ResetValues.SigmaDelta);
@@ -226,7 +227,7 @@ public sealed class Esp32C3Peripherals
         Efuse = efuse ?? NewEfuse(mac);
         Hmac = new Hmac(Efuse);
         DigitalSignature = new DigitalSignature(Hmac);
-        GdmaClients = new(Spi2, Sha, Aes, Esp32C3EngineTimes.Copy);
+        GdmaClients = new(Spi2, Sha, Aes, Uhci, Uart, Esp32C3EngineTimes.Copy);
         Rtc = rtc ?? new RtcControl { RcSlowHz = RtcSlowHz };
         I2cMaster = new() { TransactionTicks = () => Esp32C3EngineTimes.AnalogBusTransaction(ApbHz) };
         Adc = new(AdcStreamLayout.Esp32C3, AdcCalibration.Esp32C3, (unit, channel) => 1 == unit ? (5 > channel ? channel : -1) : (0 == channel ? 5 : -1))
@@ -327,6 +328,7 @@ public sealed class Esp32C3Peripherals
             new(0x3E, "HMAC", Hmac, []),
             new(0x19, "LEDC", Ledc, [SourceLedc]),
             new(0x13, "I2C0", I2c, [SourceI2c0]),
+            new(0x14, "UHCI0", Uhci, [SourceUhci0]),
             new(0x24, "SPI2", Spi2, [SourceSpi2]),
             new(0x2B, "TWAI", Twai, [SourceTwai]),
             new(0x3F, "GDMA", Gdma, [SourceDma0, SourceDma0 + 1, SourceDma0 + 2]),
@@ -382,7 +384,7 @@ public sealed class Esp32C3Peripherals
         return new ModuleGates(
         [
             On(0, 2, 0x00, Uart[0], Esp32C3ResetValues.Uart), On(0, 5, 0x10, Uart[1], Esp32C3ResetValues.Uart),
-            On(0, 6, 0x24, Spi2, Esp32C3ResetValues.Spi), On(0, 7, 0x13, I2c, Esp32C3ResetValues.I2c), On(0, 8, 0x14, Generic(0x14), Esp32C3ResetValues.Uhci),
+            On(0, 6, 0x24, Spi2, Esp32C3ResetValues.Spi), On(0, 7, 0x13, I2c, Esp32C3ResetValues.I2c), On(0, 8, 0x14, Uhci, Esp32C3ResetValues.Uhci),
             On(0, 9, 0x16, Rmt, Esp32C3ResetValues.Rmt), On(0, 11, 0x19, Ledc, Esp32C3ResetValues.Ledc), Group(0, 13, 0x1F), Group(1, 15, 0x20),
             On(0, 19, 0x2B, Twai), On(0, 21, 0x2D, I2s, Esp32C3ResetValues.I2s), On(0, 29, 0x23, Systimer),
             On(1, 1, 0x3A, Aes) with { InReset = () => System.InReset(1, 1) || System.InReset(1, Ds) },

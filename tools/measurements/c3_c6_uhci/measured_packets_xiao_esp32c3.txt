@@ -1,0 +1,18 @@
+XIAO ESP32C3, UhciPackets (Arduino-ESP32 3.3.12), nothing wired.
+
+UhciPackets
+no checks, unreliable:  1 events, 5 bytes whole, INT_RAW 3, STATE0 0, RX_HEAD af005000, in memory 41 42 43 44 45 00 00 00 00 00 00 00
+no checks, unreliable, header saved:  1 events, 9 bytes whole, INT_RAW 3, STATE0 0, RX_HEAD af005000, in memory 00 50 00 af 41 42 43 44 45 00 00 00
+no checks, reliable 0:  1 events, 5 bytes whole, INT_RAW 3, STATE0 0, RX_HEAD 2f005080, in memory 41 42 43 44 45 00 00 00 00 00 00 00
+no checks, idle EOF:  1 events, 5 bytes whole, INT_RAW 3, STATE0 0, RX_HEAD af005000, in memory 41 42 43 44 45 00 00 00 00 00 00 00
+no checks, without LEN_EOF_EN:  1 events, 256 bytes, INT_RAW 3, STATE0 4, RX_HEAD af005000, in memory 41 42 43 44 45 00 00 00 00 00 00 00
+checksum:  1 events, 5 bytes whole, INT_RAW 3, STATE0 0, RX_HEAD af005000, in memory 41 42 43 44 45 00 00 00 00 00 00 00
+sequence, unreliable:  1 events, 5 bytes whole, INT_RAW 3, STATE0 0, RX_HEAD af005000, in memory 41 42 43 44 45 00 00 00 00 00 00 00
+sequence, reliable 0:  1 events, 5 bytes whole, INT_RAW 3, STATE0 0, RX_HEAD 2f005080, in memory 41 42 43 44 45 00 00 00 00 00 00 00
+sequence, reliable 1:  1 events, 256 bytes, INT_RAW 3, STATE0 8, RX_HEAD 2e005081, in memory 00 00 00 00 00 00 00 00 00 00 00 00
+sequence, reliable 0 and 1:  1 events, 5 bytes whole, INT_RAW 3, STATE0 0, RX_HEAD 2f005080, in memory 41 42 43 44 45 00 00 00 00 00 00 00  1 events, 5 bytes whole, INT_RAW 3, STATE0 0, RX_HEAD 2e005081, in memory 41 42 43 44 45 00 00 00 00 00 00 00
+CRC enabled, packet without:  1 events, 5 bytes whole, INT_RAW 3, STATE0 0, RX_HEAD af005000, in memory 41 42 43 44 45 00 00 00 00 00 00 00
+CRC enabled, packet with:  1 events, 5 bytes whole, INT_RAW 3, STATE0 0, RX_HEAD 6f005040, in memory 41 42 43 44 45 00 00 00 00 00 00 00
+CRC sent, not checked:  1 events, 256 bytes, INT_RAW 3, STATE0 8, RX_HEAD 6f005040, in memory 41 42 43 44 45 00 00 00 00 00 00 00
+every check, idle EOF, header saved:  1 events, 9 bytes whole, INT_RAW 3, STATE0 0, RX_HEAD 2f005080, in memory 80 50 00 2f 41 42 43 44 45 00 00 00
+end

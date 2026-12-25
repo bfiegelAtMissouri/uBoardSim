@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Esp32.Peripherals;
+
 namespace UBoardSim.Esp32.C6;
 
 /// <summary>
@@ -19,9 +21,8 @@ public sealed partial class Esp32C6LowPower
     // WAKEUP_EN's bit of the LP IO's interrupt.
     const uint WakeLpCoreByPin = 1u << 2;
 
-    /// <summary>Gives the pads what LP_IO sets: the pins that are its own, and of these the ones it enables, drives high, pulls up, pulls
-    /// down, and makes open drain.</summary>
-    public Action<ulong, ulong, ulong, ulong, ulong, ulong> LowPowerPadsChanged { get; set; } = (_, _, _, _, _, _) => { };
+    /// <summary>Gives the pads what LP_IO sets.</summary>
+    public Action<LowPowerPads> LowPowerPadsChanged { get; set; } = _ => { };
 
     /// <summary>The pins whose register, the first of which is at <paramref name="first"/>, has <paramref name="bit"/> set.</summary>
     uint PinsWith(uint first, int bit)
@@ -34,8 +35,11 @@ public sealed partial class Esp32C6LowPower
     void ChangePads()
     {
         uint own = Get(LowPowerPins) & LowPowerPinMask;
-        LowPowerPadsChanged(own, own & Get(LowPowerEnable), own & Get(LowPowerOutput), own & PinsWith(LowPowerPad0, 8), own & PinsWith(LowPowerPad0, 7),
-            own & PinsWith(LowPowerPin0, 2));
+        uint signals = 0;
+        for (int pin = 0; LowPowerPinCount > pin; ++pin)
+            if (null != PeripheralPin(pin)) signals |= 1u << pin;
+        LowPowerPadsChanged(new(own, signals, own & Get(LowPowerEnable), own & Get(LowPowerOutput), own & PinsWith(LowPowerPad0, 8),
+            own & PinsWith(LowPowerPad0, 7), own & PinsWith(LowPowerPin0, 2), own & PinsWith(LowPowerPad0, 9)));
         for (int pin = 0; LowPowerPinCount > pin; ++pin) LookAtPin(pin, null);
     }
 
@@ -50,6 +54,29 @@ public sealed partial class Esp32C6LowPower
             return levels;
         }
     }
+
+    /// <summary>The low-power peripheral's signal that a pin carries: function 1 of LP_IO's own pins, the LP UART's on GPIO0 to 5 and the LP
+    /// I2C's on GPIO6 and 7. Null for a pin with another use.</summary>
+    public uint? PeripheralPin(int pin) =>
+        LowPowerPinCount > pin && 0 != (Get(LowPowerPins) & 1u << pin) && 1 == (Get(LowPowerPad0 + 4 * (uint)pin) >> 12 & 7) ? pin switch
+        {
+            0 => DtrSignal,
+            2 => RtsSignal,
+            5 => TxSignal,
+            6 => SdaSignal,
+            7 => SclSignal,
+            _ => Gpio.NoSignal,
+        } : null;
+
+    /// <summary>The pin whose level a low-power peripheral's input takes, or null while LP_IO gives it to another use.</summary>
+    public int? PeripheralInput(uint signal)
+    {
+        int pin = signal switch { CtsSignal => 3, RxSignal => 4, SdaSignal => 6, SclSignal => 7, _ => -1 };
+        return 0 <= pin && null != PeripheralPin(pin) ? pin : null;
+    }
+
+    // A pin whose status is to wake the LP core.
+    bool PinWakesLpCore => 0 != (Get(LowPowerStatus) & PinsWith(LowPowerPin0, 10));
 
     bool PinLpInterrupt => 0 != Get(LowPowerStatus);
 
@@ -71,7 +98,6 @@ public sealed partial class Esp32C6LowPower
         };
         if (!rings) return;
         Set(LowPowerStatus, Get(LowPowerStatus) | 1u << pin);
-        if (0 != (settings & 1u << 10) && 0 != (Get(LpCpuPower1) & WakeLpCoreByPin)) LpCoreWakeRequested = true;
     }
 
     /// <summary>A write to LP_IO; the offset is from the block's start.</summary>

@@ -384,12 +384,12 @@ public class Esp32C6Tests
     {
         var chip = new Esp32C6();
         const uint Counter = 0x4087_0000;
-        // The LP program: increment the word at Counter, ask to sleep (PMU_LP_CPU_PWR1 SLEEP_REQ, keeping WAKEUP_EN),
+        // The LP program: increment the word at Counter, clear PMU_LP_INT_RAW's HP_SW_TRIGGER (which would wake it again), ask to sleep (PMU_LP_CPU_PWR1 SLEEP_REQ, keeping WAKEUP_EN),
         // and wait.
         uint[] program =
         [
             RiscVEncoder.Lui(T0, Counter), Lw(T1, T0, 0), RiscVEncoder.Addi(T1, T1, 1), Sw(T1, T0, 0),
-            RiscVEncoder.Lui(T2, 0x600B_0000), RiscVEncoder.Lui(T3, 0x8000_0000), Lw(T4, T2, 0x180), Or(T4, T4, T3),
+            RiscVEncoder.Lui(T2, 0x600B_0000), RiscVEncoder.Lui(T3, 0x8000_0000), Sw(T3, T2, 0x178), Lw(T4, T2, 0x180), Or(T4, T4, T3),
             Sw(T4, T2, 0x180), RiscVEncoder.J(0, 0),
         ];
         for (int i = 0; program.Length > i; ++i) chip.Bus.Write32(Esp32C6LpCore.ResetVector + 4 * (uint)i, program[i]);
@@ -402,6 +402,7 @@ public class Esp32C6Tests
         chip.Bus.Write32(0x600B_0184, 1u << 31);
         chip.Run(10_000);
         Assert.Equal(0, chip.LpCore.Wakeups);
+        Assert.NotEqual(0u, chip.Bus.Read32(0x600B_016C) & 1u << 31);
         // WAKEUP_EN bit 0 and SLP_RESET_EN, then HP_TRIGGER_LP.
         chip.Bus.Write32(0x600B_0180, 1);
         chip.Bus.Write32(0x600B_017C, 1u << 30);
@@ -411,8 +412,7 @@ public class Esp32C6Tests
         Assert.Equal(1u, chip.Bus.Read32(Counter));
         Assert.False(chip.LpCore.Running);
         Assert.Equal(1u, chip.LpCore.Core.ReadGdbRegister(RiscVCpu.GdbCsrBase + RiscVCpu.Mhartid));
-        // PMU_LP_INT_RAW HP_SW_TRIGGER recorded the trigger.
-        Assert.NotEqual(0u, chip.Bus.Read32(0x600B_016C) & 1u << 31);
+        Assert.Equal(0u, chip.Bus.Read32(0x600B_016C) & 1u << 31);
         chip.Bus.Write32(0x600B_0184, 1u << 31);
         chip.Run(10_000);
         Assert.Equal(2, chip.LpCore.Wakeups);

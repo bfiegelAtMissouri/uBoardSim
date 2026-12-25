@@ -34,7 +34,8 @@ namespace UBoardSim.Esp32.Peripherals;
 /// are the line's (<see cref="SdaLine"/>) combined with the answers of <see cref="Devices"/>, so a device on either
 /// answers. With ARBITRATION_EN, a 1 written that is low on the line releases both lines (ARBITRATION_LOST). A WRITE that finds
 /// the transmit FIFO empty ends the transaction with a STOP (MST_TXFIFO_UDF), and a byte that finds the receive FIFO full is lost.
-/// SCL_SP_CONF's SCL_RST_SLV_EN makes only a STOP, whatever SCL_RST_SLV_NUM is, and stays set, as the Feather showed.
+/// SCL_SP_CONF's SCL_RST_SLV_EN makes only a STOP, whatever SCL_RST_SLV_NUM is, and stays set, as the Feather showed. An ESP32-C3's and
+/// C6's <see cref="Clearing"/> pulses SCL instead (tools/measurements/c3_c6_i2c_clear).
 /// The classic ESP32 does the same by its own registers (its TRM's section 21.3.3): SCL is high for SCL_HIGH_PERIOD and 7 cycles or
 /// more, by the filter; SCL_STOP_HOLD_TIME follows the STOP; TIME_OUT comes with SCL at one level for TIME_OUT_REG cycles; and it
 /// arbitrates always, having no ARBITRATION_EN.
@@ -127,6 +128,29 @@ public sealed partial class I2c : EspDevice
     /// PCR_I2C_SCLK_CONF; null to read I2C_CLK_CONF.</summary>
     public Func<uint>? ClockConf { get; set; }
 
+    /// <summary>The source clock's frequency in Hz when no bit of I2C_CLK_CONF selects it, or null.</summary>
+    public Func<ulong>? SourceHz { get; set; }
+
+    /// <summary>Whether the controller has no slave mode.</summary>
+    public bool MasterOnly { get; init; }
+
+    /// <summary>What SCL_SP_CONF's SCL_RST_SLV_EN does.</summary>
+    public enum BusClearing
+    {
+        /// <summary>A STOP, and the bit stays set (ESP32-S3).</summary>
+        Stop,
+        /// <summary>SCL_RST_SLV_NUM low pulses on SCL with SDA released, once CONF_UPGATE has passed both fields on; the last pulse's end
+        /// clears the bit (ESP32-C3).</summary>
+        PulsesAtUpdate,
+        /// <summary>The same, but SCL_RST_SLV_EN acts at once, with the SCL_RST_SLV_NUM that CONF_UPGATE passed on last (ESP32-C6).</summary>
+        PulsesAtOnce,
+    }
+
+    public BusClearing Clearing { get; init; }
+
+    /// <summary>The bytes each FIFO holds.</summary>
+    public int FifoBytes { get; init; } = RamBytes;
+
     bool Active => null != remaining;
 
     public override ulong InterruptSources => 0 != (Raw & interruptEnable) ? 1ul : 0ul;
@@ -189,6 +213,8 @@ public sealed partial class I2c : EspDevice
         stretchCause = CauseNone;
         ResetSlave();
         lowSpent = 0;
+        clearPulses = clearCount = 0;
+        clearing = clearStopped = false;
         mainState = sclState = 0;
         interruptRaw = interruptEnable = 0;
         remaining = null;
@@ -230,7 +256,7 @@ public sealed partial class I2c : EspDevice
     {
         // SR: RESP_REC (bit 0, clear for an acknowledge), BUS_BUSY (bit 4), RXFIFO_CNT (bits 8 to 13), TXFIFO_CNT (bits
         // 18 to 23). STRETCH_CAUSE (bits 14 and 15) is 3 until there is one. SLAVE_RW (bit 1) and SLAVE_ADDRESSED (bit 5).
-        0x08 => (nacked ? 1u : 0u) | (olderLayout ? 0 : stretchCause << 14) | (slaveReads ? 2u : 0) | (slaveAddressed ? 1u << 5 : 0) | (arbitrationLost ? 1u << 3 : 0) | ((OnLines ? busBusy && (olderLayout || !startAfterStop) : Active) ? 1u << 4 : 0) | mainState << 24 | sclState << 28 | ((uint)receive.Count & 0x3F) << 8 | ((uint)transmit.Count & 0x3F) << 18,
+        0x08 => (nacked ? 1u : 0u) | (olderLayout || MasterOnly ? 0 : stretchCause << 14) | (slaveReads ? 2u : 0) | (slaveAddressed ? 1u << 5 : 0) | (arbitrationLost ? 1u << 3 : 0) | ((OnLines ? busBusy && (olderLayout || !startAfterStop) : Active) ? 1u << 4 : 0) | mainState << 24 | sclState << 28 | ((uint)receive.Count & 0x3F) << 8 | ((uint)transmit.Count & 0x3F) << 18,
         // FIFO_ST: the places in the FIFOs where the next byte is read from and written to.
         0x14 => receiveRead & 0x1F | (receiveRead + (uint)receive.Count & 0x1F) << 5 | (transmitRead & 0x1F) << 10 | (transmitRead + (uint)transmit.Count & 0x1F) << 15,
         0x1C => 0 < receive.Count ? TakeReceived() : 0u,
@@ -251,7 +277,7 @@ public sealed partial class I2c : EspDevice
             case 0x04:
             {
                 // CTR: FSM_RST (bit 10), TRANS_START (bit 5), and the S3 layout's CONF_UPGATE (bit 11) are commands.
-                registers.Write(offset, value & ~(1u << 5 | 1u << 10 | (olderLayout ? 0 : 1u << 11)));
+                registers.Write(offset, value & ~(1u << 5 | 1u << 10 | (MasterOnly ? 1u << 4 : 0) | (olderLayout ? 0 : 1u << 11)));
                 if (0 != (value & (1u << 10)))
                 {
                     remaining = null;
@@ -259,13 +285,14 @@ public sealed partial class I2c : EspDevice
                     expectAddress = false;
                     if (!OnLines) nacked = false;
                     sequence = null;
-                    busBusy = stopDue = false;
+                    busBusy = stopDue = clearing = clearStopped = false;
+                    clearCount = 0;
                     ResetSlave();
                     lowSpent = 0;
                     SclOut = SdaOut = true;
                     LinesChanged?.Invoke(0);
                 }
-                if (!olderLayout && 0 != (value & (1u << 11))) stretchSettings = registers.Read(StretchRegister);
+                if (!olderLayout && 0 != (value & (1u << 11))) UpdateSettings();
                 if (0 == (value & (1u << 5))) break;
                 if (IsSlave) interruptRaw |= TransStarted;
                 else Start();
@@ -288,8 +315,8 @@ public sealed partial class I2c : EspDevice
                 registers.Write(offset, value & ~(3u << 12));
                 break;
             case 0x1C:
-                if (32 <= transmit.Count) break;
-                transmitRam[(transmitRead + transmit.Count) % RamBytes] = (byte)value;
+                if (FifoBytes <= transmit.Count) break;
+                transmitRam[(transmitRead + transmit.Count) % FifoBytes] = (byte)value;
                 transmit.Enqueue((byte)value);
                 break;
             case StretchRegister when !olderLayout:
@@ -298,6 +325,10 @@ public sealed partial class I2c : EspDevice
                 break;
             case >= TransmitRam and < TransmitRam + 4 * RamBytes when !olderLayout || apbOnly: transmitRam[(offset - TransmitRam) / 4] = (byte)value; break;
             case 0x24: interruptRaw &= ~value; break;
+            case BusClear when OnLines && !olderLayout && BusClearing.Stop != Clearing:
+                registers.Write(offset, value);
+                if (BusClearing.PulsesAtOnce == Clearing) EnableClearing(0 != (value & 1));
+                break;
             case BusClear when OnLines && !olderLayout:
                 if (0 != (value & 1) && 0 == (registers.Read(offset) & 1) && null == sequence)
                 {
@@ -314,6 +345,69 @@ public sealed partial class I2c : EspDevice
         return WriteEffect.None;
     }
 
+    // SCL_RST_SLV_NUM as CONF_UPGATE passed it on, and the pulses made. Pulses that the program stops are counted by the next clearing.
+    uint clearPulses, clearCount;
+    // Whether the pulses are going on, and whether the program stopped them, which leaves SCL as it was.
+    bool clearing, clearStopped;
+
+    void UpdateSettings()
+    {
+        stretchSettings = registers.Read(StretchRegister);
+        if (BusClearing.Stop == Clearing) return;
+        uint settings = registers.Read(BusClear);
+        clearPulses = settings >> 1 & 31;
+        EnableClearing(0 != (settings & 1));
+        if (!clearing || 0 == clearPulses || clearCount < clearPulses) return;
+        // The pulses made before are enough.
+        sequence = null;
+        EndClearing();
+        LinesChanged?.Invoke(0);
+    }
+
+    void EnableClearing(bool enable)
+    {
+        if (enable == clearing) return;
+        if (!enable)
+        {
+            clearing = false;
+            clearStopped = true;
+            sequence = null;
+            return;
+        }
+        // While a transaction goes on, or holds SCL low after its END, there are no pulses and the bit stays set.
+        if (null != sequence || !SclOut && !clearStopped) return;
+        clearing = true;
+        clearStopped = false;
+        sequence = PulsesOnLines().GetEnumerator();
+        Advance();
+        LinesChanged?.Invoke(0);
+    }
+
+    /// <summary>SCL_RST_SLV_NUM low pulses on SCL; 0 of them never end.</summary>
+    IEnumerable<Pause> PulsesOnLines()
+    {
+        while (0 == clearPulses || clearCount < clearPulses)
+        {
+            SclOut = false;
+            sclState = StateLow;
+            yield return new(LowCycles);
+            SclOut = true;
+            sclState = StateRising;
+            ++clearCount;
+            if (0 != clearPulses && clearCount >= clearPulses) break;
+            yield return new(RiseCycles + HighCycles);
+        }
+        EndClearing();
+    }
+
+    void EndClearing()
+    {
+        SclOut = true;
+        clearCount = 0;
+        clearing = false;
+        registers.Write(BusClear, registers.Read(BusClear) & ~1u);
+    }
+
     // The bytes received and sent since the last RX_REC_FULL and TX_SEND_EMPTY.
     uint receivedCount, sentCount;
 
@@ -328,7 +422,7 @@ public sealed partial class I2c : EspDevice
 
     void Receive(byte value)
     {
-        receiveRam[(receiveRead + receive.Count) % RamBytes] = value;
+        receiveRam[(receiveRead + receive.Count) % FifoBytes] = value;
         receive.Enqueue(value);
         CountByte(ref receivedCount, 14, ManyReceived);
     }
@@ -361,7 +455,7 @@ public sealed partial class I2c : EspDevice
         ulong a = (c >> 8) & 63, b = (c >> 14) & 63;
         ulong denominator = Math.Max(1, a);
         ulong divisor = ((c & 255) + 1) * denominator + (0 < a ? b : 0);
-        ulong hz = 0 != (c & (1u << 20)) ? 17_500_000u : 40_000_000u;
+        ulong hz = SourceHz?.Invoke() ?? (0 != (c & (1u << 20)) ? 17_500_000u : 40_000_000u);
         ulong apb = (ulong)Hz;
         return Math.Max(1, (cycles * divisor * apb + hz * denominator - 1) / (hz * denominator));
     }
@@ -481,7 +575,7 @@ public sealed partial class I2c : EspDevice
             // The byte was not acknowledged.
             stopDue = false;
             foreach (Pause step in StopOnLines()) yield return step;
-            if (Commands > commandIndex && OpStop == Op) command[commandIndex] |= 1u << 31;
+            if (stopDone && Commands > commandIndex && OpStop == Op) command[commandIndex] |= 1u << 31;
             interruptRaw |= TransComplete;
             remaining = null;
         }
@@ -491,8 +585,8 @@ public sealed partial class I2c : EspDevice
     // SR's ARB_LOST: another controller holds SDA low under a 1.
     bool arbitrationLost;
 
-    // Set when the acknowledge that a WRITE checks was missing.
-    bool stopDue;
+    // Set when the acknowledge that a WRITE checks was missing, and whether the STOP then counts as the next command's.
+    bool stopDue, stopDone;
 
     // The cycles of the low time that are over already, after a START.
     ulong lowSpent;
@@ -756,12 +850,16 @@ public sealed partial class I2c : EspDevice
                 if (!ack && 0 != (c & (1u << 8)))
                 {
                     interruptRaw |= Nack;
-                    command[commandIndex] |= 1u << 31;
+                    // Before the command's last byte, its COMMAND_DONE stays clear, and so does that of the STOP that follows (measured on an
+                    // ESP32-C6's low-power controller).
+                    bool done = byteIndex + 1 >= count;
+                    if (done) command[commandIndex] |= 1u << 31;
                     addressed.Clear();
                     if (OnLines)
                     {
                         ++commandIndex;
                         stopDue = true;
+                        stopDone = done;
                         return;
                     }
                     nacked = true;

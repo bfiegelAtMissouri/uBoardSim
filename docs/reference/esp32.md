@@ -330,7 +330,7 @@ ESP32-C3 Technical Reference Manual (version 1.4) and ESP-IDF's register headers
   tools/measurements/c3_c6_engine_times). A peripheral whose clock is off or whose reset is held in SYSTEM's registers
   acts as the XIAO's (`ModuleGates`, tools/measurements/c3_c6_clock_gates). The CAN controller is the S3's `Twai`, and the I2S controller and
   the sigma-delta modulator are the S3's models too, on the pins as measured (tools/measurements/c3_c6_pads_and_sound). Blocks not listed, among
-  them UHCI and Assist Debug, are register memory. The Wi-Fi MAC and the radio front end answer only what ESP-IDF waits for
+  them Assist Debug, are register memory. UHCI is the S3's model, as measured in tools/measurements/c3_c6_uhci. The Wi-Fi MAC and the radio front end answer only what ESP-IDF waits for
   during start-up, as the ESP32-S3's do; `WifiBridge` and `BluetoothBridge` stand in for the radio.
 - Student peripherals: the GPIO matrix with the C3's fields (`GpioMatrixLayout.Esp32C3`: a 5-bit pin field, constants
   0x1E and 0x1F, and an 8-bit output signal with SIG_GPIO_OUT_IDX 128; TRM chapter 5), so peripherals read pins
@@ -405,11 +405,12 @@ the ESP32-C6 Technical Reference Manual (version 1.2) and ESP-IDF's register hea
   and SHA, as on the ESP32-S3; the PCR with the clock selection (`Esp32C6PowerClockReset`), the cache controller
   (`Esp32C6CacheController`, whose operations finish at once), the analog I2C master (`Esp32C6AnalogMaster`), and the
   low-power blocks (`Esp32C6LowPower`: the reset cause in LP_CLKRST, software resets through LP_AON, the RTC timer, the
-  RTC watchdog, the random number generator, and the PMU's signals between the cores). AES, SHA, RSA, ECC,
+  RTC watchdog, the random number generator, the PMU's signals between the cores, and the LP UART and LP I2C, Arduino's Serial2 and
+  Wire1, on their pins as measured in tools/measurements/c6_low_power_buses, with their interrupts to both cores). AES, SHA, RSA, ECC,
   HMAC, and the digital signature work, the first four in the times measured on an ESP32-C6 (`Esp32C6EngineTimes`), and
   the PCR's clocks and resets act on the peripherals as on the board (`ModuleGates`). The two CAN controllers are the S3's `Twai`, and the I2S
   controller and the sigma-delta modulator are the S3's models too, on the pins as measured (tools/measurements/c3_c6_pads_and_sound). Blocks not listed, among them
-  PARL_IO, the LP UART and LP I2C, and Assist Debug, are register memory.
+  PARL_IO and Assist Debug, are register memory.
 - Wi-Fi and Bluetooth LE: `WifiBridge` and `BluetoothBridge` stand in for the radio, as on the ESP32-S3. Espressif's driver starts
   because the registers it waits for read as done: the baseband's calibrations (`Esp32C6Baseband`), the MAC (`Esp32C6WifiMac`), its
   microsecond counter (`Esp32C6WifiTimer`), and the frequency synthesizer's state behind the analog I2C master. The C6's Bluetooth

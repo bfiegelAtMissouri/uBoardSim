@@ -60,7 +60,7 @@ TWI, configurable custom logic, comparator, ADC, references, watchdog, and CRC s
 | Block | ESP32-S3 | ESP32-C3 | ESP32-C6 | ESP32 | ESP32-S2 | Tests |
 |:--|:--|:--|:--|:--|:--|:--|
 | Cores | Two Xtensa LX7, with vector instructions | RISC-V | RISC-V | Two Xtensa LX6 | Xtensa LX7 | `XtensaTests`, `XtensaPieTests`, `RiscVTests` |
-| Low-power core | Yes, both ULPs | - | In part: its pins and the LP timer, but no LP UART or LP I2C | No | Yes, both ULPs | `Esp32S3BlockTests`, `Esp32C6Tests` |
+| Low-power core | Yes, both ULPs | - | Yes, with the LP timer, UART, and I2C | No | Yes, both ULPs | `Esp32S3BlockTests`, `Esp32C6Tests`, `Esp32C3C6MeasurementTests` |
 | GPIO, matrix, IO MUX, pulls | Yes | Yes | Yes | Yes | In part | `Esp32S3PadTests`, `Esp32ClassicPadTests` |
 | Dedicated GPIO instructions | Yes | Yes | Yes | - | No | `Esp32S3PadTests`, `Esp32C3C6MeasurementTests` |
 | Glitch filters | Yes | Yes | Yes | - | No | `Esp32C3C6MeasurementTests` |
@@ -69,7 +69,7 @@ TWI, configurable custom logic, comparator, ADC, references, watchdog, and CRC s
 | Clocks, resets, clock gates | Yes | Yes | Yes | Yes | In part | `Esp32S3ClockGateTests`, `EspCpuSpeedTests` |
 | Light and deep sleep | Yes | Yes | Yes, but with the TOP domain on | Yes, but not by a UART | Yes | `Esp32S3SleepTests`, `Esp32C3C6MeasurementTests` |
 | UART | Yes | Yes | Yes | Yes | Yes | `Esp32S3UartTests`, `Esp32ClassicUartTests` |
-| UHCI (UART by DMA) | Yes | No | No | No | No | `Esp32S3BlockTests` |
+| UHCI (UART by DMA) | Yes | Yes | Yes | No | No | `Esp32S3BlockTests`, `Esp32C3C6MeasurementTests` |
 | I2C, both roles | Yes | Yes | Yes | Yes | Controller | `Esp32S3I2cTests`, `EspBusBoardsTests` |
 | SPI, both roles | Yes | Yes | Yes | Yes | Controller | `Esp32S3SpiTests`, `EspBusBoardsTests` |
 | I2S, PDM | Yes | Yes | Yes | Yes | Sends only | `Esp32S3PdmTests`, `Esp32ClassicI2sTests` |

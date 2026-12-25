@@ -67,9 +67,8 @@ public sealed class Esp32C6LpBus(Esp32C6Bus bus) : IRiscVBus
 /// <see cref="Esp32C6LowPower"/>); the first wakeup starts it at its reset vector, 0x50000080, with mtvec at
 /// 0x50000000 (section 3.3). PMU_LP_CPU_SLEEP_REQ stops it, and with PMU_LP_CPU_SLP_RESET_EN (PMU_LP_CPU_PWR0 bit 30)
 /// it resets as it sleeps, so its next wakeup starts again at the reset vector; otherwise it resumes where it stopped.
-/// Its one interrupt (30) is its PMU interrupt (LPPERI_INTERRUPT_SOURCE bit 5); the LP timer, LP UART, LP I2C, and LP
-/// IO interrupts, the LP timer and other wakeup sources, and the stall and clock gating of the sleep flow are not
-/// modeled. Its instruction timing is the HP core's estimate.
+/// Its one interrupt (30) is the OR of those in LPPERI_INTERRUPT_SOURCE (<see cref="Esp32C6LowPower.LpCoreInterrupt"/>), and
+/// <see cref="Esp32C6LowPower.LpCoreWakes"/> has its wakeup sources. The stall and clock gating of the sleep flow are not modeled. Its instruction timing is the HP core's estimate.
 /// </summary>
 public sealed class Esp32C6LpCore
 {
@@ -80,7 +79,6 @@ public sealed class Esp32C6LpCore
     public const int InterruptLine = 30;
 
     const uint ResetAtSleep = 1u << 30;
-    const ulong CrystalHalfHz = 20_000_000, RcFastHz = 17_500_000;
 
     readonly Esp32C6Bus bus;
     ulong referenceRemainder;
@@ -103,7 +101,7 @@ public sealed class Esp32C6LpCore
     public int Wakeups { get; private set; }
 
     /// <summary>LP_FAST_CLK, the core's clock.</summary>
-    public ulong ClockHz => 0 != (bus.Peripherals.LowPower.Read(0x0400) & (1u << 2)) ? CrystalHalfHz : RcFastHz;
+    public ulong ClockHz => bus.Peripherals.LowPower.FastClockHz;
 
     /// <summary>Stops the core and puts it in its reset state, as a power-on reset does.</summary>
     public void Stop()
@@ -119,17 +117,14 @@ public sealed class Esp32C6LpCore
     public void Run(ulong referenceTicks)
     {
         var lowPower = bus.Peripherals.LowPower;
-        if (lowPower.LpCoreWakeRequested)
+        if (!Running && lowPower.LpCoreWakes)
         {
-            lowPower.LpCoreWakeRequested = false;
             lowPower.LpCoreSleepRequested = false;
-            if (!Running)
-            {
-                if (!started) Core.Reset();
-                started = true;
-                Running = true;
-                ++Wakeups;
-            }
+            if (!started) Core.Reset();
+            started = true;
+            Running = true;
+            ++Wakeups;
+            lowPower.LpCoreWoke();
         }
         if (!Running) return;
         ulong total = referenceTicks * ClockHz + referenceRemainder;

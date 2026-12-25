@@ -13,7 +13,7 @@ namespace UBoardSim.Esp32.C6;
 /// with REG_UPDATE works from the write on here, and REG_UPDATE reads 0. Each FIFO has 128 bytes. Not modeled: UART_CLK_CONF's core
 /// resets, XON_XOFF_STILL_SEND, RX_TOUT_FLOW_DIS, DIS_RX_DAT_OVF, ERR_WR_MASK, the wakeup from sleep by the FIFO or by characters, and the memory and asynchronous FIFOs' status.
 /// </summary>
-public sealed class Esp32C6Uart : Uart
+public class Esp32C6Uart : Uart
 {
     const uint Config0 = 0x20, Config1 = 0x24, HardwareFlow = 0x2C, SoftwareFlow0 = 0x3C, SoftwareFlow1 = 0x40, Timeout = 0x64,
         MachineStatus = 0x70, PositivePulse = 0x74, NegativePulse = 0x78, LowPulse = 0x7C, HighPulse = 0x80, EdgeCount = 0x84,
@@ -24,6 +24,11 @@ public sealed class Esp32C6Uart : Uart
         S3HighPulse = 0x2C, S3EdgeCount = 0x30;
 
     const uint SendXon = 1u << 21, SendXoff = 1u << 22;
+
+    /// <summary>Where the FIFOs' counts and thresholds begin in their fields, whose lowest bits a smaller UART leaves out.</summary>
+    protected virtual int CountShift => 0;
+
+    uint Threshold(uint register, int from) => (own.Read(register) >> from & 0xFF) >> CountShift;
 
     // What the program wrote, by the C6's offsets.
     readonly RegRam own = new();
@@ -52,12 +57,12 @@ public sealed class Esp32C6Uart : Uart
     protected override int ReceiveFifoSize => FifoBlock;
     protected override int TransmitFifoSize => FifoBlock;
 
-    protected override uint? FlowThreshold => 0 != (own.Read(HardwareFlow) & 0x100) ? own.Read(HardwareFlow) & 0xFF : null;
+    protected override uint? FlowThreshold => 0 != (own.Read(HardwareFlow) & 0x100) ? Threshold(HardwareFlow, 0) : null;
     protected override double? TimeoutBits => 0 != (own.Read(Timeout) & 1) ? (own.Read(Timeout) >> 2) & 0x3FF : null;
 
-    protected override (uint Threshold, byte Character) Xon => (own.Read(SoftwareFlow1) & 0xFF, (byte)own.Read(SoftwareFlow0));
+    protected override (uint Threshold, byte Character) Xon => (Threshold(SoftwareFlow1, 0), (byte)own.Read(SoftwareFlow0));
     protected override (uint Threshold, byte Character) Xoff =>
-        ((own.Read(SoftwareFlow1) >> 8) & 0xFF, (byte)(own.Read(SoftwareFlow0) >> 8));
+        (Threshold(SoftwareFlow1, 8), (byte)(own.Read(SoftwareFlow0) >> 8));
 
     protected override void Clear()
     {
@@ -86,6 +91,7 @@ public sealed class Esp32C6Uart : Uart
 
     public override uint Read(uint offset) => offset switch
     {
+        0x1C when 0 != CountShift => base.Read(offset) is var status ? status & ~0x3FF_03FFu | (status & 0xFF) << CountShift | (status >> 16 & 0xFF) << 16 + CountShift : 0,
         <= 0x10 or 0x1C => base.Read(offset),
         MachineStatus => base.Read(S3MachineStatus),
         PositivePulse => Pulse(S3PositivePulse),
@@ -108,7 +114,7 @@ public sealed class Esp32C6Uart : Uart
         {
             case Config0 or Config1:
                 base.Write(Config0, S3Config0());
-                if (Config1 == offset) base.Write(Config1, value & 0xFFFF);
+                if (Config1 == offset) base.Write(Config1, Threshold(Config1, 0) | Threshold(Config1, 8) << 8);
                 break;
             case HardwareFlow or Timeout: ReceiveCountChanged(); break;
             case SoftwareFlow0 or SoftwareFlow1:

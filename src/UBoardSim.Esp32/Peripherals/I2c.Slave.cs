@@ -40,7 +40,7 @@ public sealed partial class I2c
     ulong? releaseAt;
 
     /// <summary>Whether the controller follows the lines as a slave.</summary>
-    public bool IsSlave => OnLines && 0 == (registers.Read(0x04) & 1u << 4);
+    public bool IsSlave => OnLines && !MasterOnly && 0 == (registers.Read(0x04) & 1u << 4);
 
     bool Stretches => 0 != (stretchSettings & 1u << 10);
 

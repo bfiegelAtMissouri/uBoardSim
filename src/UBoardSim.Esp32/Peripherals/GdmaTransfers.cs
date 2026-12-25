@@ -9,7 +9,7 @@ namespace UBoardSim.Esp32.Peripherals;
 
 /// <summary>The engines that an ESP32-C3's or ESP32-C6's GDMA serves, besides SPI2, and the time of a copy from memory to memory, in APB
 /// ticks: of so many bytes, with bursts (OUT_DATA_BURST_EN, IN_DATA_BURST_EN) or without on either side.</summary>
-public sealed record GdmaClients(GpSpi Spi, Sha Sha, Aes Aes, Func<int, bool, bool, ulong> CopyTime);
+public sealed record GdmaClients(GpSpi Spi, Sha Sha, Aes Aes, Uhci Uhci, IReadOnlyList<Uart> Uarts, Func<int, bool, bool, ulong> CopyTime);
 
 /// <summary>
 /// The data movement of the ESP32-C3's and ESP32-C6's GDMA, as <see cref="Esp32S3Bus"/> does it for the ESP32-S3: a
@@ -20,22 +20,25 @@ public sealed record GdmaClients(GpSpi Spi, Sha Sha, Aes Aes, Func<int, bool, bo
 /// words: the size (bits 0 to 11), the length (bits 12 to 23), the EOF flag (bit 30), and the owner (bit 31); the
 /// buffer address; and the next descriptor's address. The ADC controller's results (8) go to its IN
 /// channel as they come, and the I2S controller (3) takes and gives its samples through its channels at its own pace. SPI2's moves are
-/// instantaneous, and the other peripherals the GDMA serves on these chips (UHCI, and the C6's PARL_IO) are not connected.
+/// instantaneous. UHCI (2) carries frames between its channels and the UART it is linked to. The C6's PARL_IO is not connected.
 /// </summary>
 public static class GdmaTransfers
 {
-    /// <summary>The PERI_IN_SEL and PERI_OUT_SEL values (ESP-IDF SOC_GDMA_TRIG_PERIPH_SPI2, _I2S0, _AES0, _SHA0, and _ADC0).</summary>
-    public const uint TriggerSpi2 = 0, TriggerI2s = 3, TriggerAes = 6, TriggerSha = 7, TriggerAdc = 8;
+    /// <summary>The PERI_IN_SEL and PERI_OUT_SEL values (ESP-IDF SOC_GDMA_TRIG_PERIPH_SPI2, _UHCI0, _I2S0, _AES0, _SHA0, and _ADC0).</summary>
+    public const uint TriggerSpi2 = 0, TriggerUhci = 2, TriggerI2s = 3, TriggerAes = 6, TriggerSha = 7, TriggerAdc = 8;
 
     const uint DescriptorEof = 1u << 30;
     const uint DescriptorOwner = 1u << 31;
+
+    // The frame ended with an error (UHCI's bad packets).
+    const uint DescriptorErrorEof = 1u << 28;
     const int DescriptorStepLimit = 1024;
 
     // OUT_CHECK_OWNER and IN_CHECK_OWNER in OUT_CONF1 and IN_CONF1.
     const uint CheckOwner = 1u << 12;
 
     // IN interrupt bits.
-    const uint InDone = 1u << 0, InSuccessEof = 1u << 1, InDescriptorError = 1u << 3, InDescriptorEmpty = 1u << 4;
+    const uint InDone = 1u << 0, InSuccessEof = 1u << 1, InErrorEof = 1u << 2, InDescriptorError = 1u << 3, InDescriptorEmpty = 1u << 4;
 
     // OUT_DATA_BURST_EN and IN_DATA_BURST_EN in OUT_CONF0 and IN_CONF0.
     const uint OutDataBurst = 1u << 5, InDataBurst = 1u << 3;
@@ -43,6 +46,12 @@ public static class GdmaTransfers
     /// <summary>Moves the data that <paramref name="clients"/> and copies wait for.</summary>
     public static void Service(Gdma gdma, GdmaClients clients, IRiscVBus memory)
     {
+        if (gdma.LinkChanged && 0 <= clients.Uhci.LinkedUart && clients.Uarts.Count > clients.Uhci.LinkedUart)
+        {
+            var uart = clients.Uarts[clients.Uhci.LinkedUart];
+            Send(clients.Uhci, uart, gdma, memory);
+            clients.Uhci.AfterMoving(uart.Pending, () => Receive(clients.Uhci, uart, gdma, memory, false, uart.LineIdle, true));
+        }
         gdma.LinkChanged = false;
         if (clients.Spi.DmaTxPending is { } bits && gdma.OutFor(TriggerSpi2) is { } output)
         {
@@ -72,6 +81,51 @@ public static class GdmaTransfers
     {
         if (gdma.InFor(TriggerAdc) is { } input) ScatterIn(input, BitConverter.GetBytes(result), endOfFrame, memory);
     };
+
+    /// <summary>Has UHCI carry its channels' frames to and from the UART it is linked to.</summary>
+    public static void Connect(GdmaClients clients, Gdma gdma, IRiscVBus memory)
+    {
+        var (uhci, uarts) = (clients.Uhci, clients.Uarts);
+        for (int n = 0; uarts.Count > n; ++n)
+        {
+            int number = n;
+            uarts[n].Received = (lineBreak, idle) =>
+            {
+                if (number == uhci.LinkedUart) Receive(uhci, uarts[number], gdma, memory, lineBreak, idle);
+            };
+            uarts[n].TransmitRoomMade = () =>
+            {
+                if (number == uhci.LinkedUart) Send(uhci, uarts[number], gdma, memory);
+            };
+        }
+        uhci.Transmit = bytes =>
+        {
+            if (uhci.LinkedUart is var linked && 0 <= linked && uarts.Count > linked) uarts[linked].SendStream(bytes);
+        };
+        uhci.CharacterSeconds = () => uarts[Math.Clamp(uhci.LinkedUart, 0, uarts.Count - 1)].CharacterSeconds;
+    }
+
+    /// <summary>Fills the UART's transmit FIFO with frames from UHCI's OUT channel, encoded.</summary>
+    static void Send(Uhci uhci, Uart uart, Gdma gdma, IRiscVBus memory)
+    {
+        while (0 < uart.TransmitRoom && gdma.OutFor(TriggerUhci) is { } output)
+        {
+            var data = new List<byte>();
+            GatherOut(output, uart.TransmitRoom, data, memory, out bool endOfFrame);
+            if (0 == data.Count && !endOfFrame) break;
+            uart.SendStream(uhci.Encode([.. data], endOfFrame));
+        }
+    }
+
+    /// <summary>Stores the bytes the UART has received, decoded, through UHCI's IN channel when it is running or
+    /// <paramref name="starting"/>.</summary>
+    static void Receive(Uhci uhci, Uart uart, Gdma gdma, IRiscVBus memory, bool lineBreak, bool idle, bool starting = false)
+    {
+        if (gdma.InFor(TriggerUhci) is not { } input) return;
+        byte[] received = uart.TakeReceived();
+        if (0 == received.Length && !lineBreak && !idle) return;
+        foreach (var frame in uhci.Decode(received, idle, lineBreak, starting)) ScatterIn(input, frame.Data, frame.EndOfFrame || frame.Error, memory, frame.Error);
+    }
 
     /// <summary>Has an SPI slave's data taken from the OUT channel bound to it and stored through its IN channel.</summary>
     public static void Connect(GpSpi spi, Gdma gdma, IRiscVBus memory)
@@ -181,8 +235,9 @@ public static class GdmaTransfers
     }
 
     /// <summary>Writes bytes into an IN channel, going on inside the current descriptor. A descriptor is closed when its buffer is
-    /// full, or with <paramref name="endOfFrame"/> when it takes the last byte, which marks it EOF.</summary>
-    static void ScatterIn(Gdma.Half channel, byte[] received, bool endOfFrame, IRiscVBus memory)
+    /// full, or with <paramref name="endOfFrame"/> when it takes the last byte, which marks it EOF, or with
+    /// <paramref name="error"/> as a bad packet.</summary>
+    static void ScatterIn(Gdma.Half channel, byte[] received, bool endOfFrame, IRiscVBus memory, bool error = false)
     {
         int done = 0;
         for (int step = 0; channel.Running && 0 != channel.Descriptor; ++step)
@@ -200,15 +255,15 @@ public static class GdmaTransfers
                 while (size > channel.BufferPosition && received.Length > done) memory.Write8(buffer + channel.BufferPosition++, received[done++]);
                 bool last = received.Length == done;
                 if (last && !endOfFrame && size > channel.BufferPosition) return;
-                memory.Write32(at, (control & ~(DescriptorOwner | DescriptorEof | 0xFFF000u)) | channel.BufferPosition << 12
-                    | (last && endOfFrame ? DescriptorEof : 0));
+                memory.Write32(at, (control & ~(DescriptorOwner | DescriptorEof | DescriptorErrorEof | 0xFFF000u)) | channel.BufferPosition << 12
+                    | (last && endOfFrame ? error ? DescriptorErrorEof : DescriptorEof : 0));
                 channel.InterruptRaw |= InDone;
                 channel.BufferPosition = 0;
                 channel.Descriptor = next;
                 if (0 == next) channel.Running = false;
                 if (!last) continue;
                 if (!endOfFrame) return;
-                channel.InterruptRaw |= InSuccessEof;
+                channel.InterruptRaw |= error ? InErrorEof : InSuccessEof;
                 channel.EofDescriptor = at;
                 return;
             }
