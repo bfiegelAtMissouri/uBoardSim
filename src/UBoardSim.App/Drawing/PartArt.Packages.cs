@@ -63,7 +63,7 @@ public static partial class PartArt
         if (!PartPackages.IsHeader(definition))
         {
             var board = BoardOutline(definition);
-            var placed = parts.Select(part => OnBoard(part, design.Package.PanelPlaces, board)).ToList();
+            var placed = parts.Select(part => OnBoard(part, design.Package, board)).ToList();
             return new FrontPanel(placed, board, default, board);
         }
         var bounds = parts.Select(DesignBounds).Aggregate((a, b) => a.Union(b));
@@ -79,12 +79,14 @@ public static partial class PartArt
         new Point(definition.Pins.Max(pin => pin.X) + 0.6, definition.Pins.Max(pin => pin.Y) + 0.6));
 
     /// <summary>A front panel's part moved from its place in the design to its place on the board, or to the board's middle.</summary>
-    private static PartInstance OnBoard(PartInstance part, Dictionary<string, GridPoint>? places, Rect board)
+    private static PartInstance OnBoard(PartInstance part, PackageInfo info, Rect board)
     {
         GridPoint at;
-        if (null != places && places.TryGetValue(part.Id, out var place))
+        int turn = part.Rotation;
+        if (null != info.PanelPlaces && info.PanelPlaces.TryGetValue(part.Id, out var place))
         {
             at = place;
+            if (null != info.PanelTurns && info.PanelTurns.TryGetValue(part.Id, out int chosen)) turn = chosen;
         }
         else
         {
@@ -94,7 +96,7 @@ public static partial class PartArt
         int dx = at.X - part.X, dy = at.Y - part.Y;
         return new PartInstance
         {
-            Id = part.Id, Type = part.Type, X = at.X, Y = at.Y, Rotation = part.Rotation, Params = part.Params,
+            Id = part.Id, Type = part.Type, X = at.X, Y = at.Y, Rotation = turn, Params = part.Params,
             Legs = part.Legs?.ToDictionary(leg => leg.Key, leg => new GridPoint(leg.Value.X + dx, leg.Value.Y + dy)),
         };
     }

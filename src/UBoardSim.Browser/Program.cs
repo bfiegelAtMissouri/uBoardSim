@@ -32,6 +32,7 @@ internal static class Program
         UBoardSim.Reporting.CrashLog.Start("uBoardSim");
         MainView.ComputerSound = new BrowserSound();
         MainView.ComputerCameras = new BrowserCamera();
+        (DeviceChoices.Load, DeviceChoices.Save) = (BrowserDevices.LoadChoices, BrowserDevices.SaveChoices);
         await AppBuilder.Configure<UBoardSim.App.App>()
             .WithInterFont()
             .With(new FontManagerOptions { DefaultFamilyName = "avares://Avalonia.Fonts.Inter/Assets#Inter" })

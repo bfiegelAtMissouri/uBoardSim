@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using System.Runtime.InteropServices.JavaScript;
+using UBoardSim.Components;
 using UBoardSim.Components.Camera;
 
 namespace UBoardSim.Browser;
@@ -10,7 +11,7 @@ namespace UBoardSim.Browser;
 internal sealed partial class BrowserCamera : IComputerCameras
 {
     [JSImport("camera.open", "main.js")]
-    private static partial void OpenCamera();
+    private static partial void OpenCamera(string id);
 
     /// <summary>The picture's pixels (red, green, blue, and one without use for each) if there is a newer one, or nothing.</summary>
     [JSImport("camera.newest", "main.js")]
@@ -27,13 +28,15 @@ internal sealed partial class BrowserCamera : IComputerCameras
     [JSImport("camera.close", "main.js")]
     private static partial void Close();
 
-    public IComputerCamera Open() => new Camera();
+    public IReadOnlyList<ComputerDevice> Cameras() => BrowserDevices.List("videoinput");
+
+    public IComputerCamera Open(string? id) => new Camera(id ?? "");
 
     private sealed class Camera : IComputerCamera
     {
         private CameraPicture? latest;
 
-        public Camera() => OpenCamera();
+        public Camera(string id) => OpenCamera(id);
 
         public CameraPicture? Latest
         {

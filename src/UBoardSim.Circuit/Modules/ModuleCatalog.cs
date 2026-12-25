@@ -340,6 +340,17 @@ public static class ModuleCatalog
                 "3.3 V or 5 V, wire its CAN transmit pin to TX and its receive pin to RX, and join the CANH, the CANL, and the GND pins of all " +
                 "the bus's boards. Turn the termination on at the bus's two ends and off between them. SLNT high makes the board listen " +
                 "without sending; open, it is low."),
+            // Adafruit's board file: 17.78 mm by 12.7 mm, with one socket.
+            new(new PartDefinition
+                {
+                    Type = Simulation.StemmaBreakout.Type, Title = "STEMMA QT / Qwiic breakout (I2C cable to breadboard)", Category = Communication,
+                    Pins = PartLibrary.Header(Simulation.StemmaBreakout.Type, "", ["VIN", "GND", "SCL", "SDA"]).Pins,
+                    Sockets = [new CableSocket(CableSocket.Stemma, 1, -3, ["GND", "VIN", "SDA", "SCL"])],
+                },
+                [],
+                "Adafruit's breakout brings a STEMMA QT cable to the breadboard: push its pins in, and drag a cable from its socket to another board's. " +
+                "Power goes either way: from the cable to VIN, or from VIN to the boards on the cable. Its light shows that there is power. " +
+                "It has a 10 kΩ pull-up to VIN on SDA and on SCL."),
             new(Row("clock-generator", "Clock generator", Inputs, "CLK", "GND"),
                 [],
                 "A square wave on CLK, 0 V to 5 V from GND, at the frequency set, starting high.")

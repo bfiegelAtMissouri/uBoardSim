@@ -99,6 +99,10 @@ public sealed class PackageInfo
     /// <summary>Where front panel parts are on a placed part whose pins are not in one row: each part's origin, by id.</summary>
     public Dictionary<string, GridPoint>? PanelPlaces { get; set; }
 
+    /// <summary>How front panel parts with a place are turned on the board, in degrees clockwise (0, 90, 180, or 270) about their origins, by
+    /// id, where that is not as they are in the design: a connector at the board's edge, say.</summary>
+    public Dictionary<string, int>? PanelTurns { get; set; }
+
     /// <summary>The id of the design's microcontroller that runs the program a user loads for the placed part, as on a development board;
     /// null for a part whose firmware is its maker's.</summary>
     public string? Programmable { get; set; }

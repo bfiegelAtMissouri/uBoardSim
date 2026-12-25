@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
-// Reference: Apple's Audio Queue Services documentation (AudioToolbox/AudioQueue.h).
+// Reference: Apple's Audio Queue Services documentation (AudioToolbox/AudioQueue.h) and Core Audio's
+// (CoreAudio/AudioHardwareBase.h, AudioHardware.h).
 
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using UBoardSim.Components;
 using UBoardSim.Components.Sound;
 
 namespace UBoardSim.ComputerDevices;
 
-/// <summary>The Mac's chosen speakers and microphone, through audio queues. macOS asks its user itself before the app first gets the
+/// <summary>The Mac's speakers and microphones, through audio queues. macOS asks its user itself before the app first gets the
 /// microphone's sound, and gives silence until then.</summary>
 [SupportedOSPlatform("macos")]
 public sealed unsafe partial class MacSound : IComputerSound
@@ -64,9 +66,81 @@ public sealed unsafe partial class MacSound : IComputerSound
     [LibraryImport(Library)]
     private static partial int AudioQueueDispose(nint queue, [MarshalAs(UnmanagedType.U1)] bool immediate);
 
-    public IComputerSpeaker OpenSpeaker() => new Speaker();
+    [LibraryImport(Library)]
+    private static partial int AudioQueueSetProperty(nint queue, uint property, in nint value, uint size);
 
-    public IComputerMicrophone OpenMicrophone() => new Microphone();
+    private const string CoreAudio = "/System/Library/Frameworks/CoreAudio.framework/CoreAudio";
+    private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct Property(uint Selector, uint Scope, uint Element = 0);
+
+    [LibraryImport(CoreAudio)]
+    private static partial int AudioObjectGetPropertyDataSize(uint subject, in Property property, uint qualifierSize, nint qualifier, out uint size);
+
+    [LibraryImport(CoreAudio)]
+    private static partial int AudioObjectGetPropertyData(uint subject, in Property property, uint qualifierSize, nint qualifier, ref uint size, void* data);
+
+    [LibraryImport(CoreFoundation, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint CFStringCreateWithCString(nint allocator, string text, uint encoding);
+
+    [LibraryImport(CoreFoundation)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static partial bool CFStringGetCString(nint text, byte* buffer, nint size, uint encoding);
+
+    [LibraryImport(CoreFoundation)]
+    private static partial void CFRelease(nint value);
+
+    private const uint System = 1, Global = 0x676C_6F62, Input = 0x696E_7074, Output = 0x6F75_7470; // 'glob', 'inpt', 'outp'
+    private const uint Devices = 0x6465_7623, Streams = 0x7374_6D23, Name = 0x6C6E_616D, Uid = 0x7569_6420; // 'dev#', 'stm#', 'lnam', 'uid '
+    private const uint CurrentDevice = 0x6171_6364, Utf8 = 0x0800_0100; // 'aqcd'
+
+    public IReadOnlyList<ComputerDevice> Speakers() => List(Output);
+
+    public IReadOnlyList<ComputerDevice> Microphones() => List(Input);
+
+    public IComputerSpeaker OpenSpeaker(string? id) => new Speaker(id);
+
+    public IComputerMicrophone OpenMicrophone(string? id) => new Microphone(id);
+
+    private static List<ComputerDevice> List(uint direction)
+    {
+        var devices = new List<ComputerDevice>();
+        if (0 != AudioObjectGetPropertyDataSize(System, new Property(Devices, Global), 0, 0, out uint size)) return devices;
+        uint[] numbers = new uint[size / sizeof(uint)];
+        fixed (uint* start = numbers)
+            if (0 != AudioObjectGetPropertyData(System, new Property(Devices, Global), 0, 0, ref size, start)) return devices;
+        foreach (uint number in numbers.AsSpan(0, (int)(size / sizeof(uint))))
+        {
+            if (0 != AudioObjectGetPropertyDataSize(number, new Property(Streams, direction), 0, 0, out uint streams) || 0 == streams) continue;
+            // An open queue makes a device of its own from the default one.
+            if (Text(number, Uid) is { } id && !id.StartsWith("CADefaultDeviceAggregate", StringComparison.Ordinal))
+                devices.Add(new ComputerDevice(id, Text(number, Name) ?? id));
+        }
+        return devices;
+    }
+
+    private static string? Text(uint device, uint selector)
+    {
+        const int Most = 1024;
+        nint text = 0;
+        uint size = (uint)sizeof(nint);
+        if (0 != AudioObjectGetPropertyData(device, new Property(selector, Global), 0, 0, ref size, &text) || 0 == text) return null;
+        byte* bytes = stackalloc byte[Most];
+        string? made = CFStringGetCString(text, bytes, Most, Utf8) ? Marshal.PtrToStringUTF8((nint)bytes) : null;
+        CFRelease(text);
+        return made;
+    }
+
+    /// <summary>Has a queue that has not started use a device.</summary>
+    private static int Choose(nint queue, string? id)
+    {
+        if (null == id) return 0;
+        nint text = CFStringCreateWithCString(0, id, Utf8);
+        int result = AudioQueueSetProperty(queue, CurrentDevice, text, (uint)sizeof(nint));
+        CFRelease(text);
+        return result;
+    }
 
     private static void Check(int result, string what)
     {
@@ -79,11 +153,14 @@ public sealed unsafe partial class MacSound : IComputerSound
         private readonly nint queue;
         private long queuedSamples;
 
-        public Speaker()
+        public Speaker(string? id)
         {
             self = GCHandle.Alloc(this);
             int result = AudioQueueNewOutput(StreamDescription.Mono, &Done, GCHandle.ToIntPtr(self), 0, 0, 0, out queue);
             if (0 != result) self.Free();
+            Check(result, "the speakers");
+            result = Choose(queue, id);
+            if (0 != result) Dispose();
             Check(result, "the speakers");
         }
 
@@ -134,7 +211,7 @@ public sealed unsafe partial class MacSound : IComputerSound
         private readonly nint queue;
         private readonly List<float> unread = [];
 
-        public Microphone()
+        public Microphone(string? id)
         {
             self = GCHandle.Alloc(this);
             int result = AudioQueueNewInput(StreamDescription.Mono, &Heard, GCHandle.ToIntPtr(self), 0, 0, 0, out queue);
@@ -142,6 +219,7 @@ public sealed unsafe partial class MacSound : IComputerSound
             Check(result, "the microphone");
             try
             {
+                Check(Choose(queue, id), "the microphone");
                 for (int i = 0; Buffers > i; ++i)
                 {
                     Check(AudioQueueAllocateBuffer(queue, BufferSamples * sizeof(float), out var buffer), "the microphone");

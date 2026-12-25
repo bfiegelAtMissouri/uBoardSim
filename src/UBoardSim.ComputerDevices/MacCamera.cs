@@ -5,11 +5,12 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using UBoardSim.Components;
 using UBoardSim.Components.Camera;
 
 namespace UBoardSim.ComputerDevices;
 
-/// <summary>The Mac's camera, through an AVCaptureSession. macOS asks its user itself before the app first gets the camera's pictures.</summary>
+/// <summary>The Mac's cameras, through an AVCaptureSession. macOS asks its user itself before the app first gets the camera's pictures.</summary>
 [SupportedOSPlatform("macos")]
 public sealed unsafe partial class MacCamera : IComputerCameras
 {
@@ -81,7 +82,25 @@ public sealed unsafe partial class MacCamera : IComputerCameras
     private static readonly ConcurrentDictionary<nint, Camera> receivers = new();
     private static readonly Lazy<nint> receiverClass = new(MakeReceiver);
 
-    public IComputerCamera Open() => new Camera();
+    public IComputerCamera Open(string? id) => new Camera(id);
+
+    public IReadOnlyList<ComputerDevice> Cameras()
+    {
+        NativeLibrary.Load(Frameworks + "AVFoundation.framework/AVFoundation");
+        var cameras = new List<ComputerDevice>();
+        nint pool = objc_autoreleasePoolPush();
+        nint devices = Send(Class("AVCaptureDevice"), "devicesWithMediaType:", Text("vide"));
+        nint count = Send(devices, "count");
+        for (nint i = 0; count > i; ++i)
+        {
+            nint device = Send(devices, "objectAtIndex:", i);
+            if (Read(Send(device, "uniqueID")) is { } id) cameras.Add(new ComputerDevice(id, Read(Send(device, "localizedName")) ?? "Camera"));
+        }
+        objc_autoreleasePoolPop(pool);
+        return cameras;
+    }
+
+    private static string? Read(nint text) => Marshal.PtrToStringUTF8(Send(text, "UTF8String"));
 
     private static nint Class(string name) => objc_getClass(name);
 
@@ -129,7 +148,7 @@ public sealed unsafe partial class MacCamera : IComputerCameras
         private readonly nint session, output, receiver, queue;
         private volatile CameraPicture? latest;
 
-        public Camera()
+        public Camera(string? id)
         {
             NativeLibrary.Load(Frameworks + "AVFoundation.framework/AVFoundation");
             nint pool = objc_autoreleasePoolPush();
@@ -138,8 +157,8 @@ public sealed unsafe partial class MacCamera : IComputerCameras
                 nint devices = Class("AVCaptureDevice"), video = Text("vide");
                 if (Send(devices, "authorizationStatusForMediaType:", video) is AccessRestricted or AccessDenied)
                     throw new IOException("macOS does not let uBoardSim use it (System Settings > Privacy & Security > Camera).");
-                nint device = Send(devices, "defaultDeviceWithMediaType:", video);
-                if (0 == device) throw new IOException("this Mac has none.");
+                nint device = null == id ? Send(devices, "defaultDeviceWithMediaType:", video) : Send(devices, "deviceWithUniqueID:", Text(id));
+                if (0 == device) throw new IOException(null == id ? "this Mac has none." : "the one chosen for uBoardSim is no longer connected.");
                 nint input = Send(Class("AVCaptureDeviceInput"), "deviceInputWithDevice:error:", device, 0);
                 if (0 == input) throw new IOException("macOS did not open it.");
                 session = New(Class("AVCaptureSession"));

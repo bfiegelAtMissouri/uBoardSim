@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using System.Runtime.InteropServices.JavaScript;
+using UBoardSim.Components;
 using UBoardSim.Components.Sound;
 
 namespace UBoardSim.Browser;
@@ -18,10 +19,21 @@ internal sealed partial class BrowserSound : IComputerSound
     [JSImport("sound.stop", "main.js")]
     private static partial void Stop();
 
-    public IComputerSpeaker OpenSpeaker() => new Speaker();
+    [JSImport("sound.useSpeaker", "main.js")]
+    private static partial void UseSpeaker(string id);
+
+    public IReadOnlyList<ComputerDevice> Speakers() => BrowserDevices.List("audiooutput");
+
+    public IReadOnlyList<ComputerDevice> Microphones() => BrowserDevices.List("audioinput");
+
+    public IComputerSpeaker OpenSpeaker(string? id)
+    {
+        UseSpeaker(id ?? "");
+        return new Speaker();
+    }
 
     [JSImport("sound.listen", "main.js")]
-    private static partial void Listen(int rate);
+    private static partial void Listen(int rate, string id);
 
     /// <summary>What the microphone heard since the last call.</summary>
     [JSImport("sound.heard", "main.js")]
@@ -35,11 +47,11 @@ internal sealed partial class BrowserSound : IComputerSound
     [JSImport("sound.stopListening", "main.js")]
     private static partial void StopListening();
 
-    public IComputerMicrophone OpenMicrophone() => new Microphone();
+    public IComputerMicrophone OpenMicrophone(string? id) => new Microphone(id ?? "");
 
     private sealed class Microphone : IComputerMicrophone
     {
-        public Microphone() => Listen(IComputerSound.Rate);
+        public Microphone(string id) => Listen(IComputerSound.Rate, id);
 
         public void Read(List<float> heard)
         {

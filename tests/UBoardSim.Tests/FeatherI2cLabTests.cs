@@ -156,7 +156,8 @@ public class FeatherI2cLabTests
             Assert.Contains("Temperature: 22.0 C   Humidity: 45 %   Pressure: 1013 hPa", said.ToString());
             Assert.Contains("Acceleration: 0.0, 0.0, 9.8 m/s^2", said.ToString());
             Assert.Contains("Light: 300 lux   UV index: 1.0", said.ToString());
-            Assert.Contains("Fine dust (PM2.5): 8 ug/m^3", said.ToString());
+            Assert.Contains("Dust: PM1.0 5, PM2.5 8, PM10 10 ug/m^3", said.ToString());
+            Assert.Contains("10 um: [900, 270, 50, 6, 2, 0]", said.ToString());
             Assert.False(simulation.Part<HapticMotorDriver>("motor").Chip.Playing);
             simulation.Part<SensorControls>("distance").Set(0, 100);
             Until("Too close!", 4);
@@ -217,6 +218,73 @@ public class FeatherI2cLabTests
             Assert.True(text.Contains("no answer") && text.Contains("before 24 after 00"), text);
             // The pin switches the display's supply too, and CircuitPython sets the display up only at its start.
             Assert.False(simulation.Feathers["feather"].Board.Display.DisplayOn);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact(DisplayName = "STEMMA QT: the breakout takes a cable's power, SDA, and SCL to a breadboard, and a breadboard's power to the cable's boards, with its light and pull-ups")]
+    public void Breakout()
+    {
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "vcc", "type": "dc-supply", "x": 80, "y": 0, "params": { "volts": 3.3 } },
+                { "id": "qt", "type": "stemma-qt-breakout", "x": 10, "y": 5 },
+                { "id": "off", "type": "stemma-qt-breakout", "x": 30, "y": 5 },
+                { "id": "bme", "type": "bme280", "x": 90, "y": 30 }
+              ],
+              "wires": [{ "from": "vcc.+", "to": "qt.VIN" }, { "from": "vcc.-", "to": "qt.GND" }, { "from": "vcc.-", "to": "off.GND" }, { "from": "qt.QT", "to": "bme.QT" }]
+            }
+            """);
+        var nets = Netlist.Build(project, PartLibrary.Builtin());
+        foreach (string pin in new[] { "VIN", "GND", "SDA", "SCL" }) Assert.True(nets.Connected(new PinRef("qt", pin), new PinRef("bme", pin)));
+        Assert.False(nets.Connected(PinRef.Parse("qt.SDA"), PinRef.Parse("qt.SCL")));
+        var simulation = new CircuitSimulation(project, PartLibrary.Builtin());
+        simulation.PowerOn();
+        simulation.RunMilliseconds(5);
+        Assert.True(simulation.Part<StemmaBreakout>("qt").Lit);
+        Assert.False(simulation.Part<StemmaBreakout>("off").Lit);
+        Assert.InRange(simulation.NodeOf(PinRef.Parse("bme.VIN")).Volts, 3.2, 3.31);
+        Assert.InRange(simulation.NodeOf(PinRef.Parse("bme.SDA")).Volts, 3.2, 3.31);
+        Assert.InRange(simulation.NodeOf(PinRef.Parse("off.SDA")).Volts, -0.1, 0.1);
+    }
+
+    [Fact(DisplayName = "STEMMA QT: CircuitPython on a Feather reads a sensor on a breadboard through a cable to the breakout")]
+    public void ThroughBreakout()
+    {
+        string? rom = CircuitPythonFirmware.RomPath, image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), "The ESP32-S3 mask ROM is not available.");
+        Assert.SkipUnless(null != image && File.Exists(image), "CircuitPython for the board is not available.");
+        string folder = Directory.CreateTempSubdirectory("uboardsim-breakout").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "code.py"), """
+                import time, board
+                time.sleep(1)  # until the computer's serial port is open
+                i2c = board.STEMMA_I2C()
+                while not i2c.try_lock():
+                    pass
+                print("found", [hex(address) for address in i2c.scan()], "done")
+                """);
+            var project = new Project();
+            project.Parts.Add(new PartInstance { Id = "feather", Type = EspParts.FeatherS3Tft, X = 0, Y = 0, Program = Path.Combine(folder, "code.py") });
+            project.Parts.Add(new PartInstance { Id = "qt", Type = StemmaBreakout.Type, X = 40, Y = 0 });
+            project.Parts.Add(new PartInstance { Id = "bme", Type = "bme280", X = 60, Y = 0 });
+            project.Wires.Add(new Wire { From = "feather.QT", To = "qt.QT" });
+            foreach (string pin in new[] { "VIN", "GND", "SDA", "SCL" }) project.Wires.Add(new Wire { From = $"qt.{pin}", To = $"bme.{pin}" });
+            var simulation = new CircuitSimulation(project, PartLibrary.Builtin(),
+                espFirmware: file => File.ReadAllBytes(FirmwareStore.Esp32S3Rom == file ? rom! : image!));
+            var said = new StringBuilder();
+            simulation.Feathers["feather"].SerialReceived += text => said.Append(text);
+            simulation.PowerOn();
+            for (int i = 0; 200 > i && !said.ToString().Contains("done") && !said.ToString().Contains("Traceback"); ++i) simulation.RunMilliseconds(50);
+            Assert.True(said.ToString().Contains("0x77"), said.ToString());
+            Assert.True(simulation.Part<StemmaBreakout>("qt").Lit);
         }
         finally
         {

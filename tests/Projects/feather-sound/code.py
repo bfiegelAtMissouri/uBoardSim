@@ -29,7 +29,7 @@ VOLUME = 0.3  # of the tune, from 0 to 1
 
 SAMPLE_RATE = 16000  # sound samples a second
 SECONDS = 3  # the length of a recording
-MOST_GAIN = 50  # a quiet recording is played back up to this many times louder
+MOST_GAIN = 10  # a quiet recording is played back up to this many times louder, and its hiss with it
 
 # Ode to Joy: each note's frequency in hertz, and its length in beats.
 C, D, E, F, G = 523, 587, 659, 698, 784

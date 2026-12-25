@@ -55,7 +55,9 @@ public sealed class HeardSound(int seed)
             SoundSource.Computer => Ear?.At(seconds) ?? 0,
             _ => 0,
         };
-        double pascals = level * peak + Noise(RoomPascals);
+        // The computer's microphone brings its own room's noise.
+        bool ownRoom = SoundSource.Computer == Source && true == Ear?.Listening;
+        double pascals = level * peak + (ownRoom ? 0 : Noise(RoomPascals));
         if (seconds < meterFrom || MeterSeconds <= seconds - meterFrom)
         {
             if (0 < meterCount) decibels = 20 * Math.Log10(Math.Sqrt(meterSum / meterCount) / ReferencePascals);

@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using UBoardSim.Circuit;
 using UBoardSim.Circuit.Simulation;
+using UBoardSim.Components;
 using UBoardSim.Components.Camera;
 
 namespace UBoardSim.App.Tests;
@@ -19,8 +20,13 @@ public class CameraViewTests
 
         public CameraPicture Picture { get; } = new(2, 2, [.. Enumerable.Repeat((byte)200, 12)]);
 
-        public IComputerCamera Open()
+        public string? Asked;
+
+        public IReadOnlyList<ComputerDevice> Cameras() => [new("a", "Built-in"), new("b", "On the desk")];
+
+        public IComputerCamera Open(string? id)
         {
+            Asked = id;
             if (Refuses) throw new IOException("none here");
             ++Opened;
             return this;
@@ -92,6 +98,11 @@ public class CameraViewTests
         // It asks once a session.
         view.Run();
         Assert.Null(view.CameraQuestion);
+        Assert.Same(computer.Picture, Sees(view));
+        Assert.Null(computer.Asked);
+        view.ChooseDevice(DeviceKind.Camera, new ComputerDevice("b", "On the desk"));
+        Assert.Same(computer.Picture, Sees(view));
+        Assert.Equal(("b", 3), (computer.Asked, computer.Opened));
         view.Stop();
     });
 

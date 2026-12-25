@@ -31,6 +31,7 @@ public static class Gui
     {
         PartStore.Folder = Path.Combine(Path.GetTempPath(), "uboardsim-parts-" + Guid.NewGuid().ToString("N"));
         MainView.ExamplesFolder = Path.Combine(Path.GetTempPath(), "uboardsim-examples-" + Guid.NewGuid().ToString("N"));
+        DeviceChoices.Location = Path.Combine(Path.GetTempPath(), "uboardsim-devices-" + Guid.NewGuid().ToString("N"), "devices.txt");
         UBoardSim.Reporting.WorkKeeping.Store = store;
         MainWindow window;
         try

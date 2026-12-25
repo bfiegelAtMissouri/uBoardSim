@@ -2014,10 +2014,13 @@
           "t1",
           "t2"
         ],
+        "panelTurns": {
+          "usb": 270
+        },
         "panelPlaces": {
           "usb": {
-            "x": 0,
-            "y": 6
+            "x": 3,
+            "y": 5
           },
           "reset": {
             "x": 5,

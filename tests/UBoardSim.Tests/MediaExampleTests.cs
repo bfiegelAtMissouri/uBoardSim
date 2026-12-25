@@ -92,7 +92,7 @@ public class MediaExampleTests
         note = speaker.Sound.Take();
         double back = SoundTests.Amplitude(note, 1000);
         TestContext.Current.TestOutputHelper?.WriteLine($"played back {back}, tune {first}");
-        Assert.InRange(back, 2.5 * first, 3.5 * first); // made louder, as a quiet recording is
+        Assert.InRange(back, 0.8 * first, 1.3 * first); // made MOST_GAIN times louder
         Assert.InRange(SoundTests.Amplitude(note, 1500), 0, back / 20);
         // And again.
         bench.Said.Clear();

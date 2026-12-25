@@ -9,7 +9,8 @@ namespace UBoardSim.Components.Sound;
 /// rest waits until that much is there again: the pitch stays right, and the sound has gaps. Silence is not played, and the speakers
 /// are opened at the first sound, on another thread, since that can take seconds.
 /// </summary>
-public sealed class SpeakerFeed(IComputerSound computer) : IDisposable
+/// <param name="openSpeaker">Opens the computer's speakers; throws an <see cref="IOException"/> if it cannot.</param>
+public sealed class SpeakerFeed(Func<IComputerSpeaker> openSpeaker) : IDisposable
 {
     public const double LeadSeconds = 0.12;
 
@@ -73,7 +74,7 @@ public sealed class SpeakerFeed(IComputerSound computer) : IDisposable
     /// <summary>Whether the speakers are open; asks for them if nobody has.</summary>
     private bool Open()
     {
-        opening ??= OperatingSystem.IsBrowser() ? Opened(computer) : Task.Run(computer.OpenSpeaker);
+        opening ??= OperatingSystem.IsBrowser() ? Opened(openSpeaker) : Task.Run(openSpeaker);
         if (!opening.IsCompleted) return false;
         if (opening.IsCompletedSuccessfully)
         {
@@ -86,11 +87,11 @@ public sealed class SpeakerFeed(IComputerSound computer) : IDisposable
     }
 
     /// <summary>A browser has one thread, and opens its speakers at once.</summary>
-    private static Task<IComputerSpeaker> Opened(IComputerSound computer)
+    private static Task<IComputerSpeaker> Opened(Func<IComputerSpeaker> openSpeaker)
     {
         try
         {
-            return Task.FromResult(computer.OpenSpeaker());
+            return Task.FromResult(openSpeaker());
         }
         catch (IOException problem)
         {

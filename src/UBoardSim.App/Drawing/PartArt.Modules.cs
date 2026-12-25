@@ -65,6 +65,7 @@ public static partial class PartArt
             "ili9341" or "ili9341-cap-touch" => new Rect(new Point(-5.5, -33.5), new Point(14.2, 0.4)),
             "epaper-29" => new Rect(new Point(-4.0, -34.8), new Point(11.0, 0.4)),
             "rfid-rc522" => new Rect(new Point(-4.4, -23.0), new Point(11.4, 0.4)),
+            StemmaBreakout.Type => new Rect(new Point(-2, -4), new Point(5, 0.8)),
             _ when TimedBody(definition, part) is { } timed => timed,
             _ when 0 < definition.Sockets.Count => new Rect(new Point(-1.7, -4.8), new Point(count + 0.7, 0.4)),
             _ => new Rect(new Point(-0.6, -4.8), new Point(Math.Max(3, count) - 0.4, 0.4)),
@@ -152,6 +153,15 @@ public static partial class PartArt
                 DrawLegs(context, definition);
                 context.DrawRectangle(Brushes.Silver, Outline, new Rect(new Point(-1.2, -1.8), new Point(3.2, -0.3)), 0.7, 0.7);
                 Label(context, FormatHertz(Parameter(part, CircuitSimulation.CrystalHertzParam, 12e6)), new Point(-0.4, -1.35), 0.55, Brushes.Black);
+                return;
+            case StemmaBreakout.Type:
+                context.DrawRectangle(ModuleBlack, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.8, 0.8);
+                foreach (double hole in new[] { -1.2, 4.2 }) context.DrawEllipse(Brushes.White, new Pen(Brushes.Goldenrod, 0.15), new Point(hole, -3.2), 0.4, 0.4);
+                DrawLegs(context, definition);
+                Label(context, "STEMMA QT", new Point(0.6, -1.9), 0.45, Brushes.White);
+                bool lit = run?.Part<StemmaBreakout>(part.Id)?.Lit ?? false;
+                Led(context, new Point(-1.2, -1.5), lit ? Colors.Lime : Color.FromRgb(0x20, 0x50, 0x20), lit);
+                PinNames(context, definition, Brushes.White);
                 return;
             case "slide-switch":
             {

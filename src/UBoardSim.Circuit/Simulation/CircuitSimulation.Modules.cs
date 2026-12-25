@@ -185,6 +185,11 @@ public sealed partial class CircuitSimulation
                 behaviors[part.Id] = new RelayModule(Network, N("VCC"), N("GND"), N("IN"), N("COM"), N("NO"), N("NC"),
                     "low" == TextSetting(part, spec, "trigger"));
                 break;
+            case StemmaBreakout.Type:
+                Network.Add(new Conductance(N("VIN"), N("SDA"), ModuleCatalog.I2cPullUpOhms));
+                Network.Add(new Conductance(N("VIN"), N("SCL"), ModuleCatalog.I2cPullUpOhms));
+                behaviors[part.Id] = new StemmaBreakout(Network, part.Id, N("VIN"), N("GND"));
+                break;
             case "can-pal":
             {
                 var transceiver = new CanTransceiver(this, N("VCC"), N("GND"), N("RX"), N("TX"), N("SLNT"), N("CANH"), N("CANL"),

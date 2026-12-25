@@ -2468,6 +2468,7 @@ public partial class MainView : UserControl
                         SetControlParam(part, control.Param, value);
                     };
                     PropertiesPanel.Children.Add(check);
+                    if (ISoundingPart.AudibleParam == control.Param && null != ComputerSound) PropertiesPanel.Children.Add(DeviceBox(DeviceKind.Speakers));
                     break;
                 case ControlKind.Slider:
                     // A logarithmic control's slider runs over the logarithm of its value.

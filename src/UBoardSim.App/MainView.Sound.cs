@@ -23,7 +23,7 @@ public partial class MainView
     {
         Listen(simulation);
         if (null == ComputerSound || 0 == simulation.SoundingParts.Count) return;
-        speakers ??= new SpeakerFeed(ComputerSound);
+        speakers ??= new SpeakerFeed(OpenSpeaker);
         bool worked = null == speakers.Problem;
         float[] mixed = [];
         foreach (var part in simulation.SoundingParts)
@@ -101,8 +101,7 @@ public partial class MainView
             return;
         }
         ear = new ComputerEar();
-        var sound = ComputerSound;
-        microphone = OperatingSystem.IsBrowser() ? OpenHere(sound.OpenMicrophone) : Task.Run(sound.OpenMicrophone);
+        microphone = OperatingSystem.IsBrowser() ? OpenHere(OpenMicrophone) : Task.Run(OpenMicrophone);
         foreach (var part in simulation.Microphones) part.Sound.Ear = ear;
     }
 
@@ -227,11 +226,14 @@ public partial class MainView
         var file = new Button { Content = "Choose a sound file...", IsVisible = "file" == source };
         string name = PartArt.Text(part, Microphone.FileParam, "");
         var fileName = new TextBlock { Text = Path.GetFileName(name), IsVisible = "file" == source && 0 < name.Length };
+        var device = DeviceBox(DeviceKind.Microphone);
+        device.IsVisible = "computer" == source && null != ComputerSound;
         box.SelectionChanged += (_, _) =>
         {
             if (0 > box.SelectedIndex) return;
             string chosen = Sources[box.SelectedIndex].Name;
             file.IsVisible = fileName.IsVisible = "file" == chosen;
+            device.IsVisible = "computer" == chosen && null != ComputerSound;
             SetSource(part, chosen);
         };
         file.Click += async (_, _) =>
@@ -250,6 +252,7 @@ public partial class MainView
             fileName.IsVisible = true;
         };
         Field("What it hears", box);
+        PropertiesPanel.Children.Add(device);
         PropertiesPanel.Children.Add(fileName);
         PropertiesPanel.Children.Add(file);
     }

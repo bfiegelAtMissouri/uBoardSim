@@ -1683,7 +1683,8 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     a zone in focus.
   - A camera on a Pico, or on another part than an ESP32-S3, goes edge by edge, far slower than real time, and was not tried. The ESP32's own
     camera mode (I2S0) is missing (ESP32-15).
-  - The computer's camera, microphone, and speakers are to be tried on a Windows PC and in a browser, and the first two on a Mac. Linux has none of them.
+  - On a Windows PC the computer's camera, microphone, and speakers work. To try: choosing among several there, all three in a browser, and a camera and
+    microphone on a Mac. Linux has none of them.
   - A PDM or I2S microphone at 16 kHz takes most of real time on a fast computer (0.75 to 1.05 s a second on an M1).
 - **P8. Bare chips that are not DIPs.** The RP2040, the RP2350A, the ESP32-S3, the ESP32-C3, and the ESP32-C6 are there as virtual DIPs (docs/reference/breadboard.md), which run only from the
   supplies, crystal, flash, and USB wired to them. Open:

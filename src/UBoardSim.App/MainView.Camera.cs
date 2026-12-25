@@ -71,8 +71,7 @@ public partial class MainView
                 });
             return;
         }
-        var cameras = ComputerCameras;
-        camera = OperatingSystem.IsBrowser() ? OpenHere(cameras.Open) : OpenAfter(cameraClosing, cameras.Open);
+        camera = OperatingSystem.IsBrowser() ? OpenHere(OpenCamera) : OpenAfter(cameraClosing, OpenCamera);
     }
 
     /// <summary>Shows the design's cameras what the computer's camera sees now.</summary>
@@ -214,11 +213,14 @@ public partial class MainView
         };
         var file = new Button { Content = "Choose a picture...", IsVisible = "file" == source };
         var fileName = new TextBlock { Text = Path.GetFileName(name), IsVisible = "file" == source && 0 < name.Length };
+        var device = DeviceBox(DeviceKind.Camera);
+        device.IsVisible = "computer" == source && null != ComputerCameras;
         box.SelectionChanged += (_, _) =>
         {
             if (0 > box.SelectedIndex) return;
             string chosen = CameraSources[box.SelectedIndex].Name;
             file.IsVisible = fileName.IsVisible = "file" == chosen;
+            device.IsVisible = "computer" == chosen && null != ComputerCameras;
             SetCameraSource(part, chosen);
         };
         file.Click += async (_, _) =>
@@ -237,6 +239,7 @@ public partial class MainView
             fileName.IsVisible = true;
         };
         Field("What it sees", box);
+        PropertiesPanel.Children.Add(device);
         PropertiesPanel.Children.Add(fileName);
         PropertiesPanel.Children.Add(file);
     }

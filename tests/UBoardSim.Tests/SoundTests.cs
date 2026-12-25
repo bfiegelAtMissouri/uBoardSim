@@ -4,6 +4,7 @@
 using UBoardSim.Circuit;
 using UBoardSim.Circuit.Electrical;
 using UBoardSim.Circuit.Simulation;
+using UBoardSim.Components;
 using UBoardSim.Components.Sound;
 
 namespace UBoardSim.Tests;
@@ -153,13 +154,17 @@ public class SoundTests
 
         public double QueuedSeconds { get; set; }
 
-        public IComputerSpeaker OpenSpeaker()
+        public IReadOnlyList<ComputerDevice> Speakers() => [];
+
+        public IReadOnlyList<ComputerDevice> Microphones() => [];
+
+        public IComputerSpeaker OpenSpeaker(string? id)
         {
             Opened = true;
             return this;
         }
 
-        public IComputerMicrophone OpenMicrophone() => throw new IOException("none");
+        public IComputerMicrophone OpenMicrophone(string? id) => throw new IOException("none");
 
         public void Play(ReadOnlySpan<float> samples)
         {
@@ -175,7 +180,7 @@ public class SoundTests
     {
         const int Block = 960;
         var computer = new Computer();
-        using var feed = new SpeakerFeed(computer);
+        using var feed = new SpeakerFeed(() => computer.OpenSpeaker(null));
         float[] silence = new float[Block], sound = [.. Enumerable.Repeat(0.5f, Block)];
         for (int i = 0; 20 > i; ++i) feed.Add(silence);
         Assert.False(computer.Opened);

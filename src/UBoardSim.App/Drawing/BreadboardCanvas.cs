@@ -450,7 +450,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         bool cable = IsSocket(from);
         if (cable != IsSocket(to))
         {
-            return "A STEMMA QT cable goes from one QT socket to another. To wire a board by hand, use its header's pins.";
+            return "A STEMMA QT cable goes from one QT socket to another. To reach a breadboard, use a STEMMA QT breakout or the board's header pins.";
         }
         if (!cable)
         {
@@ -622,6 +622,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "relay-module" or "relay-dpdt" => "relay",
             "clock-generator" => "clk",
             "can-pal" => "can",
+            StemmaBreakout.Type => "qt",
             "text" => "text",
             "photoresistor-sensor" or "ntc-temperature-sensor" or "gas-sensor" or "pir-motion-sensor" => "sensor",
             _ when type.StartsWith("gate-", StringComparison.Ordinal) => "gate",

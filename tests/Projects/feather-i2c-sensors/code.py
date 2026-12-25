@@ -67,9 +67,12 @@ while True:
     if air:
         # A real PMSA003I spoils a message now and then. The next one is usually good.
         try:
-            print("Fine dust (PM2.5): %d ug/m^3" % air.read()["pm25 env"])
+            dust = air.read()
+            print("Dust: PM1.0 %d, PM2.5 %d, PM10 %d ug/m^3" % (dust["pm10 env"], dust["pm25 env"], dust["pm100 env"]))
+            print("Particles over 0.3, 0.5, 1.0, 2.5, 5.0, 10 um:",
+                  [dust["particles " + size] for size in ("03um", "05um", "10um", "25um", "50um", "100um")])
         except RuntimeError as problem:
-            print("Fine dust (PM2.5): no reading this time -", problem)
+            print("Dust: no reading this time -", problem)
 
     if distance:
         while not distance.data_ready:

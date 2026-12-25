@@ -912,7 +912,9 @@ public class MainViewTests
                 { "id": "and1", "type": "gate-and", "x": 28, "y": -16 },
                 { "id": "bz1", "type": "buzzer", "x": 34, "y": -16 },
                 { "id": "pot1", "type": "slide-potentiometer", "x": 42, "y": -16 },
-                { "id": "can1", "type": "can-pal", "x": 44, "y": 8 }
+                { "id": "can1", "type": "can-pal", "x": 44, "y": 8 },
+                { "id": "qt1", "type": "stemma-qt-breakout", "x": 54, "y": 8 },
+                { "id": "bme1", "type": "bme280", "x": 64, "y": 8 }
               ],
               "wires": [
                 { "from": "sw1.1", "to": "uno.5V", "color": "red" },
@@ -927,7 +929,10 @@ public class MainViewTests
                 { "from": "pir1.GND", "to": "uno.GND2", "color": "black" },
                 { "from": "pir1.OUT", "to": "k1.IN", "color": "orange" },
                 { "from": "k1.VCC", "to": "uno.5V", "color": "red" },
-                { "from": "k1.GND", "to": "uno.GND2", "color": "black" }
+                { "from": "k1.GND", "to": "uno.GND2", "color": "black" },
+                { "from": "qt1.VIN", "to": "uno.3V3", "color": "red" },
+                { "from": "qt1.GND", "to": "uno.GND2", "color": "black" },
+                { "from": "qt1.QT", "to": "bme1.QT" }
               ]
             }
             """);

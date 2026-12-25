@@ -9,9 +9,13 @@ public sealed record CameraPicture(int Width, int Height, byte[] Rgb);
 /// <summary>The computer's own cameras.</summary>
 public interface IComputerCameras
 {
-    /// <summary>Opens the computer's first camera. The system may ask the user first; until the user agrees, there is no picture.</summary>
+    /// <summary>The cameras that are connected now. Can take a while; callable from any thread.</summary>
+    IReadOnlyList<ComputerDevice> Cameras();
+
+    /// <summary>Opens a camera. The system may ask the user first; until the user agrees, there is no picture.</summary>
+    /// <param name="id">Which of <see cref="Cameras"/>; null for the system's first.</param>
     /// <exception cref="IOException">The computer has none, or refuses.</exception>
-    IComputerCamera Open();
+    IComputerCamera Open(string? id);
 }
 
 public interface IComputerCamera : IDisposable

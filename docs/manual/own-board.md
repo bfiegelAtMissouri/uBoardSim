@@ -46,10 +46,21 @@ MOSFET turns on and joins the battery to the regulator. The resistor from the ch
    side and 12 on the other. A place is a distance across and down, in holes.
 4. Under **Programs loaded for the part go to**, choose the microcontroller.
 5. Under **Front panel**, check the buttons, lights, and connectors that belong on the front, and give each its place on the board. Text
-   labels can go there too.
+   labels can go there too. A third number turns a part: `3, 5, 270` has the example's USB port face the board's left edge.
 6. Choose **File > Add this part to My parts**, start a new design, and place your board from the parts list.
 
 Messages says what is missing if the part cannot be added yet. To pass the board on, see [Sharing and teaching](sharing.md).
+
+## Change it later
+
+1. Place the part in any design, click it, and press **Open its design** in the properties. The design opens in a window of its own. (If you kept its
+   `.ubsim` or `.ubpart` file, opening that does the same.)
+2. Change the design. Click an empty place on the breadboard to see the part's own settings: title, pins, and front panel.
+3. Raise the **Version** by one, and choose **File > Add this part to My parts**. New placements use the new version.
+4. A design that already has the part keeps the version it was made with. Stop it, click the part, and press **Use version 2 from My parts** (or
+   whatever the new number is). The button is there only when the version numbers differ.
+
+## What it does not prove
 
 Working here does not prove that a circuit board would work. The simulator does not miss the capacitors beside a chip's supply pins, and
 knows nothing of the copper between the parts. Check your schematic against each chip's data sheet too.

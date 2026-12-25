@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using UBoardSim.Circuit;
 using UBoardSim.Circuit.Simulation;
+using UBoardSim.Components;
 using UBoardSim.Components.Sound;
 
 namespace UBoardSim.App.Tests;
@@ -21,12 +22,25 @@ public class SoundViewTests
         public bool Refuses;
         public readonly List<float> Played = [];
 
-        public IComputerSpeaker OpenSpeaker() => this;
+        /// <summary>The ids asked for, "" for the system's default.</summary>
+        public readonly List<string> SpeakersAsked = [], MicrophonesAsked = [];
+        public ComputerDevice[] Connected = [new("a", "Built-in"), new("b", "Headset")];
 
-        public IComputerMicrophone OpenMicrophone()
+        public IReadOnlyList<ComputerDevice> Speakers() => Connected;
+
+        public IReadOnlyList<ComputerDevice> Microphones() => Connected;
+
+        public IComputerSpeaker OpenSpeaker(string? id)
+        {
+            SpeakersAsked.Add(id ?? "");
+            return this;
+        }
+
+        public IComputerMicrophone OpenMicrophone(string? id)
         {
             if (Refuses) throw new IOException("none here");
             ++MicrophonesOpened;
+            MicrophonesAsked.Add(id ?? "");
             return this;
         }
 
@@ -150,6 +164,50 @@ public class SoundViewTests
         view.Stop();
     });
 
+    [Fact(DisplayName = "Microphone: the one chosen on the part is used at once and next time, an earlier choice when it is not connected, and else the system's")]
+    public void Chosen() => WithComputer((window, computer) =>
+    {
+        var view = window.View;
+        view.Show(Design(), "mic.ubsim", null);
+        view.SetSource(view.Board.Project.Part("mic"), "computer");
+        view.Run();
+        Assert.InRange(Hears(view), 86, 90);
+        view.Board.Select(view.Board.Project.Part("mic"));
+        var box = window.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(box => "MicrophoneDevice" == box.Name);
+        for (int i = 0; 200 > i && 3 != box?.ItemCount; ++i)
+        {
+            Thread.Sleep(5); // listed on another thread
+            Gui.Settle();
+            box = window.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(box => "MicrophoneDevice" == box.Name);
+        }
+        Assert.Equal(["System default", "Built-in", "Headset"], box!.Items.Cast<ComputerDevice>().Select(device => device.Name));
+        Assert.Equal(0, box.SelectedIndex);
+        Gui.Screenshot(window, "microphone-choice");
+        box.SelectedIndex = 1;
+        Assert.InRange(Hears(view), 86, 90);
+        box.SelectedIndex = 2;
+        Assert.InRange(Hears(view), 86, 90);
+        Assert.Equal(["", "a", "b"], computer.MicrophonesAsked);
+        view.Stop();
+        Assert.DoesNotContain("Headset", view.Board.Project.ToJson());
+
+        void RunsWith(string id, params ComputerDevice[] connected)
+        {
+            computer.Connected = connected;
+            view.Run();
+            Hears(view);
+            Gui.Settle();
+            Assert.Equal(id, computer.MicrophonesAsked[^1]);
+            view.Stop();
+        }
+        RunsWith("b", new("b", "Headset"), new("a", "Built-in"));
+        RunsWith("a", new ComputerDevice("a", "Built-in"));
+        Assert.Contains(view.FindControl<ListBox>("MessageList")!.Items, message => ((string)message!).Contains("Headset is not connected, so uBoardSim uses Built-in"));
+        RunsWith("", new ComputerDevice("c", "Another"));
+        view.ChooseDevice(DeviceKind.Microphone, DeviceChoices.SystemDefault);
+        RunsWith("", new("b", "Headset"), new("a", "Built-in"));
+    });
+
     [Fact(DisplayName = "Speaker, amplifiers, and microphones are drawn, and each one's properties build")]
     public void Drawn() => WithComputer((window, computer) =>
     {
@@ -229,6 +287,9 @@ public class SoundViewTests
         }
         Play();
         Assert.Contains(computer.Played, sample => 0.1 < sample);
+        view.ChooseDevice(DeviceKind.Speakers, computer.Connected[1]);
+        Play();
+        Assert.Equal(["", "b"], computer.SpeakersAsked);
         view.Runner!.Simulation.Part<BuzzerState>("bz").Set(0, 0);
         Play();
         computer.Played.Clear();

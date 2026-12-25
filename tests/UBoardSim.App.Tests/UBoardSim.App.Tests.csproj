@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\UBoardSim.App\UBoardSim.App.csproj" />
+    <ProjectReference Include="..\..\src\UBoardSim.ComputerDevices\UBoardSim.ComputerDevices.csproj" />
   </ItemGroup>
 
 </Project>

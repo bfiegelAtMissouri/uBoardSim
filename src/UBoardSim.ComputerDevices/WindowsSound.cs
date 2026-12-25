@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
-// Reference: Microsoft's documentation of the waveform audio functions (mmeapi.h), waveOutOpen to waveInClose.
+// Reference: Microsoft's documentation of the waveform audio functions (mmeapi.h), waveOutOpen to waveInClose, and of the
+// device messages DRV_QUERYFUNCTIONINSTANCEID and DRV_QUERYFUNCTIONINSTANCEIDSIZE.
 
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Microsoft.Win32;
+using UBoardSim.Components;
 using UBoardSim.Components.Sound;
 
 namespace UBoardSim.ComputerDevices;
 
-/// <summary>Windows's default speakers and microphone, through the waveform audio functions, which every Windows has and which convert
+/// <summary>A Windows PC's speakers and microphones, through the waveform audio functions, which every Windows has and which convert
 /// to the hardware's own format.</summary>
 [SupportedOSPlatform("windows")]
 public sealed unsafe partial class WindowsSound : IComputerSound
@@ -80,9 +83,98 @@ public sealed unsafe partial class WindowsSound : IComputerSound
     [LibraryImport("winmm.dll")]
     private static partial uint waveInClose(nint device);
 
-    public IComputerSpeaker OpenSpeaker() => new Speaker();
+    [LibraryImport("winmm.dll")]
+    private static partial uint waveOutGetNumDevs();
 
-    public IComputerMicrophone OpenMicrophone() => new Microphone();
+    [LibraryImport("winmm.dll")]
+    private static partial uint waveInGetNumDevs();
+
+    [LibraryImport("winmm.dll")]
+    private static partial uint waveOutGetDevCapsW(nuint id, byte* capabilities, uint size);
+
+    [LibraryImport("winmm.dll")]
+    private static partial uint waveInGetDevCapsW(nuint id, byte* capabilities, uint size);
+
+    [LibraryImport("winmm.dll")]
+    private static partial uint waveOutMessage(nint id, uint message, nuint first, nuint second);
+
+    [LibraryImport("winmm.dll")]
+    private static partial uint waveInMessage(nint id, uint message, nuint first, nuint second);
+
+    // WAVEOUTCAPSW and WAVEINCAPSW: the name, cut at 31 characters, comes after two numbers of 16 bits and one of 32.
+    private const int OutCapabilitiesSize = 84, InCapabilitiesSize = 80, NameOffset = 8, NameLength = 32;
+    private const uint QueryId = 0x811, QueryIdSize = 0x812;
+
+    public IReadOnlyList<ComputerDevice> Speakers() => List(false);
+
+    public IReadOnlyList<ComputerDevice> Microphones() => List(true);
+
+    public IComputerSpeaker OpenSpeaker(string? id) => new Speaker(NumberOf(id, false, "the speakers"));
+
+    public IComputerMicrophone OpenMicrophone(string? id) => new Microphone(NumberOf(id, true, "the microphone"));
+
+    private static List<ComputerDevice> List(bool microphones)
+    {
+        var devices = new List<ComputerDevice>();
+        uint count = microphones ? waveInGetNumDevs() : waveOutGetNumDevs();
+        for (uint number = 0; count > number; ++number)
+        {
+            if (IdOf(number, microphones) is { } id && NameOf(number, id, microphones) is { } name) devices.Add(new ComputerDevice(id, name));
+        }
+        return devices;
+    }
+
+    /// <summary>The number that a device has now: numbers change as devices come and go.</summary>
+    private static uint NumberOf(string? id, bool microphones, string what)
+    {
+        if (null == id) return DefaultDevice;
+        uint count = microphones ? waveInGetNumDevs() : waveOutGetNumDevs();
+        for (uint number = 0; count > number; ++number)
+            if (id == IdOf(number, microphones)) return number;
+        throw new IOException($"{what} chosen for uBoardSim is no longer connected.");
+    }
+
+    /// <summary>The device's endpoint ID, such as {0.0.1.00000000}.{a GUID}.</summary>
+    private static string? IdOf(uint number, bool microphone)
+    {
+        uint bytes = 0;
+        uint result = microphone ? waveInMessage((nint)number, QueryIdSize, (nuint)(&bytes), 0) : waveOutMessage((nint)number, QueryIdSize, (nuint)(&bytes), 0);
+        if (0 != result || sizeof(char) > bytes || 4096 < bytes) return null;
+        char[] text = new char[bytes / sizeof(char)];
+        fixed (char* start = text)
+        {
+            result = microphone ? waveInMessage((nint)number, QueryId, (nuint)start, bytes) : waveOutMessage((nint)number, QueryId, (nuint)start, bytes);
+        }
+        return 0 == result ? new string(text).TrimEnd('\0') : null;
+    }
+
+    private static string? NameOf(uint number, string id, bool microphone)
+    {
+        byte* capabilities = stackalloc byte[OutCapabilitiesSize];
+        uint result = microphone ? waveInGetDevCapsW(number, capabilities, InCapabilitiesSize) : waveOutGetDevCapsW(number, capabilities, OutCapabilitiesSize);
+        if (0 != result) return null;
+        string name = new string((char*)(capabilities + NameOffset), 0, NameLength).Split('\0')[0];
+        return FullName(id, microphone) is { } full && full.StartsWith(name, StringComparison.Ordinal) ? full : name;
+    }
+
+    /// <summary>The name that Windows's own settings show, "Microphone (Its maker's name)", which the waveform functions cut short.
+    /// </summary>
+    private static string? FullName(string id, bool microphone)
+    {
+        const int GuidLength = 38; // with its braces
+        if (GuidLength > id.Length) return null;
+        try
+        {
+            using var properties = Registry.LocalMachine.OpenSubKey(
+                $@"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\{(microphone ? "Capture" : "Render")}\{id[^GuidLength..]}\Properties");
+            return properties?.GetValue("{a45c254e-df1c-4efd-8020-67d146a850e0},2") is string kind
+                && properties.GetValue("{b3f8fa53-0004-438e-9003-51a46e139bfc},6") is string maker ? $"{kind} ({maker})" : null;
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
 
     private static void Check(uint result, string what)
     {
@@ -104,7 +196,7 @@ public sealed unsafe partial class WindowsSound : IComputerSound
         private readonly Queue<nint> queued = [];
         private long queuedSamples;
 
-        public Speaker() => Check(waveOutOpen(out device, DefaultDevice, WaveFormat.Mono, 0, 0, 0), "the speakers");
+        public Speaker(uint number) => Check(waveOutOpen(out device, number, WaveFormat.Mono, 0, 0, 0), "the speakers");
 
         public double QueuedSeconds
         {
@@ -152,9 +244,9 @@ public sealed unsafe partial class WindowsSound : IComputerSound
         private readonly nint device;
         private readonly Queue<nint> waiting = [];
 
-        public Microphone()
+        public Microphone(uint number)
         {
-            Check(waveInOpen(out device, DefaultDevice, WaveFormat.Mono, 0, 0, 0), "the microphone");
+            Check(waveInOpen(out device, number, WaveFormat.Mono, 0, 0, 0), "the microphone");
             for (int i = 0; Buffers > i; ++i)
             {
                 var header = Allocate(BufferSamples);

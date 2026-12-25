@@ -5,11 +5,12 @@
 
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using UBoardSim.Components;
 using UBoardSim.Components.Camera;
 
 namespace UBoardSim.ComputerDevices;
 
-/// <summary>The first camera of a Windows PC, through Media Foundation's source reader, on a thread of its own.</summary>
+/// <summary>A Windows PC's cameras, through Media Foundation's source reader, on a thread of its own.</summary>
 [SupportedOSPlatform("windows")]
 public sealed unsafe partial class WindowsCamera : IComputerCameras
 {
@@ -19,10 +20,11 @@ public sealed unsafe partial class WindowsCamera : IComputerCameras
         VideoProcessing = new("fb394f3d-ccf1-42ee-bbb3-f9b845d5681d"), MajorType = new("48eba18e-f8c9-4687-bf11-0a74c9f96a8f"),
         Subtype = new("f7e34c9a-42e8-4714-b74b-cb29d72c35e5"), FrameSize = new("1652c33d-d6b2-4012-b834-72030849a37d"),
         DefaultStride = new("644b4e48-1e02-4516-b0eb-c01ca9d49ac6"), Video = new("73646976-0000-0010-8000-00aa00389b71"),
-        Rgb32 = new("00000016-0000-0010-8000-00aa00389b71"), MediaSource = new("279a808d-aec7-40c8-9c6b-a6b492c78a66");
+        Rgb32 = new("00000016-0000-0010-8000-00aa00389b71"), MediaSource = new("279a808d-aec7-40c8-9c6b-a6b492c78a66"),
+        FriendlyName = new("60d0e559-52f8-4fa2-bbce-acdb34a8ec01"), SymbolicLink = new("58f0aad8-22bf-4f8a-bb3d-d2c4978c6e2f");
 
     // Places in the interfaces' tables of methods, after IUnknown's three and, where it is the base, IMFAttributes' thirty.
-    private const int Release = 2, GetUint32 = 7, GetUint64 = 8, SetUint32 = 21, SetGuid = 24, ActivateObject = 33, CurrentMediaType = 6,
+    private const int Release = 2, GetUint32 = 7, GetUint64 = 8, GetText = 13, SetUint32 = 21, SetGuid = 24, ActivateObject = 33, CurrentMediaType = 6,
         SetCurrentMediaType = 7, ReadSample = 9, ContiguousBuffer = 41, LockBuffer = 3, UnlockBuffer = 4, ShutdownSource = 12;
 
     [LibraryImport("mfplat.dll")]
@@ -55,7 +57,74 @@ public sealed unsafe partial class WindowsCamera : IComputerCameras
     [LibraryImport("ole32.dll")]
     private static partial void CoTaskMemFree(nint memory);
 
-    public IComputerCamera Open() => new Camera();
+    public IComputerCamera Open(string? id) => new Camera(id);
+
+    public IReadOnlyList<ComputerDevice> Cameras()
+    {
+        var cameras = new List<ComputerDevice>();
+        // On a thread of its own: the caller's may have joined COM in another way.
+        var thread = new Thread(() =>
+        {
+            CoInitializeEx(0, 0);
+            try
+            {
+                Check(MFStartup(Version, 0));
+                try
+                {
+                    WithDevices((devices, count) =>
+                    {
+                        for (int i = 0; count > i; ++i)
+                            if (TextOf(devices[i], SymbolicLink) is { } id) cameras.Add(new ComputerDevice(id, TextOf(devices[i], FriendlyName) ?? "Camera"));
+                    });
+                }
+                finally
+                {
+                    MFShutdown();
+                }
+            }
+            catch (Exception exception) when (exception is IOException or DllNotFoundException or EntryPointNotFoundException)
+            {
+                // No Media Foundation: no cameras.
+            }
+            CoUninitialize();
+        }) { IsBackground = true, Name = "Camera list" };
+        thread.Start();
+        thread.Join();
+        return cameras;
+    }
+
+    private delegate void DeviceUser(nint* devices, int count);
+
+    /// <summary>Hands over the cameras that are connected now, and frees them afterward.</summary>
+    private static void WithDevices(DeviceUser use)
+    {
+        nint wanted = 0;
+        nint* devices = null;
+        uint count = 0;
+        try
+        {
+            Check(MFCreateAttributes(out wanted, 1));
+            Set(wanted, SourceType, VideoCapture);
+            Check(MFEnumDeviceSources(wanted, out devices, out count));
+            use(devices, (int)count);
+        }
+        finally
+        {
+            for (uint i = 0; count > i; ++i) Free(ref devices[i]);
+            CoTaskMemFree((nint)devices);
+            Free(ref wanted);
+        }
+    }
+
+    private static string? TextOf(nint attributes, Guid key)
+    {
+        char* text = null;
+        uint length = 0;
+        if (0 > ((delegate* unmanaged<nint, Guid*, char**, uint*, int>)Method(attributes, GetText))(attributes, &key, &text, &length)) return null;
+        string made = new(text, 0, (int)length);
+        CoTaskMemFree((nint)text);
+        return made;
+    }
 
     private static nint Method(nint unknown, int place) => (*(nint**)unknown)[place];
 
@@ -83,14 +152,16 @@ public sealed unsafe partial class WindowsCamera : IComputerCameras
     {
         private readonly TaskCompletionSource opened = new();
         private readonly Thread thread;
+        private readonly string? id;
         private volatile CameraPicture? latest;
         private volatile IOException? problem;
         private volatile bool closed;
         private nint source, reader;
         private int width, height, stride;
 
-        public Camera()
+        public Camera(string? id)
         {
+            this.id = id;
             thread = new Thread(Run) { IsBackground = true, Name = "Camera" };
             thread.Start();
             opened.Task.GetAwaiter().GetResult();
@@ -133,19 +204,20 @@ public sealed unsafe partial class WindowsCamera : IComputerCameras
 
         private void OpenReader()
         {
-            nint wanted = 0, settings = 0, type = 0;
-            nint* devices = null;
-            uint count = 0;
+            nint settings = 0, type = 0;
+            WithDevices((devices, count) =>
+            {
+                if (0 == count) throw new IOException("this computer has none.");
+                int chosen = 0;
+                while (null != id && count > chosen && id != TextOf(devices[chosen], SymbolicLink)) ++chosen;
+                if (count == chosen) throw new IOException("the one chosen for uBoardSim is no longer connected.");
+                Guid kind = MediaSource;
+                nint made = 0;
+                Check(((delegate* unmanaged<nint, Guid*, nint*, int>)Method(devices[chosen], ActivateObject))(devices[chosen], &kind, &made));
+                source = made;
+            });
             try
             {
-                Check(MFCreateAttributes(out wanted, 1));
-                Set(wanted, SourceType, VideoCapture);
-                Check(MFEnumDeviceSources(wanted, out devices, out count));
-                if (0 == count) throw new IOException("this computer has none.");
-                Guid kind = MediaSource;
-                nint first = 0;
-                Check(((delegate* unmanaged<nint, Guid*, nint*, int>)Method(devices[0], ActivateObject))(devices[0], &kind, &first));
-                source = first;
                 Check(MFCreateAttributes(out settings, 1));
                 Set(settings, VideoProcessing, 1); // converts whatever the camera gives to RGB
                 Check(MFCreateSourceReaderFromMediaSource(source, settings, out reader));
@@ -156,9 +228,6 @@ public sealed unsafe partial class WindowsCamera : IComputerCameras
             }
             finally
             {
-                for (uint i = 0; count > i; ++i) Free(ref devices[i]);
-                CoTaskMemFree((nint)devices);
-                Free(ref wanted);
                 Free(ref settings);
                 Free(ref type);
             }

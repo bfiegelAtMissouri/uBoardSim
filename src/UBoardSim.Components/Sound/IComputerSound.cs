@@ -9,14 +9,22 @@ public interface IComputerSound
 {
     public const int Rate = 48_000;
 
-    /// <summary>Opens the speakers the computer's user has chosen.</summary>
-    /// <exception cref="IOException">The computer has none, or refuses.</exception>
-    IComputerSpeaker OpenSpeaker();
+    /// <summary>The speakers that are connected now, headphones among them. Can take a while; callable from any thread.</summary>
+    IReadOnlyList<ComputerDevice> Speakers();
 
-    /// <summary>Opens the microphone the computer's user has chosen. The system may ask the user first; until the user agrees, the
-    /// microphone gives nothing or silence.</summary>
+    /// <summary>The microphones that are connected now. Can take a while; callable from any thread.</summary>
+    IReadOnlyList<ComputerDevice> Microphones();
+
+    /// <summary>Opens speakers.</summary>
+    /// <param name="id">Which of <see cref="Speakers"/>; null for the ones chosen in the system's settings.</param>
     /// <exception cref="IOException">The computer has none, or refuses.</exception>
-    IComputerMicrophone OpenMicrophone();
+    IComputerSpeaker OpenSpeaker(string? id);
+
+    /// <summary>Opens a microphone. The system may ask the user first; until the user agrees, the
+    /// microphone gives nothing or silence.</summary>
+    /// <param name="id">Which of <see cref="Microphones"/>; null for the one chosen in the system's settings.</param>
+    /// <exception cref="IOException">The computer has none, or refuses.</exception>
+    IComputerMicrophone OpenMicrophone(string? id);
 }
 
 public interface IComputerSpeaker : IDisposable

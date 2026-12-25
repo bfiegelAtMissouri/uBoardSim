@@ -518,13 +518,14 @@ potentiometer's first slider.
 | AP2112K-3.3 regulator (virtual DIP) | 3.3 V to 600 mA, 0.42 Ω from VIN to VOUT when VIN is too low, and 50 mA into a short. EN turns it on at 1.5 V and off at 0.4 V, with 3 MΩ to GND. Off, or with VIN below 2.5 V, it discharges VOUT through 60 Ω. |
 | MCP73831 battery charger (virtual DIP) | The -2ACI: 1000 times PROG's current (1 V across its resistor) into VBAT until it is at 4.2 V, then that voltage until the current is 7.5 % of the set one. A cell under 2.79 V gets a tenth of the current. It charges again under 4.05 V. STAT is low while charging, high when done, and open with no battery, or no supply. |
 | CAN Pal (Adafruit 5708, TJA1051T/3) | A CAN transceiver, for the ESP32s' CAN controllers (TWAI). With 3 V or more on VCC, TX low drives CANH and CANL to 3.5 V and 1.5 V on a bus terminated at both ends, and TX high leaves them at 2.5 V. RX goes low when CANH is 0.9 V above CANL and high again under 0.5 V. SLNT high turns the transmitter off, and so does TX low for 1 ms, until TX is high again. The termination, 120 Ω between CANH and CANL, is a checkbox. A warning says when a bus has none; the simulated bus passes frames all the same. |
+| STEMMA QT / Qwiic breakout (Adafruit 5961) | One QT socket and a header with VIN, GND, SCL, and SDA, in the order of Adafruit's board file. 10 kΩ from SDA and SCL to VIN, and a green power light behind 22 kΩ. The jumpers on its back, which turn off the light and the pull-ups, are not modeled. |
 | Clock generator | 0 V and 5 V behind 10 Ω, starting high, at the frequency set. |
 | Logic gates, multiplexer, D flip-flops | Ideal parts with no supply pins: an input reads low at 1.5 V or less and high at 3.5 V or more (an open input reads low), and an output is 0 V or 5 V behind 10 Ω. |
 | Text label | Text on the breadboard that connects to nothing. |
 
 ## What microphones hear
 
-Each microphone's properties choose what it hears: the computer's microphone, a tone, a WAV file that repeats, or a quiet room (40 dB, which the other three have too),
+Each microphone's properties choose what it hears: the computer's microphone, a tone, a WAV file that repeats, or a quiet room (40 dB, which a tone and a file have too; the computer's microphone brings its own room's noise),
 and how loud the loudest sine of it is, 94 dB (1 Pa) at first. Its own noise is added as its data sheet gives it. The part shows the loudness it hears.
 
 The computer's microphone is opened only while a running design hears it, and only after the user allowed it: by the question at Run, or by choosing it on
@@ -557,6 +558,13 @@ The voltage across each speaker and buzzer is averaged over each 1/48000 s, so t
 what is below 50 Hz (`SoundRecorder`). The sound of all of them goes to the computer's speakers (`SpeakerFeed`): `WindowsSound` uses the waveform audio functions,
 `MacSound` audio queues, and `BrowserSound` Web Audio. Linux has no backend. A sound is heard 0.12 s late. When a design runs slower than real time, sound keeps its pitch
 and has gaps: each time the speakers run out, they wait until 0.12 s of sound is there. The box "Play through this computer's speakers" on each part mutes it.
+
+### Which of the computer's devices
+
+A box in the properties of a speaker or buzzer, and of a microphone or camera that uses the computer's, lists the devices that are connected and "System default". A choice applies at once,
+to every design, and stays on this computer: `DeviceChoices` keeps the last ten of each kind, newest first, in `uBoardSim/devices.txt` in the user's local application data (local storage in a
+browser), and the newest one that is connected is used. Windows's devices are known by their endpoint IDs and symbolic links, a Mac's by their UIDs. A browser
+lists its devices only after its user has allowed the page a microphone or camera, and Firefox and Safari may have no choice of speakers.
 
 ## I2C modules
 
@@ -636,7 +644,7 @@ keypad, a screen, buttons, switches, LEDs, digits) show on the placed part as th
 work while the design runs: keys, buttons, and switches take clicks, the wheel turns knobs, and screens and LEDs show;
 the rest stay inside. Without places, the pins are one row of header pins 0.1 in apart. A place (a distance across and down in
 holes) puts a pin anywhere, and a button places all of them in two rows, numbered as a DIP's, so that a board of your own
-straddles the breadboard's gap; its front panel parts then have places on the board too. A part whose settings say which
+straddles the breadboard's gap; its front panel parts then have places on the board too, and can be turned there. A part whose settings say which
 microcontroller inside takes programs is a development board: Load program works on the placed part, with that microcontroller's
 file types. File > Add this part to My parts puts it in the parts
 list's My parts group, with the programs loaded for its microcontrollers; Save As keeps it as a .ubpart file to share,

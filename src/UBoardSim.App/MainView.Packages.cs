@@ -278,7 +278,8 @@ public partial class MainView
 
         PropertiesPanel.Children.Add(new TextBlock { Text = "Front panel", FontWeight = FontWeight.SemiBold });
         Note("The parts checked here show on the placed part, as they are arranged here, and work while the design " +
-            "runs: keys and buttons take clicks, screens and LEDs show. The rest stay inside.");
+            "runs: keys and buttons take clicks, screens and LEDs show. The rest stay inside. A third number in a place, 90, 180, or 270, turns the part that many " +
+            "degrees clockwise: a connector at the board's left edge has 270.");
         foreach (var inner in Canvas.Project.Parts.Where(inner => !inner.Type.StartsWith("breadboard", StringComparison.Ordinal)))
         {
             var check = new CheckBox
@@ -303,15 +304,26 @@ public partial class MainView
             if (info.Pins.Any(pin => null != pin.At) && true == info.Panel?.Contains(inner.Id))
             {
                 GridPoint? now = null != info.PanelPlaces && info.PanelPlaces.TryGetValue(inner.Id, out var place) ? place : null;
-                var at = new TextBox { Text = PlaceText(now), PlaceholderText = "middle", IsEnabled = editing };
+                string turned = null != now && null != info.PanelTurns && info.PanelTurns.TryGetValue(inner.Id, out int turn) ? $", {turn}" : "";
+                string shown = PlaceText(now) + turned;
+                var at = new TextBox { Text = shown, PlaceholderText = "middle", IsEnabled = editing };
                 at.LostFocus += (_, _) =>
                 {
-                    if (at.Text == PlaceText(now)) return;
+                    if (at.Text == shown) return;
                     ChangePart(() =>
                     {
                         info.PanelPlaces ??= [];
                         info.PanelPlaces.Remove(inner.Id);
-                        if (ParsePlace(at.Text) is { } moved) info.PanelPlaces[inner.Id] = moved;
+                        info.PanelTurns?.Remove(inner.Id);
+                        // A third number turns the part.
+                        string[] numbers = (at.Text ?? "").Split(',', StringSplitOptions.TrimEntries);
+                        if (ParsePlace(string.Join(',', numbers.Take(2))) is { } moved)
+                        {
+                            info.PanelPlaces[inner.Id] = moved;
+                            if (3 == numbers.Length && numbers[2] is ("0" or "90" or "180" or "270"))
+                                (info.PanelTurns ??= [])[inner.Id] = int.Parse(numbers[2], CultureInfo.InvariantCulture);
+                        }
+                        if (0 == info.PanelTurns?.Count) info.PanelTurns = null;
                         if (0 == info.PanelPlaces.Count) info.PanelPlaces = null;
                     }, true);
                 };
