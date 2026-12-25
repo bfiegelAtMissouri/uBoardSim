@@ -39,8 +39,13 @@ namespace UBoardSim.Arm;
 /// <para>
 /// Two 16-bit instructions issue in the same cycle when the second is NOP, IT, B, or B&lt;c&gt; (a taken B&lt;c&gt;
 /// only when the first did not write the flags) and the first did not branch and was not itself the second of a pair; the
-/// second then takes a cycle less. An instruction skipped in an IT block takes 1 cycle. Exception entry and return take
-/// 12 cycles each (estimates).
+/// second then takes a cycle less. An instruction skipped in an IT block takes 1 cycle.
+/// </para>
+/// <para>
+/// Right after a load from the core's own registers (SysTick's, the NVIC's), an access to the chip's memory or peripherals, BX,
+/// BLX, or MOV PC takes a cycle more; so does an access to the core's own registers right after a store to the chip's, and a DSB
+/// right after a store or an exception's return. An exception takes 14 cycles to enter, 5 to return from, and 1 from a return to
+/// the next entry (tools/measurements/rp_core).
 /// </para>
 /// </summary>
 public sealed partial class CortexM33
@@ -57,7 +62,7 @@ public sealed partial class CortexM33
     const uint ScsLow = 0xE000_E000, ScsHigh = 0xE000_F000, DwtLow = 0xE000_1000, DwtHigh = 0xE000_2000;
     /// <summary>The cycles of an exception's entry and return, of an entry right after a return, and those that a sleeping
     /// core's entry and SVC's take besides; as a Pico 2 W takes them from SRAM (tools/measurements/rp_core).</summary>
-    const int EntryCycles = 14, ReturnCycles = 6, TailChainedEntryCycles = 1, WakeCycles = 6, SupervisorCallCycles = 3;
+    const int EntryCycles = 14, ReturnCycles = 5, TailChainedEntryCycles = 1, WakeCycles = 6, SupervisorCallCycles = 3;
 
     /// <summary>Whether the last instruction returned from an exception, or made an interrupt pending by a store, whose last
     /// cycle the entry overlaps. Both set <see cref="mayHavePending"/>.</summary>
@@ -430,16 +435,19 @@ public sealed partial class CortexM33
             if (0 != exception && GroupPriorityOf(exception) < ExecutionPriority)
             {
                 ForgetPairing();
+                bool sysTick = ExceptionSysTick == ExceptionNumber(exception);
                 int cycles = EnterException(exception, r[15]);
-                if (!LockedUp)
-                    cycles += justReturned ? TailChainedEntryCycles - EntryCycles : (slept ? WakeCycles : 0) - (justPended ? 1 : 0);
+                // The entry overlaps the end of the instruction in which SysTick reached 0.
+                int overlap = slept ? 0 : justPended ? 1 : sysTick ? Math.Min(cyclesSinceSysTick, EntryCycles - 1) : 0;
+                if (!LockedUp) cycles += justReturned ? TailChainedEntryCycles - EntryCycles : (slept ? WakeCycles : 0) - overlap;
                 justReturned = justPended = false;
+                cyclesSinceSysTick = 0;
                 return Tick(cycles);
             }
             justReturned = justPended = false;
         }
         uint pc = r[15];
-        fetchCycles = 0;
+        fetchCycles = cyclesSinceSysTick = 0;
         try
         {
             return Tick(Execute()) + fetchCycles;
@@ -486,6 +494,10 @@ public sealed partial class CortexM33
         if (nonSecureBank.SysTickCountsCycles) cycles = (int)Math.Min(cycles, Math.Max(1u, nonSecureBank.SysTickCurrent));
         return Tick(cycles);
     }
+
+    /// <summary>An interrupt line rose a cycle ago: the entry to its handler, if it comes now, overlaps the last instruction by that
+    /// cycle.</summary>
+    public void LineRose() => justPended = mayHavePending = true;
 
     /// <summary>Whether the core sleeps with nothing to wake it.</summary>
     public bool Asleep => Sleeping && !Wakes;
@@ -534,6 +546,7 @@ public sealed partial class CortexM33
             if (0 == of.SysTickCurrent)
             {
                 of.SysTickControl |= 1u << 16;
+                cyclesSinceSysTick = (int)Math.Min(ticks, int.MaxValue);
                 if (0 != (of.SysTickControl & 2)) SetPending(ExceptionIndex(ExceptionSysTick, ReferenceEquals(of, nonSecureBank)));
             }
         }
@@ -616,9 +629,10 @@ public sealed partial class CortexM33
 
     uint Load32(uint address)
     {
-        if (InScs(address)) return AccessScs(address & ~3u, null);
+        if (InScs(address)) return LoadScs(address);
         if (checksData) CheckData(address, 4, false);
         accessWaitCycles += bus.AccessWaitCycles(address, 4, false);
+        accessesMemory = true;
         if (0 == (address & 3)) return bus.Read32(address);
         if (UnalignedTrap) throw new UnalignedAccess();
         ++extraTransfers;
@@ -627,9 +641,10 @@ public sealed partial class CortexM33
 
     uint Load16(uint address)
     {
-        if (InScs(address)) return (AccessScs(address & ~3u, null) >> (int)(8 * (address & 2))) & 0xFFFF;
+        if (InScs(address)) return (LoadScs(address) >> (int)(8 * (address & 2))) & 0xFFFF;
         if (checksData) CheckData(address, 2, false);
         accessWaitCycles += bus.AccessWaitCycles(address, 2, false);
+        accessesMemory = true;
         if (0 == (address & 1)) return bus.Read16(address);
         if (UnalignedTrap) throw new UnalignedAccess();
         if (3 == (address & 3)) ++extraTransfers;
@@ -638,9 +653,10 @@ public sealed partial class CortexM33
 
     uint Load8(uint address)
     {
-        if (InScs(address)) return (AccessScs(address & ~3u, null) >> (int)(8 * (address & 3))) & 0xFF;
+        if (InScs(address)) return (LoadScs(address) >> (int)(8 * (address & 3))) & 0xFF;
         if (checksData) CheckData(address, 1, false);
         accessWaitCycles += bus.AccessWaitCycles(address, 1, false);
+        accessesMemory = true;
         return bus.Read8(address);
     }
 
@@ -648,11 +664,14 @@ public sealed partial class CortexM33
     {
         if (InScs(address))
         {
+            WaitForStore();
             AccessScs(address & ~3u, value);
+            storesPrivately = true;
             return;
         }
         if (checksData) CheckData(address, 4, true);
         accessWaitCycles += bus.AccessWaitCycles(address, 4, true);
+        storesMemory = true;
         if (0 == (address & 3))
         {
             bus.Write32(address, value);
@@ -672,6 +691,7 @@ public sealed partial class CortexM33
         }
         if (checksData) CheckData(address, 2, true);
         accessWaitCycles += bus.AccessWaitCycles(address, 2, true);
+        storesMemory = true;
         if (0 == (address & 1))
         {
             bus.Write16(address, (ushort)value);
@@ -690,6 +710,7 @@ public sealed partial class CortexM33
         {
             if (checksData) CheckData(address, 1, true);
             accessWaitCycles += bus.AccessWaitCycles(address, 1, true);
+            storesMemory = true;
             bus.Write8(address, (byte)value);
         }
     }
@@ -713,6 +734,8 @@ public sealed partial class CortexM33
 
     void WriteScsPart(uint address, uint value, uint mask)
     {
+        WaitForStore();
+        storesPrivately = true;
         int shift = (int)(8 * (address & 3));
         uint word = address & ~3u;
         AccessScs(word, (AccessScs(word, null) & ~(mask << shift)) | ((value & mask) << shift), mask << shift);

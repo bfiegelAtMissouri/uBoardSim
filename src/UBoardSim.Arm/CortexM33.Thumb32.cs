@@ -551,6 +551,7 @@ public sealed partial class CortexM33
         if (!exclusiveSet || exclusiveAddress != target)
         {
             exclusiveSet = false;
+            accessesMemory = true;
             return 1;
         }
         exclusiveSet = false;

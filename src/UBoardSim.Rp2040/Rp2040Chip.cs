@@ -320,6 +320,39 @@ public sealed class Rp2040Chip : IArmDebugTarget
     RegisterMemory syscfg = null!;
     readonly bool[] nonMaskableAsserted = new bool[2];
 
+    /// <summary>The cycles from the end of the store that moves a pin until the core takes the pin's interrupt: the input's
+    /// synchronizer, and one in which the entry to the handler already overlaps the running instruction (measured on both chips,
+    /// tools/measurements/rp_core).</summary>
+    const int PinInterruptDelay = 3;
+
+    /// <summary>The end of the last instruction either core ran.</summary>
+    ulong lastInstructionEnd;
+
+    /// <summary>For each core, whether its pin interrupt's line was high, and the cycle from which it takes the line.</summary>
+    readonly bool[] pinLineHigh = new bool[2];
+    readonly ulong[] pinLineTaken = new ulong[2];
+
+    /// <summary>Whether core <paramref name="core"/> has the pins' interrupt line (<paramref name="line"/>) high now. A core that is awake sees it
+    /// rise <see cref="PinInterruptDelay"/> cycles late.</summary>
+    bool PinLine(int core, int line, bool high, bool asleep)
+    {
+        if (!high) return pinLineHigh[line] = false;
+        if (!pinLineHigh[line])
+        {
+            pinLineHigh[line] = true;
+            pinLineTaken[line] = asleep ? 0 : Math.Max(lastInstructionEnd, SystemCycles) + PinInterruptDelay;
+        }
+        if (0 == pinLineTaken[line]) return true;
+        if (!asleep && SystemCycles + (ulong)overrunCycles[core] < pinLineTaken[line])
+        {
+            Bus.InterruptsDirty = true;
+            return false;
+        }
+        pinLineTaken[line] = 0;
+        if (!asleep) Cores[core].LineRose();
+        return true;
+    }
+
     void UpdateInterruptLines()
     {
         Bus.InterruptsDirty = false;
@@ -327,7 +360,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         for (int c = 0; 2 > c; ++c)
         {
             uint lines = shared;
-            if (Gpio.Interrupt(c)) lines |= 1u << IrqIoBank0;
+            if (PinLine(c, c, Gpio.Interrupt(c), Cores[c].Sleeping)) lines |= 1u << IrqIoBank0;
             if (Bus.Sio.Interrupt(c)) lines |= 1u << (IrqSioProc0 + c);
             Cores[c].SetInterruptLines(lines);
             bool nonMaskable = 0 != (lines & syscfg[(uint)c * 4]);
@@ -416,7 +449,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
             elapsed = (ulong)(total / sysHz);
             cpuRemainder = total % sysHz;
         }
-        Advance(elapsed);
+        Advance(elapsed, allAsleep ? 0 : (ulong)Quantum);
         HandleResetRequests();
         return elapsed;
     }
@@ -425,7 +458,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
     void RunAlone(bool debugging)
     {
         var core = Cores[0];
-        int used = overrunCycles[0];
+        ref int used = ref overrunCycles[0];
         while (Quantum > used)
         {
             if (Bus.InterruptsDirty) UpdateInterruptLines();
@@ -440,11 +473,12 @@ public sealed class Rp2040Chip : IArmDebugTarget
             stepping = true;
             used += core.Step();
             stepping = false;
+            lastInstructionEnd = SystemCycles + (ulong)used;
             if (!debugging) continue;
             Execution.AfterStep(0);
             if (Execution.Halted) break;
         }
-        overrunCycles[0] = Math.Max(0, used - Quantum);
+        used = Math.Max(0, used - Quantum);
     }
 
     /// <summary>Both cores' turn: always the one that is behind runs its next instruction, so that their accesses meet on the bus
@@ -498,6 +532,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
             stepping = true;
             used[c] += core.Step();
             stepping = false;
+            lastInstructionEnd = SystemCycles + (ulong)used[c];
             if (!debugging) continue;
             Execution.AfterStep(c);
             if (Execution.Halted) break;
@@ -570,7 +605,9 @@ public sealed class Rp2040Chip : IArmDebugTarget
         return picoseconds > ulong.MaxValue ? ulong.MaxValue : (ulong)picoseconds;
     }
 
-    void Advance(ulong picoseconds)
+    /// <summary>Advances the chip but for its cores. <paramref name="coreCycles"/>: the cycles of clk_sys a turn of the cores took, or
+    /// 0 to count them from the time; rounding must not move the peripherals a cycle against the cores.</summary>
+    void Advance(ulong picoseconds, ulong coreCycles = 0)
     {
         TimePicoseconds += picoseconds;
         UInt128 total = (UInt128)picoseconds * Clocks.RefHz + referenceRemainder;
@@ -587,8 +624,12 @@ public sealed class Rp2040Chip : IArmDebugTarget
         if (0 == (Resets.InReset & (1u << ResetRtc))) Rtc.Count((ulong)(rtcTotal / PicosecondsPerSecond));
         ulong sysHz = Clocks.SysHz;
         UInt128 systemTotal = (UInt128)picoseconds * sysHz + systemRemainder;
-        ulong systemCycles = (ulong)(systemTotal / PicosecondsPerSecond);
-        systemRemainder = systemTotal % PicosecondsPerSecond;
+        ulong systemCycles = coreCycles;
+        if (0 == coreCycles)
+        {
+            systemCycles = (ulong)(systemTotal / PicosecondsPerSecond);
+            systemRemainder = systemTotal % PicosecondsPerSecond;
+        }
         Peripherals.Tick(systemCycles, sysHz, Clocks.PeriHz, Clocks.AdcHz, Resets.InReset, SystemCycles);
         SystemCycles += systemCycles;
     }

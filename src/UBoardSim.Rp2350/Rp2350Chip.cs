@@ -471,8 +471,8 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     void InterruptLines(int core)
     {
         ulong bits = Timers[0].InterruptLines | (ulong)Timers[1].InterruptLines << IrqTimer1;
-        if (Gpio.Interrupt(core, false)) bits |= 1UL << IrqIoBank0;
-        if (Gpio.Interrupt(core, true)) bits |= 1UL << IrqIoBank0NonSecure;
+        if (PinLine(core, 2 * core, Gpio.Interrupt(core, false), riscV[core] || Cores[core].Sleeping)) bits |= 1UL << IrqIoBank0;
+        if (PinLine(core, 2 * core + 1, Gpio.Interrupt(core, true), riscV[core] || Cores[core].Sleeping)) bits |= 1UL << IrqIoBank0NonSecure;
         if (QspiBank.Interrupt(core, false)) bits |= 1UL << IrqIoQspi;
         if (QspiBank.Interrupt(core, true)) bits |= 1UL << IrqIoQspiNonSecure;
         if (Bus.Sio.FifoInterrupt(core, false)) bits |= 1UL << IrqSioFifo;
@@ -501,6 +501,39 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         if (Powman.TimerInterruptRaised) bits |= 1UL << IrqPowmanTimer;
         lines[0] = (uint)bits;
         lines[1] = (uint)(bits >> 32);
+    }
+
+    /// <summary>The cycles from the end of the store that moves a pin until the core takes the pin's interrupt: the input's
+    /// synchronizer, and one in which the entry to the handler already overlaps the running instruction (measured on both chips,
+    /// tools/measurements/rp_core).</summary>
+    const int PinInterruptDelay = 3;
+
+    /// <summary>The end of the last instruction either core ran.</summary>
+    ulong lastInstructionEnd;
+
+    /// <summary>For each core's two lines (Secure and Non-secure), whether its pin interrupt's line was high, and the cycle from which it takes the line.</summary>
+    readonly bool[] pinLineHigh = new bool[4];
+    readonly ulong[] pinLineTaken = new ulong[4];
+
+    /// <summary>Whether core <paramref name="core"/> has the pins' interrupt line (<paramref name="line"/>) high now. A core that is awake sees it
+    /// rise <see cref="PinInterruptDelay"/> cycles late.</summary>
+    bool PinLine(int core, int line, bool high, bool asleep)
+    {
+        if (!high) return pinLineHigh[line] = false;
+        if (!pinLineHigh[line])
+        {
+            pinLineHigh[line] = true;
+            pinLineTaken[line] = asleep ? 0 : Math.Max(lastInstructionEnd, SystemCycles) + PinInterruptDelay;
+        }
+        if (0 == pinLineTaken[line]) return true;
+        if (!asleep && SystemCycles + (ulong)overrunCycles[core] < pinLineTaken[line])
+        {
+            Bus.InterruptsDirty = true;
+            return false;
+        }
+        pinLineTaken[line] = 0;
+        if (!asleep) Cores[core].LineRose();
+        return true;
     }
 
     void UpdateInterruptLines()
@@ -606,7 +639,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
             elapsed = (ulong)(total / sysHz);
             cpuRemainder = total % sysHz;
         }
-        Advance(elapsed, sysHz);
+        Advance(elapsed, sysHz, allAsleep ? 0 : (ulong)Quantum);
         if (resetRequested)
         {
             resetRequested = false;
@@ -672,6 +705,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
             stepping = true;
             used[c] += riscV[c] ? RiscVCores[c].Step() : Cores[c].Step();
             stepping = false;
+            lastInstructionEnd = SystemCycles + (ulong)used[c];
             if (!debugging) continue;
             Execution.AfterStep(c);
             if (Execution.Halted) break;
@@ -765,15 +799,21 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         return picoseconds > ulong.MaxValue ? ulong.MaxValue : (ulong)picoseconds;
     }
 
-    void Advance(ulong picoseconds, ulong sysHz)
+    /// <summary>Advances the chip but for its cores. <paramref name="coreCycles"/>: the cycles of clk_sys a turn of the cores took, or
+    /// 0 to count them from the time; rounding must not move the peripherals a cycle against the cores.</summary>
+    void Advance(ulong picoseconds, ulong sysHz, ulong coreCycles = 0)
     {
         TimePicoseconds += picoseconds;
         UInt128 total = (UInt128)picoseconds * Clocks.ReferenceHz + referenceRemainder;
         ulong referenceCycles = (ulong)(total / PicosecondsPerSecond);
         referenceRemainder = total % PicosecondsPerSecond;
         UInt128 systemTotal = (UInt128)picoseconds * sysHz + systemRemainder;
-        ulong systemCycles = (ulong)(systemTotal / PicosecondsPerSecond);
-        systemRemainder = systemTotal % PicosecondsPerSecond;
+        ulong systemCycles = coreCycles;
+        if (0 == coreCycles)
+        {
+            systemCycles = (ulong)(systemTotal / PicosecondsPerSecond);
+            systemRemainder = systemTotal % PicosecondsPerSecond;
+        }
         uint inReset = Resets.InReset;
         bool debugHalted = Execution.Halted;
         for (int t = 0; 2 > t; ++t)

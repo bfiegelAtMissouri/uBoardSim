@@ -134,6 +134,7 @@ public sealed partial class CortexM33
         floatingDivideDestination = singleResult = -1;
         comparesSingles = false;
         accessWaitCycles = extraTransfers = 0;
+        loadsPrivately = storesPrivately = accessesMemory = storesMemory = false;
         if (unprivilegedAccess) SetUnprivilegedAccess(false);
         flowChanged = false;
         int cycles;
@@ -148,6 +149,7 @@ public sealed partial class CortexM33
             return Fault(ExceptionUsageFault, FaultUnaligned);
         }
         if (!keepItState && InItBlock) ItAdvance();
+        stall += PrivateBusStall(op, second, stall);
         ulong issue = Cycles + (ulong)stall;
         cycles += extraTransfers;
         if (0 != accessWaitCycles) slowAccessEnd = issue + (ulong)(cycles + accessWaitCycles);
@@ -159,6 +161,7 @@ public sealed partial class CortexM33
         if (paired || overlaps) --cycles;
         RecordResults(issue, cycles);
         cycles += stall;
+        RecordAccesses(Cycles + (ulong)cycles);
         mayPairNext = !wide && !paired && !flowChanged;
         previousSetFlags = setsFlags;
         return cycles;

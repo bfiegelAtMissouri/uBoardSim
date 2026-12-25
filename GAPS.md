@@ -418,9 +418,10 @@ and RP-1, RP-3, RP-4, RP-6, RP-8, RP-9, and RP-13 by a second program (tools/mea
   and 0 from a return to the next entry, as measured. SysTick's handler starts 15 cycles after the timer reaches 0 whatever
   instruction it interrupts (an LDM of 4 words too), because the entry overlaps the instruction's last cycles; here
   other interrupts wait for the instruction to end, and an LDM the entry cuts short is not run again after the return, as
-  the core's manual says it is. A Pico takes 2 cycles more than the simulator for a DSB and an ISB that follow the store that
-  makes an interrupt pending (unexplained), and a GPIO's edge raises its interrupt 2 cycles later than here. GPIO_IN's
-  synchronizer is in RP-9.
+  the core's manual says it is. A core that is awake takes a pin's interrupt 3 cycles after the end of the store that moves the
+  pin, the entry overlapping the last of them, as measured; one that sleeps takes it at once (not measured). A Pico takes 2
+  cycles more than the simulator for a DSB and an ISB that follow the store that makes an interrupt pending (unexplained).
+  GPIO_IN's synchronizer is in RP-9.
 - **RP-9. GPIO, pads, and IO_QSPI.** SIO's GPIO_IN and the PIO blocks (RP-17) read each GPIO input through a 2-cycle
   synchronizer, which SYSCFG PROC_IN_SYNC_BYPASS bypasses for GPIO_IN. Measured on a Raspberry Pi Pico, with GPIO 6 an
   SIO output, code in SRAM, and interrupts off: a store to GPIO_OUT_SET, then n NOPs, then a load of GPIO_IN, reads bit
@@ -612,17 +613,17 @@ rp2350_hstx, and rp2350_shared).
   CBZ took none, as did an IT after CMP and a not-taken `B<c>` after a NOP or after the SUBS that set its flags; a taken
   BNE after MOV (SUBS, MOV, BNE: 3) or a B after a NOP took 1; two ADDS, MOV and ADDS, and ADDS and ADD.W took 2,
   dependent or not, and CMP and a taken BNE took 3. The simulator's rules (the class comment of `CortexM33`) give every
-  loop the chip's cycles an iteration. Its totals differ in the cycles outside the loop, by under one cycle an
-  iteration: the chip's total is 1 more in loops 15, 17, 19 to 37, 39 to 49, 52 to 55, 74 to 77, 83, and 84, and 2 more
-  in 38 (STR to [r1, #12]: 40001), 72 (the APB read: 50001), and 73 (the APB write: 60001); these are not modeled.
+  loop the chip's cycles an iteration, and 86 of the 89 their totals too, with the reads of SysTick around them (the chip takes
+  1 more in loops 15, 17, and 38, not modeled).
   tools/measurements/rp2350_timing2 measured 177 more loops and 968 divisions, which settled most of what those left
   open; the class comment has the rules. Every loop agrees but one that reads an ADC register, 25 cycles on the chip and
-  27 in the simulator, and every division. Code in flash takes the fetch waits of RP2350-15. Not modeled: contention
+  27 in the simulator (170 of the 177 totals are the chip's, and 6 of the others are 1 cycle off), and every division. Code in flash takes the fetch waits of RP2350-15. Not modeled: contention
   between the cores (RP2350-16) and exception stacking waiting for a VDIV or VSQRT. Exceptions, measured from SRAM
-  (tools/measurements/rp_core): 14 cycles to enter, 6 to return, 1 from a return to the next entry, 6 more from WFI, and
-  3 more for SVC, with a floating-point context (stored lazily) too; the simulator is within 3 cycles of each sequence.
-  A GPIO's edge raises its interrupt 3 cycles later than here, and a System Control Space access or DSB right after a
-  store waits 1 or 2 cycles, not modeled. WFE sleeps through an interrupt that PRIMASK holds back unless SCR.SEVONPEND
+  (tools/measurements/rp_core): 14 cycles to enter, 5 to return, 1 from a return to the next entry, 6 more from WFI, and
+  3 more for SVC, with a floating-point context (stored lazily) too. A load from the System Control Space followed at once by an
+  access outside it, BX, BLX, or MOV PC costs a cycle, and so does a store followed by an access to it, or by a DSB. A pin's edge
+  raises its interrupt as in RP-8. With these every sequence takes the chip's cycles, but SysTick's handler starts 14 cycles
+  after the wrap whatever runs, where the chip takes 15 in a row of LDMs and now and then in one of LDRs or STRs. WFE sleeps through an interrupt that PRIMASK holds back unless SCR.SEVONPEND
   is set, as the chip does. DWT_CTRL.CYCCNTENA with DEMCR.TRCENA set makes CYCCNT count the core's cycles, as on the
   chip (60000 for 10,000 iterations of a 6-cycle loop); DWT_CTRL's NUMCOMP reads 4, as measured, the other DWT
   registers, ITM, and FPB read 0 and ignore writes, and DEMCR holds what is written. EPPB's NMI masks raise NMI on a
@@ -738,8 +739,8 @@ rp2350_hstx, and rp2350_shared).
   and the DMA's transfers take their time, as in RP-7 and RP-16, measured on the same program. The contested events
   count one core's access that waits for the other's. The cores compete as in RP-7, a Cortex-M33's fetches and data accesses as
   masters of their own, and the APB's port without priorities: the same 40 pairs of programs take a Pico 2 W's cycles within 2, or
-  within 6 of 130 where one core loads from the bank the other runs from. Those 2 are there with core 1 idle too (a load soon after
-  SysTick's). Not modeled: a core's own fetches meeting its loads (a Pico 2 W counted 3 contested for a run of its own), the fewer
+  within 6 of 130 where one core loads from the bank the other runs from. 1 of those 2 is there with core 1 idle too. Not modeled: a
+  core's own fetches meeting its loads (64 loads from a bank that also holds a quarter of the code take 75 cycles, not 67), the fewer
   accesses it makes when both run from flash, RISC-V cores measured in this way, and a pin's edge put off by such a wait.
   With core 0 at high priority, a channel writing PIO0's CLKDIV made no transfers, unexplained. An 8 or 16-bit write to
   a peripheral is replicated to every lane of the word, except to SHA-256's WDATA, which assembles them (RP2350-12); the
@@ -1846,7 +1847,7 @@ accuracy or appearance.
 What the simulator's own code still needs, first to last. Items 1 to 7 need no board that is not at hand; items 8 to 10 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
+1. The Picos. The RP2040: contention between the cores (RP-7), then what is left of the other RP entries.
    The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
 2. The radios of the ESP32-C3 and ESP32-C6, on their boards and on the bare chips: Wi-Fi and Bluetooth LE for the C6, which has neither
    anywhere (E2, S3-24, S3-26), then its 802.15.4; and tests of the bare C3's and S3's Wi-Fi and Bluetooth, which use the boards' model.

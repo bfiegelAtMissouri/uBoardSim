@@ -80,6 +80,53 @@ public sealed partial class CortexM33
     /// <summary>The last instruction wrote the condition flags.</summary>
     bool previousSetFlags;
 
+    /// <summary>The instruction being run loads from or stores to the core's own registers (the System Control Space), loads
+    /// or stores on the chip's bus, or stores there.</summary>
+    bool loadsPrivately, storesPrivately, accessesMemory, storesMemory;
+
+    /// <summary>The cycle after the last load from the core's own registers, the last store on the chip's bus, and the last
+    /// store of either kind or exception return.</summary>
+    ulong privateLoadEnd = ulong.MaxValue, memoryStoreEnd = ulong.MaxValue, drainEnd = ulong.MaxValue;
+
+    /// <summary>The cycles from SysTick's reaching 0 to the end of the instruction in which it did.</summary>
+    int cyclesSinceSysTick;
+
+    uint LoadScs(uint address)
+    {
+        WaitForStore();
+        loadsPrivately = true;
+        return AccessScs(address & ~3u, null);
+    }
+
+    /// <summary>An access to the core's own registers right after a store on the chip's bus waits a cycle, which SysTick
+    /// counts before it is read.</summary>
+    void WaitForStore()
+    {
+        if (memoryStoreEnd != Cycles) return;
+        ++fetchCycles;
+        Tick(1);
+    }
+
+    /// <summary>The cycle more that an access on the chip's bus, BX, BLX, or MOV PC takes right after a load from the core's own
+    /// registers, and a DSB right after a store or an exception's return.</summary>
+    int PrivateBusStall(ushort first, ushort second, int stall)
+    {
+        ulong now = Cycles + (ulong)stall;
+        if (privateLoadEnd == now)
+        {
+            bool registerBranch = 0x4700 == (first & 0xFF00) || 0x4687 == (first & 0xFF87);
+            return accessesMemory || storesMemory || registerBranch ? 1 : 0;
+        }
+        return drainEnd == now && 0xF3BF == first && 0x8F40 == (second & 0xFFF0) ? 1 : 0;
+    }
+
+    void RecordAccesses(ulong end)
+    {
+        if (loadsPrivately) privateLoadEnd = end;
+        if (storesMemory) memoryStoreEnd = end;
+        if (storesMemory || storesPrivately || justReturned) drainEnd = end;
+    }
+
     void LateResult(int register) => lateResults |= 1u << register;
 
     void ForgetPairing() => mayPairNext = false;

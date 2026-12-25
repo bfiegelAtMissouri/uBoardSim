@@ -341,6 +341,10 @@ public sealed partial class CortexM0Plus
         return Tick(cycles);
     }
 
+    /// <summary>An interrupt line rose a cycle ago: the entry to its handler, if it comes now, overlaps the last instruction by that
+    /// cycle.</summary>
+    public void LineRose() => justPended = true;
+
     /// <summary>Whether the core sleeps with nothing to wake it.</summary>
     public bool Asleep => Sleeping && !Wakes;
 
