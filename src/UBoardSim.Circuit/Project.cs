@@ -9,6 +9,9 @@ namespace UBoardSim.Circuit;
 /// <summary>A point on the 0.1 in grid.</summary>
 public readonly record struct GridPoint(int X, int Y);
 
+/// <summary>A packaged part's board: its upper left corner and its size, in tenths of an inch, where its pins have their places.</summary>
+public sealed record PackageBoard(double Left, double Top, double Width, double Height);
+
 /// <summary>
 /// A part placed in a project: its kind, its position and rotation (0, 90, 180, or 270 degrees clockwise about its
 /// origin), the positions of its legs when it has flexible leads, and its parameters (a resistor's ohms).
@@ -102,6 +105,9 @@ public sealed class PackageInfo
     /// <summary>How front panel parts with a place are turned on the board, in degrees clockwise (0, 90, 180, or 270) about their origins, by
     /// id, where that is not as they are in the design: a connector at the board's edge, say.</summary>
     public Dictionary<string, int>? PanelTurns { get; set; }
+
+    /// <summary>The board's outline as its maker set it; null for one that fits its pins.</summary>
+    public PackageBoard? Board { get; set; }
 
     /// <summary>The id of the design's microcontroller that runs the program a user loads for the placed part, as on a development board;
     /// null for a part whose firmware is its maker's.</summary>

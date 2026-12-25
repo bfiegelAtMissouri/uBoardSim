@@ -1706,6 +1706,9 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   - The battery's charge stays as set. The MCP73831's filters (about 1 ms) and its limit on its own temperature are not modeled, nor are the AP2112K's
     thermal shutdown and the ripple of either.
   - The LSM6DSR's SPI, auxiliary pins, and finite state machine (C13).
+  - On the finished board, parts and pins go to whole holes, not between them, and a part with wire legs cannot be turned.
+  - The USB connector has VBUS, D+, D-, and GND. A USB-C socket's CC1 and CC2, with their 5.1 kΩ resistors to ground, are drawn on the breakout and explained in its
+    settings, but have no pins: a design does not show that a circuit board without the resistors gets no power from a USB-C to USB-C cable.
   - The bare AVR chips, the logic chips, and most linear ICs still take their supply only from a net that is a supply itself, not from one
     behind a diode or an AP2112K.
   - A design cannot check a circuit board: missing decoupling capacitors do nothing, and the example has none. Wires have no capacitance, so a signal behind a

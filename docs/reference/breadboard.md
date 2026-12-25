@@ -520,7 +520,7 @@ potentiometer's first slider.
 | DPDT relay | A 178 Ω coil that pulls in at 3.75 V across it and drops out below 0.5 V. |
 | Quartz crystal | For a bare RP2040's or RP2350's XIN and XOUT, 1 to 50 MHz (12 MHz at first). It does nothing on another chip. |
 | W25Q SPI flash memory | Winbond's 8-pin flash of 1 to 16 MB (W25QxxJV-IQ: QE is set, so /WP and /HOLD do nothing). On a bare RP2040's or RP2350's QSPI pins it holds that chip's program. On any other pins it answers SPI: read (03h, 0Bh), page program, sector, block, and chip erase, the status registers, the IDs, power-down, and reset. Programs and erases take their time, BUSY showing it, and the data stays from one run to the next. It answers with 2.7 V or more on VCC; more than 4.6 V is reported. 5 V signals work here but would damage a real one. |
-| USB connector breakout | 5 V on VBUS, and D+ and D- for a bare RP2040's or RP2350's USB. A click on it pulls the cable out (VBUS is then 0 V) or plugs it in, also while the design runs. |
+| USB connector breakout | 5 V on VBUS, and D+ and D- for a bare RP2040's or RP2350's USB. A click on it pulls the cable out (VBUS is then 0 V) or plugs it in, also while the design runs. The resistors drawn at CC1 and CC2 are on the breakout and have no pins. |
 | Lithium polymer battery | A JST plug, for a cable to a JST socket, and the pins + and −, which are the same two contacts. One cell behind 0.15 Ω: 3.27 V empty, 3.82 V half full, and 4.2 V full. The charge is a setting, which a run does not change. In a design with no other ground, the first battery's − terminal is ground. |
 | AP2112K-3.3 regulator (virtual DIP) | 3.3 V to 600 mA, 0.42 Ω from VIN to VOUT when VIN is too low, and 50 mA into a short. EN turns it on at 1.5 V and off at 0.4 V, with 3 MΩ to GND. Off, or with VIN below 2.5 V, it discharges VOUT through 60 Ω. |
 | MCP73831 battery charger (virtual DIP) | The -2ACI: 1000 times PROG's current (1 V across its resistor) into VBAT until it is at 4.2 V, then that voltage until the current is 7.5 % of the set one. A cell under 2.79 V gets a tenth of the current. It charges again under 4.05 V. STAT is low while charging, high when done, and open with no battery, or no supply. |
@@ -652,7 +652,10 @@ keypad, a screen, buttons, switches, LEDs, digits) show on the placed part as th
 work while the design runs: keys, buttons, and switches take clicks, the wheel turns knobs, and screens and LEDs show;
 the rest stay inside. Without places, the pins are one row of header pins 0.1 in apart. A place (a distance across and down in
 holes) puts a pin anywhere, and a button places all of them in two rows, numbered as a DIP's, so that a board of your own
-straddles the breadboard's gap; its front panel parts then have places on the board too, and can be turned there. A part whose settings say which
+straddles the breadboard's gap; its front panel parts then have places on the board too, and can be turned there. The Finished board view
+(`FinishedBoardCanvas`), a tab that a design has once it is a part, arranges all of that by dragging, and sets the board's size (`PackageBoard`; without one, the
+board fits its pins). The first change there makes a module's row of pins a board of its own size, with everything where it was drawn. On such a board, connectors, chips, buttons,
+LEDs, resistors, and capacitors are drawn as they are soldered, near their real sizes (`PartArt.Soldered.cs`), and the placed part's settings have its microSD card. A part whose settings say which
 microcontroller inside takes programs is a development board: Load program works on the placed part, with that microcontroller's
 file types. File > Add this part to My parts puts it in the parts
 list's My parts group, with the programs loaded for its microcontrollers; Save As keeps it as a .ubpart file to share,

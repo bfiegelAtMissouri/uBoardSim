@@ -55,6 +55,9 @@ public sealed class PartDefinition
 
     public required IReadOnlyList<PinDefinition> Pins { get; init; }
 
+    /// <summary>The outline of a packaged part's board, where its maker set one.</summary>
+    public PackageBoard? Board { get; init; }
+
     /// <summary>The part's sockets for cables; their names are no pins'.</summary>
     public IReadOnlyList<CableSocket> Sockets { get; init; } = [];
 

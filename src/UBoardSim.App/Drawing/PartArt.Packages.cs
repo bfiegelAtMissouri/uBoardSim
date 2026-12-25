@@ -49,9 +49,43 @@ public static partial class PartArt
     public sealed record FrontPanel(IReadOnlyList<PartInstance> Parts, Rect Bounds, Vector Offset, Rect Body);
 
     /// <summary>The front panel of a packaged part, or null when it shows none.</summary>
-    public static FrontPanel? PanelOf(PartDefinition definition)
+    public static FrontPanel? PanelOf(PartDefinition definition) =>
+        Designs.TryGetValue(definition.Type, out var design) ? PanelOf(definition, design) : null;
+
+    /// <summary>The front panel of the part that an open design becomes.</summary>
+    public static FrontPanel? FinishedPanel(Project design) => PanelOf(PartPackages.Definition(design), design);
+
+    /// <summary>The board of the part that an open design becomes.</summary>
+    public static Rect FinishedBody(Project design)
     {
-        if (!Designs.TryGetValue(definition.Type, out var design) || design.Package?.Panel is not { Count: > 0 } ids)
+        var definition = PartPackages.Definition(design);
+        return PackageBody(definition, PanelOf(definition, design));
+    }
+
+    /// <summary>Draws the part that an open design becomes.</summary>
+    public static void DrawFinished(DrawingContext context, Project design)
+    {
+        var definition = PartPackages.Definition(design);
+        DrawPackage(context, new PartInstance { Id = "", Type = definition.Type, X = 0, Y = 0 }, definition, PanelOf(definition, design), null);
+        DrawSockets(context, definition);
+    }
+
+    /// <summary>What the pins and their names cover on the part that an open design becomes.</summary>
+    public static IEnumerable<Rect> PinAreas(Project design)
+    {
+        var definition = PartPackages.Definition(design);
+        return PinAreas(definition, PackageBody(definition, null));
+    }
+
+    private static IEnumerable<Rect> PinAreas(PartDefinition definition, Rect body)
+    {
+        const double NameLength = 1.3;
+        return definition.Pins.Select(pin => new Rect(pin.X - 0.5, body.Center.Y < pin.Y ? pin.Y - NameLength : pin.Y - 0.5, 1, NameLength + 0.5));
+    }
+
+    private static FrontPanel? PanelOf(PartDefinition definition, Project design)
+    {
+        if (design.Package?.Panel is not { Count: > 0 } ids)
         {
             return null;
         }
@@ -73,8 +107,9 @@ public static partial class PartArt
         return new FrontPanel(parts, bounds, offset, new Rect(new Point(-0.6, top), new Point(width - 0.6, 0.4)));
     }
 
-    /// <summary>The board of a packaged part whose pins are not in one row: a margin around them.</summary>
-    private static Rect BoardOutline(PartDefinition definition) => new(
+    /// <summary>The board of a packaged part whose pins are not in one row: as its maker set it, or a margin around the pins.</summary>
+    private static Rect BoardOutline(PartDefinition definition) => definition.Board is { } board ? new Rect(board.Left, board.Top, board.Width, board.Height)
+        : 0 == definition.Pins.Count ? new Rect(-0.6, -0.6, 4, 4) : new Rect(
         new Point(definition.Pins.Min(pin => pin.X) - 0.6, definition.Pins.Min(pin => pin.Y) - 0.6),
         new Point(definition.Pins.Max(pin => pin.X) + 0.6, definition.Pins.Max(pin => pin.Y) + 0.6));
 
@@ -96,7 +131,7 @@ public static partial class PartArt
         int dx = at.X - part.X, dy = at.Y - part.Y;
         return new PartInstance
         {
-            Id = part.Id, Type = part.Type, X = at.X, Y = at.Y, Rotation = turn, Params = part.Params,
+            Id = part.Id, Type = part.Type, X = at.X, Y = at.Y, Rotation = turn, Params = null == SolderedBody(PanelLibrary.Definition(part.Type)) ? part.Params : SolderedParams(part),
             Legs = part.Legs?.ToDictionary(leg => leg.Key, leg => new GridPoint(leg.Value.X + dx, leg.Value.Y + dy)),
         };
     }
@@ -108,10 +143,14 @@ public static partial class PartArt
         if (IsTwoLead(definition))
         {
             var (a, b) = LegPoints(part, definition);
+            if (IsSoldered(part) && SolderedBody(definition) is { } small) return small.TransformToAABB(BetweenLegs(a, b));
             return new Rect(a, b).Normalize().Inflate(0.8);
         }
-        return Body(definition, part).TransformToAABB(PlacedMatrix(part));
+        return (IsSoldered(part) && SolderedBody(definition) is { } body ? body : Body(definition, part)).TransformToAABB(PlacedMatrix(part));
     }
+
+    private static Matrix BetweenLegs(Point a, Point b) =>
+        Matrix.CreateRotation(Math.Atan2(b.Y - a.Y, b.X - a.X)) * Matrix.CreateTranslation((a + b) / 2);
 
     /// <summary>A part's own coordinates to its design's: turned, then moved to its place.</summary>
     public static Matrix PlacedMatrix(PartInstance part) =>
@@ -135,13 +174,17 @@ public static partial class PartArt
     public static PartDefinition PanelDefinition(PartInstance inner) => PanelLibrary.Definition(inner.Type);
 
     /// <summary>A packaged part's board: as wide as its header and its panel, tall enough for its title and panel.</summary>
-    private static Rect PackageBody(PartDefinition definition) => PanelOf(definition)?.Body ??
+    private static Rect PackageBody(PartDefinition definition) => PackageBody(definition, PanelOf(definition));
+
+    private static Rect PackageBody(PartDefinition definition, FrontPanel? panel) => panel?.Body ??
         (!PartPackages.IsHeader(definition) ? BoardOutline(definition) : new Rect(new Point(-0.6, -4.4), new Point(Math.Max(4, definition.Pins.Count) - 0.4, 0.4)));
 
-    private static void DrawPackage(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
+    private static void DrawPackage(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run) =>
+        DrawPackage(context, part, definition, PanelOf(definition), run);
+
+    private static void DrawPackage(DrawingContext context, PartInstance part, PartDefinition definition, FrontPanel? panel, RunState? run)
     {
-        var panel = PanelOf(definition);
-        var body = PackageBody(definition);
+        var body = PackageBody(definition, panel);
         if (!PartPackages.IsHeader(definition))
         {
             DrawPackagedBoard(context, definition, body, panel);
@@ -174,8 +217,8 @@ public static partial class PartArt
     /// <summary>A board's title at the free place nearest its middle, in the largest letters that fit one; none where no letters do.</summary>
     private static void DrawTitle(DrawingContext context, PartDefinition definition, Rect body, FrontPanel? panel)
     {
-        const double Step = 0.25, NameLength = 1.3;
-        var taken = definition.Pins.Select(pin => new Rect(pin.X - 0.5, body.Center.Y < pin.Y ? pin.Y - NameLength : pin.Y - 0.5, 1, NameLength + 0.5))
+        const double Step = 0.25;
+        var taken = PinAreas(definition, body)
             .Concat(panel?.Parts.Select(DesignBounds) ?? []).ToList();
         foreach (double size in new[] { 0.7, 0.6, 0.5, 0.4 })
         {
@@ -212,6 +255,12 @@ public static partial class PartArt
                 if (IsTwoLead(innerDefinition))
                 {
                     var (a, b) = LegPoints(inner, innerDefinition);
+                    if (IsSoldered(inner))
+                    {
+                        using var between = context.PushTransform(BetweenLegs(a, b));
+                        DrawSoldered(context, shown, innerDefinition, run);
+                        continue;
+                    }
                     DrawTwoLead(context, shown, innerDefinition, a, b, run);
                     continue;
                 }
@@ -225,7 +274,8 @@ public static partial class PartArt
                         context.DrawText(text, new Point(0, 0));
                         continue;
                     }
-                    Draw(context, shown, innerDefinition, run);
+                    if (IsSoldered(inner)) DrawSoldered(context, shown, innerDefinition, run);
+                    else Draw(context, shown, innerDefinition, run);
                 }
             }
         }

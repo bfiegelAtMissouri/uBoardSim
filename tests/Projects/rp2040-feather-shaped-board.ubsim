@@ -1775,7 +1775,7 @@
       "package": {
         "type": "part-rp2040-feather-000001",
         "title": "RP2040 Feather-shaped board",
-        "version": 1,
+        "version": 2,
         "description": "An RP2040 with 16 MB of flash, a microSD socket, an LSM6DSR motion sensor, USB, and a battery charger, on a board of the Feather shape. Load a program for a Raspberry Pi Pico.",
         "pins": [
           {
@@ -2015,7 +2015,8 @@
           "d13",
           "charge",
           "t1",
-          "t2"
+          "t2",
+          "sd"
         ],
         "panelTurns": {
           "usb": 270,
@@ -2023,55 +2024,65 @@
         },
         "panelPlaces": {
           "usb": {
-            "x": 3,
+            "x": 1,
             "y": 6
           },
           "reset": {
-            "x": 5,
+            "x": 3,
             "y": 3
           },
           "bootsel": {
-            "x": 9,
+            "x": 7,
             "y": 3
           },
           "power": {
-            "x": 13,
+            "x": 11,
             "y": 2
           },
           "d13": {
-            "x": 13,
+            "x": 11,
             "y": 4
           },
           "charge": {
-            "x": 13,
+            "x": 11,
             "y": 6
           },
           "t1": {
-            "x": 5,
+            "x": 3,
             "y": 3
           },
           "t2": {
-            "x": 9,
+            "x": 7,
             "y": 3
           },
           "t3": {
-            "x": 12,
+            "x": 10,
             "y": 2
           },
           "t4": {
-            "x": 12,
+            "x": 10,
             "y": 4
           },
           "t5": {
-            "x": 12,
+            "x": 10,
             "y": 6
           },
           "jst": {
-            "x": 3,
+            "x": 1,
             "y": 1
+          },
+          "sd": {
+            "x": 15,
+            "y": 4
           }
         },
-        "programmable": "u1"
+        "programmable": "u1",
+        "board": {
+          "left": -2.5,
+          "top": -0.5,
+          "width": 20,
+          "height": 9
+        }
       }
     }
   ]

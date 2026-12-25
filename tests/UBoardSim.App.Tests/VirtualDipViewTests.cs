@@ -122,14 +122,13 @@ public class VirtualDipViewTests
                 window.MouseDown(at, MouseButton.Left);
                 view.Runner!.Advance(20);
             }
-            var cable = At(0.5, 4.5);
+            var cable = At(-2, 4.5);
             Down(cable);
             window.MouseUp(cable, MouseButton.Left);
             Assert.False(run.Led("board/charge")!.IsOn);
             Assert.True(run.Led("board/power")!.IsOn);
             Assert.Equal(3.3, run.Volts(new PinRef("board", "3V3")), 0.01);
-            // On the button's printed name.
-            var reset = At(5.5, 3.3);
+            var reset = At(4, 4.5);
             Down(reset);
             Assert.Equal(0, run.Volts(new PinRef("board", "RUN")), 0.01);
             Gui.Settle();

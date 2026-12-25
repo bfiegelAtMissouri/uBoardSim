@@ -24,8 +24,8 @@ public static class PartPackages
 
     public static bool IsPackage(PartDefinition definition) => Category == definition.Category;
 
-    /// <summary>Whether the part's pins are in one row, as a module's header.</summary>
-    public static bool IsHeader(PartDefinition definition) => definition.Pins.All(pin => 0 == pin.Y);
+    /// <summary>Whether the part's pins are in one row, as a module's header, on a board that no one gave a size.</summary>
+    public static bool IsHeader(PartDefinition definition) => null == definition.Board && definition.Pins.All(pin => 0 == pin.Y);
 
     /// <summary>Puts the pins in two rows <paramref name="width"/> tenths of an inch apart, numbered as a DIP's: the first half along the
     /// lower row from left to right, the rest along the upper row from right to left.</summary>
@@ -47,7 +47,7 @@ public static class PartPackages
         {
             Type = info.Type, Title = info.Title, Category = Category,
             Pins = info.Pins.Select((pin, i) => new PinDefinition(pin.Name, pin.At?.X ?? i, pin.At?.Y ?? 0, PinContact.Leg)).ToList(),
-            Sockets = Sockets(design).Select(found => found.Socket).ToList(),
+            Board = info.Board, Sockets = Sockets(design).Select(found => found.Socket).ToList(),
         };
     }
 
@@ -153,6 +153,10 @@ public static class PartPackages
         {
             problems.Add($"Pins {string.Join(" and ", place.Select(pin => pin.Name))} are at one place.");
         }
+        if (info.Board is { } board && info.Pins.Any(pin => pin.At is { } at && (at.X < board.Left || at.Y < board.Top || at.X > board.Left + board.Width || at.Y > board.Top + board.Height)))
+        {
+            problems.Add("A pin is off the board: make the board larger, or move the pin.");
+        }
         if (null != info.Programmable && null == design.TryPart(info.Programmable))
         {
             problems.Add($"Programs go to {info.Programmable}, which is not a part of the design.");
@@ -165,6 +169,16 @@ public static class PartPackages
             }
         }
         return problems;
+    }
+
+    /// <summary>Follows a part of the design to its new id: in the pins, on the front panel, and as the microcontroller that takes programs.</summary>
+    public static void Rename(PackageInfo info, string old, string name)
+    {
+        foreach (var pin in info.Pins.Where(pin => pin.Net.StartsWith(old + ".", StringComparison.Ordinal))) pin.Net = name + pin.Net[old.Length..];
+        if (null != info.Panel && 0 <= info.Panel.IndexOf(old)) info.Panel[info.Panel.IndexOf(old)] = name;
+        if (null != info.PanelPlaces && info.PanelPlaces.Remove(old, out var place)) info.PanelPlaces[name] = place;
+        if (null != info.PanelTurns && info.PanelTurns.Remove(old, out int turn)) info.PanelTurns[name] = turn;
+        if (old == info.Programmable) info.Programmable = name;
     }
 
     private static bool HasPin(Project design, PartLibrary library, string net)

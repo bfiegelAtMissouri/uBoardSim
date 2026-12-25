@@ -42,18 +42,37 @@ MOSFET turns on and joins the battery to the regulator. The resistor from the ch
    is a part.
 2. Choose **File > Make this design a part**, and give it a title and a description.
 3. Add the pins in order. Each has a name, the pin of the design it stands for (such as `u1.GPIO26`), and a place. For a board that
-   straddles the breadboard's gap, press **Place them in two rows** and then change any place by hand: a Feather has 16 pins on one
-   side and 12 on the other. A place is a distance across and down, in holes.
+   straddles the breadboard's gap, press **Place them in two rows**, and then drag any pin to its place on the finished board, as below: a Feather has
+   16 pins on one side and 12 on the other.
 4. Under **Programs loaded for the part go to**, choose the microcontroller.
-5. Under **Front panel**, check the buttons, lights, and connectors that belong on the front, and give each its place on the board. Text
-   labels can go there too. A third number turns a part: `3, 6, 270` has the example's USB port face the board's left edge. A **JST PH battery connector** or a
-   **STEMMA QT / Qwiic breakout** with a place there gives the finished board a socket that takes a cable.
+5. Under **On the front**, check the buttons, lights, sockets, connectors, and text labels that belong on the front. Each one shows up on the **Finished board**
+   view, ready to be put in its place.
 6. Under **Files**, press **Attach files...** for anything others should have with the board: a starter program, a schematic, a page of instructions.
 7. Choose **File > Add this part to My parts**, start a new design, and place your board from the parts list.
 
 Messages says what is missing if the part cannot be added yet. To pass the board on, see [Sharing and teaching](sharing.md).
 
-Whoever gets the part, or a design with it, finds those files by clicking the board and scrolling its settings to **Files**, below the pins. **Save a copy...** puts one
+### Arrange the finished board
+
+The **Finished board** tab, beside Breadboard and Schematic, shows the board as others will place it. The dots are breadboard holes.
+
+- **Move a part or a pin:** drag it, or click a part and press the arrow keys. It moves a hole at a time.
+- **Turn a part:** click it and press **R**. A connector should face the board's edge. A part with wire legs, such as an LED, lies as it does in the design.
+- **Take a part off the front:** click it and press **Delete**. It stays in the design.
+- **Set the board's size:** drag the blue squares, or type the width and height on the right, in holes, in inches (`2 in`), or in millimeters (`50.8 mm`). A Feather
+  is 2 by 0.9 inches. The board cannot be so small that a pin is off it.
+
+Parts look here as they do soldered on a board: a connector without its breakout board, and small surface-mount chips, buttons, and lights. On the
+breadboards of the design they stay as they are.
+
+A microSD card module, a **JST PH battery connector**, or a **STEMMA QT / Qwiic breakout** on the front is a socket of the finished board. Whoever places the board
+finds the card's files in its settings, and can drag cables to the other two.
+
+![The finished board, with the blue squares that set its size](images/finished-board.png)
+
+### Files that come with it
+
+Whoever gets the part, or a design with it, finds those files by clicking the board: **Files** is below the description in its settings. **Save a copy...** puts one
 on their computer. An attached program does not run by itself: they save a copy, and then use **Load program**.
 
 ## Change it later
@@ -66,6 +85,9 @@ on their computer. An attached program does not run by itself: they save a copy,
    whatever the new number is). The button is there only when the version numbers differ.
 
 ## What it does not prove
+
+A circuit board with a USB-C socket needs a 5.1 kΩ resistor from each of its CC1 and CC2 pins to ground. The breakout in the parts list has them on it, so your design works
+without a word about them, but a circuit board that lacks them gets no power from a USB-C to USB-C cable.
 
 Working here does not prove that a circuit board would work. The simulator does not miss the capacitors beside a chip's supply pins, and
 knows nothing of the copper between the parts. Check your schematic against each chip's data sheet too.

@@ -220,6 +220,10 @@ public partial class MainView
         });
         TextSetting("Description", info.Description ?? "", editing, true,
             text => info.Description = 0 == text.Length ? null : text);
+        FileList(info, editing, true);
+        var arrange = new Button { Content = "Arrange the finished board" };
+        arrange.Click += (_, _) => ShowingFinishedBoard = true;
+        PropertiesPanel.Children.Add(arrange);
 
         PropertiesPanel.Children.Add(new TextBlock { Text = "Pins, in order", FontWeight = FontWeight.SemiBold });
         Note("Each pin stands for a pin of the design, written as part.pin, as the status bar names it under the mouse " +
@@ -276,10 +280,77 @@ public partial class MainView
             Field("Programs loaded for the part go to", target);
         }
 
-        PropertiesPanel.Children.Add(new TextBlock { Text = "Front panel", FontWeight = FontWeight.SemiBold });
-        Note("The parts checked here show on the placed part, as they are arranged here, and work while the design " +
-            "runs: keys and buttons take clicks, screens and LEDs show. The rest stay inside. A third number in a place, 90, 180, or 270, turns the part that many " +
-            "degrees clockwise: a connector at the board's left edge has 270.");
+        FrontPanelList(info, editing);
+        foreach (string problem in PartPackages.Problems(Canvas.Project, Canvas.Library))
+        {
+            Note(problem);
+        }
+        Note("File > Add this part to My parts puts it in the parts list, with its microcontrollers' programs. Save As " +
+            "keeps it as a .ubpart file to share.");
+    }
+
+    /// <summary>The settings beside the finished board: its size and what is on its front.</summary>
+    private void BoardEditor(bool editing)
+    {
+        var info = Canvas.Project.Package!;
+        Heading(info.Title);
+        Note("This is the board others will place. Drag a part or a pin to its place, a hole at a time. The arrow keys move the selected part, R turns it, " +
+            "and Delete takes it off the board.");
+        var (wide, high) = FinishedBoard.Size;
+        PropertiesPanel.Children.Add(new TextBlock { Text = "Board size", FontWeight = FontWeight.SemiBold });
+        static string Holes(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+        var width = new TextBox { Name = "BoardWidth", Text = Holes(wide), IsEnabled = editing, Width = 70 };
+        var height = new TextBox { Name = "BoardHeight", Text = Holes(high), IsEnabled = editing, Width = 70 };
+        void Apply()
+        {
+            if ((width.Text, height.Text) == (Holes(wide), Holes(high))) return;
+            if (ParseLength(width.Text) is { } w && ParseLength(height.Text) is { } h) FinishedBoard.SetSize(w, h);
+            else StatusText.Text = "A size: a number of holes, such as 20, or 2 in, or 50.8 mm.";
+        }
+        foreach (var box in new[] { width, height })
+        {
+            box.LostFocus += (_, _) => Apply();
+            box.KeyDown += (_, e) =>
+            {
+                if (Key.Enter == e.Key) Apply();
+            };
+        }
+        PropertiesPanel.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 6,
+            Children = { width, new TextBlock { Text = "×", VerticalAlignment = VerticalAlignment.Center }, height },
+        });
+        Note($"{Drawing.FinishedBoardCanvas.SizeText(wide, high)}. Width and height in holes, a tenth of an inch each; 2 in or 50.8 mm work too. Or drag the blue squares around " +
+            "the board. A pin cannot be off the board.");
+        var fit = new Button { Content = "Fit it to the pins", IsEnabled = editing && null != info.Board };
+        fit.Click += (_, _) => FinishedBoard.SetSize(null, null);
+        PropertiesPanel.Children.Add(fit);
+        FrontPanelList(info, editing);
+        foreach (string problem in PartPackages.Problems(Canvas.Project, Canvas.Library)) Note(problem);
+    }
+
+    /// <summary>A length in holes from text such as "20", "2 in", or "50.8 mm"; null if it is not one.</summary>
+    public static double? ParseLength(string? text)
+    {
+        string number = (text ?? "").Trim().ToLowerInvariant();
+        double unit = 1;
+        foreach (var (suffix, holes) in new[] { ("mm", 1 / 2.54), ("in", 10.0), ("\"", 10.0) })
+        {
+            if (!number.EndsWith(suffix, StringComparison.Ordinal)) continue;
+            (number, unit) = (number[..^suffix.Length].Trim(), holes);
+            break;
+        }
+        const double Largest = 200;
+        return double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && 0 < value && Largest >= value * unit
+            ? Math.Round(value * unit, 3) : null;
+    }
+
+    /// <summary>The design's parts, each with a box that puts it on the finished board's front, where it can be seen and arranged.</summary>
+    private void FrontPanelList(PackageInfo info, bool editing)
+    {
+        PropertiesPanel.Children.Add(new TextBlock { Text = "On the front", FontWeight = FontWeight.SemiBold });
+        Note("The parts checked here are on the finished board and work while a design runs: buttons take clicks, screens and lights show, and " +
+            "sockets take cables. The rest stay inside.");
         foreach (var inner in Canvas.Project.Parts.Where(inner => !inner.Type.StartsWith("breadboard", StringComparison.Ordinal)))
         {
             var check = new CheckBox
@@ -287,57 +358,14 @@ public partial class MainView
                 Content = $"{inner.Id} ({Canvas.Library.Definition(inner.Type).Title})",
                 IsChecked = info.Panel?.Contains(inner.Id) ?? false, IsEnabled = editing,
             };
-            check.IsCheckedChanged += (_, _) => ChangePart(() =>
+            check.IsCheckedChanged += (_, _) =>
             {
-                info.Panel ??= [];
-                info.Panel.Remove(inner.Id);
-                if (true == check.IsChecked)
-                {
-                    info.Panel.Add(inner.Id);
-                }
-                if (0 == info.Panel.Count)
-                {
-                    info.Panel = null;
-                }
-            });
+                FinishedBoard.ShowPart(inner.Id, true == check.IsChecked);
+                OnEdited();
+                if (true == check.IsChecked) ShowingFinishedBoard = true; // where it is to be put
+            };
             PropertiesPanel.Children.Add(check);
-            if (info.Pins.Any(pin => null != pin.At) && true == info.Panel?.Contains(inner.Id))
-            {
-                GridPoint? now = null != info.PanelPlaces && info.PanelPlaces.TryGetValue(inner.Id, out var place) ? place : null;
-                string turned = null != now && null != info.PanelTurns && info.PanelTurns.TryGetValue(inner.Id, out int turn) ? $", {turn}" : "";
-                string shown = PlaceText(now) + turned;
-                var at = new TextBox { Text = shown, PlaceholderText = "middle", IsEnabled = editing };
-                at.LostFocus += (_, _) =>
-                {
-                    if (at.Text == shown) return;
-                    ChangePart(() =>
-                    {
-                        info.PanelPlaces ??= [];
-                        info.PanelPlaces.Remove(inner.Id);
-                        info.PanelTurns?.Remove(inner.Id);
-                        // A third number turns the part.
-                        string[] numbers = (at.Text ?? "").Split(',', StringSplitOptions.TrimEntries);
-                        if (ParsePlace(string.Join(',', numbers.Take(2))) is { } moved)
-                        {
-                            info.PanelPlaces[inner.Id] = moved;
-                            if (3 == numbers.Length && numbers[2] is ("0" or "90" or "180" or "270"))
-                                (info.PanelTurns ??= [])[inner.Id] = int.Parse(numbers[2], CultureInfo.InvariantCulture);
-                        }
-                        if (0 == info.PanelTurns?.Count) info.PanelTurns = null;
-                        if (0 == info.PanelPlaces.Count) info.PanelPlaces = null;
-                    }, true);
-                };
-                Field($"{inner.Id}'s place on the board", at);
-            }
         }
-
-        FileList(info, editing, true);
-        foreach (string problem in PartPackages.Problems(Canvas.Project, Canvas.Library))
-        {
-            Note(problem);
-        }
-        Note("File > Add this part to My parts puts it in the parts list, with its microcontrollers' programs. Save As " +
-            "keeps it as a .ubpart file to share.");
     }
 
     private static string PlaceText(GridPoint? place) => place is { } at ? $"{at.X}, {at.Y}" : "";
@@ -530,6 +558,12 @@ public partial class MainView
         {
             Field("Description", new TextBlock { Text = info.Description, TextWrapping = TextWrapping.Wrap });
         }
+        FileList(info, editing, false);
+        foreach (var card in design.Parts.Where(inner => "microsd" == inner.Type && true == info.Panel?.Contains(inner.Id)))
+        {
+            PropertiesPanel.Children.Add(new TextBlock { Text = "microSD card", FontWeight = FontWeight.SemiBold });
+            CardProperties(new PartInstance { Id = $"{part.Id}/{card.Id}", Type = card.Type, X = 0, Y = 0 }, editing);
+        }
         Field("Pins", new TextBlock
         {
             Text = string.Join("\n", info.Pins.Select(pin => $"{pin.Name}: {pin.Net}")), TextWrapping = TextWrapping.Wrap,
@@ -556,7 +590,6 @@ public partial class MainView
             update.Click += (_, _) => UsePartVersion(stored);
             PropertiesPanel.Children.Add(update);
         }
-        FileList(info, editing, false);
     }
 
     /// <summary>Replaces the design that a part type's placed parts run with <paramref name="design"/>.</summary>

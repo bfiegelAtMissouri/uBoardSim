@@ -325,7 +325,8 @@ public static class ModuleCatalog
                 [new ControlSpec(Simulation.CircuitSimulation.PluggedInParam, "Cable plugged in", ControlKind.Toggle, 1)],
                 "A USB cable from the computer: 5 V on VBUS, and the data lines for a bare chip. On an RP2040 or RP2350, wire D+ to USB_DP and D- to USB_DM, each " +
                 "through a 27 Ω resistor; on an ESP32, to its two USB GPIOs, which its properties name. Those chips need 3.3 V, so put a regulator (an LD1117V33) after VBUS. The Serial Monitor is then the " +
-                "chip's USB serial port. With the cable out, VBUS is 0 V."),
+                "chip's USB serial port. With the cable out, VBUS is 0 V. CC1 and CC2 are the two 5.1 kΩ resistors to ground that a USB-C socket needs, on the breakout already. A circuit " +
+                "board with a bare USB-C socket needs its own: without them a USB-C to USB-C cable gives it no power."),
             new(WithBatterySocket(Simulation.CircuitSimulation.LithiumBattery, "Lithium polymer battery, 3.7 V", 4, -3),
                 [
                     new ControlSpec(Simulation.CircuitSimulation.BatteryChargeParam, "Charge", ControlKind.Slider, 60) { Minimum = 0, Maximum = 100, Unit = "%" },

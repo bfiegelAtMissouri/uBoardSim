@@ -104,7 +104,15 @@ public partial class MainView : UserControl
             }
             return simulationProbe;
         }, () => CircuitSimulation.ProbePoints(Canvas.Project, Canvas.Library).Select(pin => pin.ToString()).ToArray());
+        finishedTab = new TabItem { Header = "Finished board", Content = FinishedBoard, IsVisible = false };
+        ViewTabs.Items.Add(finishedTab);
         ViewTabs.Items.Add(new TabItem { Header = "Logic analyzer", Content = Analyzer });
+        FinishedBoard.Status += text => StatusText.Text = text;
+        FinishedBoard.Edited += () =>
+        {
+            OnEdited();
+            ShowProperties();
+        };
         Meter = new MeterView(() => runner?.Simulation);
         BottomTabs.Items.Add(new TabItem { Header = "Meter", Content = Meter });
         // A crash report saves the open design; the report shows in a panel that offers to send it, and its path in
@@ -688,9 +696,17 @@ public partial class MainView : UserControl
         }
     }
 
-    private void OnRotate(object? sender, RoutedEventArgs e) => Canvas.RotateSelection();
+    private void OnRotate(object? sender, RoutedEventArgs e)
+    {
+        if (ShowingFinishedBoard) FinishedBoard.Turn();
+        else Canvas.RotateSelection();
+    }
 
-    private void OnDelete(object? sender, RoutedEventArgs e) => Canvas.DeleteSelection();
+    private void OnDelete(object? sender, RoutedEventArgs e)
+    {
+        if (ShowingFinishedBoard) FinishedBoard.Remove();
+        else Canvas.DeleteSelection();
+    }
 
     private void OnCut(object? sender, RoutedEventArgs e) => Canvas.CutSelection();
 
@@ -721,6 +737,27 @@ public partial class MainView : UserControl
         }
     }
 
+    private readonly TabItem finishedTab;
+
+    /// <summary>The board that the open design becomes as a part, where it is arranged.</summary>
+    public FinishedBoardCanvas FinishedBoard { get; } = new();
+
+    /// <summary>Whether the finished board's tab is showing.</summary>
+    public bool ShowingFinishedBoard
+    {
+        get => null != ViewTabs && ReferenceEquals(ViewTabs.SelectedItem, finishedTab);
+        set => ViewTabs.SelectedItem = value ? finishedTab : ViewTabs.Items[0];
+    }
+
+    /// <summary>The finished board's tab is there for a design that is a part.</summary>
+    private void ShowFinishedBoard()
+    {
+        finishedTab.IsVisible = null != Canvas.Project.Package;
+        if (!finishedTab.IsVisible && ShowingFinishedBoard) ShowingFinishedBoard = false;
+        FinishedBoard.Editable = null == runner;
+        FinishedBoard.Show(Canvas.Project);
+    }
+
     private bool schematicFitted;
 
     private void OnViewTabChanged(object? sender, SelectionChangedEventArgs e)
@@ -729,6 +766,8 @@ public partial class MainView : UserControl
         {
             return;
         }
+        if (ShowingFinishedBoard) Canvas.Select(null); // its settings show
+        ShowProperties();
         if (ShowingSchematic && !schematicFitted)
         {
             schematicFitted = true;
@@ -1949,6 +1988,7 @@ public partial class MainView : UserControl
         }
         NetText.Text = null == nets ? "" : NetListing(nets);
         Schematic.Show(Canvas.Project, Canvas.Library, nets);
+        ShowFinishedBoard();
     }
 
     /// <summary>Each net with two or more part pins, breadboard holes left out.</summary>
@@ -2210,7 +2250,8 @@ public partial class MainView : UserControl
         }
         else if (null != Canvas.Project.Package)
         {
-            PartEditor(editing);
+            if (ShowingFinishedBoard) BoardEditor(editing);
+            else PartEditor(editing);
         }
         else
         {
@@ -2822,6 +2863,7 @@ public partial class MainView : UserControl
             }
         }
         part.Id = name;
+        if (Canvas.Project.Package is { } info) UBoardSim.Circuit.Packages.PartPackages.Rename(info, old, name);
         if (programs.Remove(old, out string? hex))
         {
             programs[name] = hex;
@@ -2829,6 +2871,11 @@ public partial class MainView : UserControl
         if (memories.Remove(old, out var memory))
         {
             memories[name] = memory;
+        }
+        foreach (string inside in memories.Keys.Where(id => id.StartsWith(old + "/", StringComparison.Ordinal)).ToList())
+        {
+            memories.Remove(inside, out var inner);
+            memories[name + inside[old.Length..]] = inner!;
         }
         if (uf2Programs.Remove(old, out byte[]? uf2))
         {

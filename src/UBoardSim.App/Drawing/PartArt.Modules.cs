@@ -133,6 +133,15 @@ public static partial class PartArt
                 context.DrawRectangle(ModuleBlue, Outline, new Rect(new Point(-0.6, -3.6), new Point(3.6, 0)), 0.2, 0.2);
                 PinNames(context, definition, Brushes.White);
                 context.DrawRectangle(Brushes.Silver, Outline, new Rect(new Point(0, -4.1), new Point(3, -1.9)), 0.3, 0.3);
+                // The 5.1 kΩ resistors that a USB-C socket needs from CC1 and CC2 to ground, which breakout boards have on them.
+                foreach (double x in new[] { 0.4, 2.1 })
+                {
+                    context.DrawRectangle(Brushes.Silver, null, new Rect(x, -1.72, 0.5, 0.35));
+                    context.DrawRectangle(Brushes.Black, null, new Rect(x + 0.1, -1.72, 0.3, 0.35));
+                }
+                Label(context, "CC1", new Point(-0.5, -1.82), 0.42, Brushes.White);
+                Label(context, "5.1k", new Point(1.05, -1.82), 0.42, Brushes.White);
+                Label(context, "CC2", new Point(2.68, -1.82), 0.42, Brushes.White);
                 if (0.5 <= Value(0))
                 {
                     // The cable's plug, in the socket.
