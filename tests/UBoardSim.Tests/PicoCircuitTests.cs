@@ -141,56 +141,30 @@ public class PicoCircuitTests
     [Fact(DisplayName = "Pico sketch: a Pico and a Pico 2 send each other lines at 115200 baud through Serial2's pins")]
     public void SerialBetweenBoards()
     {
-        string? programs = Environment.GetEnvironmentVariable("UBOARDSIM_PICO_SERIAL");
-        Assert.SkipUnless(Directory.Exists(programs), "UBOARDSIM_PICO_SERIAL does not name the folder of tests/Sketches/PicoSerial's builds, pico.uf2 and pico2.uf2.");
-        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_RP2040_ROM"), rom2 = Environment.GetEnvironmentVariable("UBOARDSIM_RP2350_ROM");
-        Assert.SkipUnless(File.Exists(rom) && File.Exists(rom2), "UBOARDSIM_RP2040_ROM and UBOARDSIM_RP2350_ROM do not name the boot ROM images.");
-        var project = new Project();
-        project.Parts.Add(new PartInstance { Id = "pico", Type = PicoParts.Pico });
-        project.Parts.Add(new PartInstance { Id = "pico2", Type = PicoParts.Pico2, X = 100 });
-        foreach (var (from, to) in new[] { ("pico.GP4", "pico2.GP5"), ("pico2.GP4", "pico.GP5"), ("pico.GND", "pico2.GND") })
-        {
-            project.Wires.Add(new Wire { From = from, To = to });
-        }
-        var simulation = new CircuitSimulation(project, Library, picoRom: model => File.ReadAllBytes(PicoModel.Pico == model ? rom! : rom2!),
-            binaryPrograms: new Dictionary<string, byte[]>
-            {
-                ["pico"] = File.ReadAllBytes(Path.Combine(programs!, "pico.uf2")),
-                ["pico2"] = File.ReadAllBytes(Path.Combine(programs!, "pico2.uf2")),
-            });
-        Assert.Empty(simulation.Warnings);
-        var shown = simulation.Picos.ToDictionary(board => board.Key, _ => new System.Text.StringBuilder());
-        foreach (var (id, board) in simulation.Picos)
-        {
-            board.UsbWritten += data => shown[id].Append(System.Text.Encoding.ASCII.GetString(data));
-        }
-        simulation.PowerOn();
-        simulation.RunMilliseconds(1300);
+        var shown = RunPicoAndPico2("UBOARDSIM_PICO_SERIAL", "PicoSerial", 1300, null, ("pico.GP4", "pico2.GP5"), ("pico2.GP4", "pico.GP5"));
         foreach (var (id, text) in shown)
         {
-            string[] lines = text.ToString().Split("\r\n".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
+            string[] lines = text.Split("\r\n".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
             Assert.True(5 <= lines.Length, $"{id} shows \"{text}\"");
             int first = int.Parse(lines[1].Split(' ')[1]);
             Assert.All(lines[1..^1].Select((line, index) => (line, index)), item => Assert.Equal($"line {first + item.index} of the serial link", item.line));
         }
     }
 
-    [Fact(DisplayName = "Pico sketch: Wire on the pins finds a BME280 and a Pico 2 that is a target, reads both, and writes to the Pico 2, at 100 and 400 kHz")]
-    public void I2cBus()
+    /// <summary>Runs <paramref name="sketch"/>'s builds on a Pico and a Pico 2 with joined grounds, <paramref name="wires"/>, and perhaps
+    /// another part, and returns what each prints.</summary>
+    private static Dictionary<string, string> RunPicoAndPico2(string variable, string sketch, double milliseconds, PartInstance? other,
+        params (string From, string To)[] wires)
     {
-        string? programs = Environment.GetEnvironmentVariable("UBOARDSIM_PICO_I2C");
-        Assert.SkipUnless(Directory.Exists(programs), "UBOARDSIM_PICO_I2C does not name the folder of tests/Sketches/PicoI2c's builds, pico.uf2 and pico2.uf2.");
+        string? programs = Environment.GetEnvironmentVariable(variable);
+        Assert.SkipUnless(Directory.Exists(programs), $"{variable} does not name the folder of tests/Sketches/{sketch}'s builds, pico.uf2 and pico2.uf2.");
         string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_RP2040_ROM"), rom2 = Environment.GetEnvironmentVariable("UBOARDSIM_RP2350_ROM");
         Assert.SkipUnless(File.Exists(rom) && File.Exists(rom2), "UBOARDSIM_RP2040_ROM and UBOARDSIM_RP2350_ROM do not name the boot ROM images.");
         var project = new Project();
         project.Parts.Add(new PartInstance { Id = "pico", Type = PicoParts.Pico });
         project.Parts.Add(new PartInstance { Id = "pico2", Type = PicoParts.Pico2, X = 100 });
-        project.Parts.Add(new PartInstance { Id = "sensor", Type = "bme280", X = 200 });
-        foreach (var (from, to) in new[]
-                 {
-                     ("pico.GP4", "pico2.GP4"), ("pico.GP5", "pico2.GP5"), ("pico.GND", "pico2.GND"),
-                     ("pico.GP4", "sensor.SDA"), ("pico.GP5", "sensor.SCL"), ("pico.3V3", "sensor.VIN"), ("pico.GND", "sensor.GND"),
-                 })
+        if (null != other) project.Parts.Add(other);
+        foreach (var (from, to) in wires.Append(("pico.GND", "pico2.GND")))
         {
             project.Wires.Add(new Wire { From = from, To = to });
         }
@@ -207,11 +181,29 @@ public class PicoCircuitTests
             board.UsbWritten += data => shown[id].Append(System.Text.Encoding.ASCII.GetString(data));
         }
         simulation.PowerOn();
-        simulation.RunMilliseconds(1600);
+        simulation.RunMilliseconds(milliseconds);
+        return shown.ToDictionary(board => board.Key, board => board.Value.ToString());
+    }
+
+    [Fact(DisplayName = "Pico sketch: SPI to a Pico 2 that is a device, 14 characters each way with CS low throughout")]
+    public void SpiBetweenBoards()
+    {
+        var shown = RunPicoAndPico2("UBOARDSIM_PICO_SPI", "PicoSpi", 900, null, ("pico.GP17", "pico2.GP17"), ("pico.GP18", "pico2.GP18"),
+            ("pico.GP19", "pico2.GP16"), ("pico2.GP19", "pico.GP16"));
+        Assert.Contains("controller: \"FROM A PICO 2.\"", shown["pico"]);
+        Assert.Contains("device: \"over the wires", shown["pico2"]);
+    }
+
+    [Fact(DisplayName = "Pico sketch: Wire on the pins finds a BME280 and a Pico 2 that is a target, reads both, and writes to the Pico 2, at 100 and 400 kHz")]
+    public void I2cBus()
+    {
+        var shown = RunPicoAndPico2("UBOARDSIM_PICO_I2C", "PicoI2c", 1600, new PartInstance { Id = "sensor", Type = "bme280", X = 200 },
+            ("pico.GP4", "pico2.GP4"), ("pico.GP5", "pico2.GP5"), ("pico.GP4", "sensor.SDA"), ("pico.GP5", "sensor.SCL"),
+            ("pico.3V3", "sensor.VIN"), ("pico.GND", "sensor.GND"));
         const string found = " kHz: 0x17 0x77, ID 0x60, partner 0 14 \"OVER THE WIRES\"";
-        Assert.Contains("100" + found, shown["pico"].ToString());
-        Assert.Contains("400" + found, shown["pico"].ToString());
-        Assert.Contains("target: \"over the wires\"", shown["pico2"].ToString());
+        Assert.Contains("100" + found, shown["pico"]);
+        Assert.Contains("400" + found, shown["pico"]);
+        Assert.Contains("target: \"over the wires\"", shown["pico2"]);
     }
 
     [Fact(DisplayName = "Pico: pico-examples' spi_flash erases, programs, and reads a W25Q flash on SPI0's pins")]

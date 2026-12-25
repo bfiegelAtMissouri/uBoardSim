@@ -475,8 +475,14 @@ and RP-1, RP-3, RP-4, RP-6, RP-8, RP-9, and RP-13 by a second program (tools/mea
   and TX in the four Motorola modes and the TI and Microwire formats, half a bit at a time, which the simulator gives
   exactly, and RTRIS, 32 bit periods after the end of the last frame and again 32 after SSPICR clears it. On the chip
   RTRIS can still read 1 just after the read that empties the receive FIFO, and a frame starts some cycles after its
-  write, by the prescaler's phase; neither is modeled. In device mode the controller reads no pins and drives no TX pin:
-  it reaches a controller only on the same `ISpiDevice` bus. CR1.SOD is not modeled.
+  write, by the prescaler's phase; neither is modeled. As a device (SSPCR1.MS) the
+  block was measured on a Pico and a Pico 2 W, with IO_BANK0's input overrides in place of a controller
+  (tools/measurements/rp_spi_device), and the simulator gives the same TX and SSPSR at every edge in the Motorola, TI, and Microwire
+  formats (Spi.Device.cs). The chips differ in one thing: the RP2040 drives TX all the time, chosen or not and whatever SOD says, so
+  two of them cannot share a MISO wire; the RP2350 drives it only while its frame needs it. With SPH 0 a device takes one frame for each fall
+  of CSn on both. The receive timeout is 32 periods of CPSDVSR, SCR counting only with a CPSDVSR of 2. Not modeled: the few cycles from an
+  edge to TX, so a device works at any SCK where the chip needs clk_peri to be 12 times SCK; and the half bit for which an RP2350 as the
+  controller still drives TX after a frame in TI's format.
 - **RP-13. I2C.** Measured on a Raspberry Pi Pico (tools/measurements/rp_audit2): pico-sdk's `i2c_write_timeout_us` of
   one byte to the absent address 0x7F, with only the pads' pull-ups (50 to 80 kOhm) on SDA and SCL, returned -1 after
   19430 cycles at 100 kHz (FS HCNT 500, LCNT 750, SPKLEN 46) and 4464 cycles at 400 kHz (HCNT 126, LCNT 187, SPKLEN 11),
@@ -1607,7 +1613,7 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     the breadboard answer as on a XIAO (tests/Sketches/XiaoBus), but only the unwired case was measured
     (tools/measurements/xiao_bus); the wired line is not checked on a XIAO.
   - The board is always powered from USB. How BOOT pulls GPIO9 low (here straight to ground) was not checked against a schematic.
-- **B2. Speed.** In a Release build a sketch that polls in a loop without sleeping runs about 3 times slower than
+- **B2. Speed.** In a Release build a sketch that polls in a loop without sleeping runs about 4.5 times slower than
   real time on the Pico and about 7 times slower on the Pico 2 (the chips' own speed: the breadboard adds 10 to 15%).
   A sketch that waits in delay() sleeps its cores, which the simulator skips ahead. The XIAO ESP32C3 ran its
   blinking sketch at 9% of real time in the app's Debug build; its idle rounds last at most 3.2 µs, so a sketch in
@@ -1845,8 +1851,7 @@ accuracy or appearance.
 What the simulator's own code still needs, first to last. Items 1 to 7 need no board that is not at hand; items 8 to 10 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. The Picos. The RP2040: contention between the cores (RP-7), then what is left of the other RP entries.
-   The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
+1. The Picos: what is left of the RP and RP2350 entries, small differences in timing and settings that few programs use; as they come up.
 2. The radios of the ESP32-C3 and ESP32-C6, on their boards and on the bare chips: Wi-Fi and Bluetooth LE for the C6, which has neither
    anywhere (E2, S3-24, S3-26), then its 802.15.4; and tests of the bare C3's and S3's Wi-Fi and Bluetooth, which use the boards' model.
 3. The ESP32-S3: its two cores instruction by instruction, as the Picos' run, instead of in turns; then the other S3 entries.

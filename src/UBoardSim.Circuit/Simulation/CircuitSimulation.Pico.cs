@@ -101,7 +101,13 @@ public sealed partial class CircuitSimulation
 
             void Follow(int gpio)
             {
-                if (held || !running || wired[gpio] is not { } driver) return;
+                if (held || wired[gpio] is not { } driver) return;
+                if (!running)
+                {
+                    // Another board's edge changed it, as a target's or a device's answer: it happens at that edge.
+                    UpdatePin(gpio, driver);
+                    return;
+                }
                 ulong cycle = Board.PinChangeCycle;
                 double time = roundStart + (roundStartCycle < cycle ? (cycle - roundStartCycle) / (double)Board.SystemHz : 0);
                 (lastEdge, inEdge) = (Math.Max(lastEdge, time), true);

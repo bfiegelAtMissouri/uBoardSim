@@ -48,6 +48,33 @@ public partial class RpMeasurementTests
         Assert.True(exactLoops <= exact, $"{exact} loops have the chip's cycles exactly");
     }
 
+    [Theory(DisplayName = "SPI as a device: TX and SSPSR at every edge of CSn and SCK, and what is received, as a Pico's and a Pico 2 W's")]
+    [InlineData(PicoModel.Pico, "UBOARDSIM_RP2040_ROM", "pico.uf2", "measured_rp2040.txt")]
+    [InlineData(PicoModel.Pico2, "UBOARDSIM_RP2350_ROM", "pico2_w.uf2", "measured_rp2350.txt")]
+    public void SpiDevice(PicoModel model, string romVariable, string program, string measurement)
+    {
+        string[] actual = Run(model, romVariable, "UBOARDSIM_RP_SPI_DEVICE", program, text => text.Contains("== end")).Split('\n');
+        string[] expected = Measured("rp_spi_device", measurement).Split('\n');
+        const int timeoutTolerance = 60;
+        int compared = 0;
+        for (int i = 0; expected.Length > i && !expected[i].StartsWith("controller"); ++i)
+        {
+            // The delays of a few cycles from an edge to TX are not modeled.
+            if (expected[i].StartsWith("SPI as") || expected[i].Contains("NOPs")) continue;
+            ++compared;
+            if (!expected[i].StartsWith("receive timeout"))
+            {
+                Assert.Equal(expected[i], actual[i]);
+                continue;
+            }
+            // The first run of each program's loop has cache misses; the last of the three does not.
+            int chip = int.Parse(expected[i].Split(' ')[^2]), simulated = int.Parse(actual[i].Split(' ')[^2]);
+            // The chip counts periods of a prescaler that runs all the time, so the first may be short.
+            Assert.True(Math.Max(timeoutTolerance, chip / 32) >= Math.Abs(chip - simulated), $"{actual[i]}, not {chip}");
+        }
+        Assert.Equal(84, compared);
+    }
+
     static string Run(PicoModel model, string romVariable, string programsVariable, string program, Func<string, bool> ended)
     {
         string? rom = Environment.GetEnvironmentVariable(romVariable), programs = Environment.GetEnvironmentVariable(programsVariable);

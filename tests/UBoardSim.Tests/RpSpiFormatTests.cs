@@ -75,4 +75,54 @@ public class RpSpiFormatTests
         spi.Tick(64 * bit);
         Assert.Equal(0u, spi.Read(RawInterrupts) & ReceiveTimeout);
     }
+
+    [Theory(DisplayName = "SPI as a device: TX at each edge as a Pico and a Pico 2 W drive it, with the frames taken by CSn and by SCK alone")]
+    [InlineData(false, 0x00u, "1001100001100111" + "1111111111111111" + "0", new uint[] { 0x96 })]
+    [InlineData(true, 0x00u, "1001100001100111" + "1111111111111111" + "z", new uint[] { 0x96 })]
+    [InlineData(false, 0x80u, "1100110000110011" + "1100111100111100" + "0", new uint[] { 0x96, 0x97 })]
+    [InlineData(true, 0x80u, "1100110000110011" + "1100111100111100" + "z", new uint[] { 0x96, 0x97 })]
+    public void Device(bool rp2350, uint format, string expected, uint[] received)
+    {
+        const int input = 4, select = 5, clock = 6, output = 7;
+        const uint device = 4;
+        var gpio = new Gpio();
+        var spi = new Spi(0, rp2350, null, gpio);
+        gpio.FunctionOutput = (pin, function) => Spi.Function == function ? spi.Output(pin) : null;
+        void Drive(int pin, bool level)
+        {
+            // INOVER: the input low or high.
+            gpio.Control[pin] = Spi.Function | (level ? 3u : 2u) << 16;
+            gpio.Update();
+        }
+        var shown = new System.Text.StringBuilder();
+        void Mark()
+        {
+            var (level, enabled) = spi.Output(output)!.Value;
+            shown.Append(!enabled ? 'z' : level ? '1' : '0');
+        }
+        Drive(input, false);
+        Drive(select, true);
+        Drive(clock, false);
+        gpio.Control[output] = Spi.Function;
+        spi.Write(Prescale, 2);
+        spi.Write(Control0, EightBits | format);
+        spi.Write(Control1, Enable | device);
+        spi.Write(Data, 0xA5);
+        spi.Write(Data, 0xB6);
+        Drive(select, false);
+        foreach (uint sent in new uint[] { 0x96, 0x97 })
+            for (int bit = 7; 0 <= bit; --bit)
+            {
+                Drive(input, 0 != (sent >> bit & 1));
+                Drive(clock, true);
+                Mark();
+                Drive(clock, false);
+                Mark();
+            }
+        Drive(select, true);
+        Mark();
+        Assert.Equal(expected, shown.ToString());
+        foreach (uint value in received) Assert.Equal(value, spi.Read(Data));
+        Assert.Equal(0u, spi.Read(0x0C) & 4);
+    }
 }
