@@ -43,9 +43,9 @@ public sealed class Systimer : EspDevice
 
     public override ClockDomain? Clock => ClockDomain.Systimer;
 
-    /// <summary>The cores a debugger holds halted or the program stalls, a bit each. A unit whose stall bit for one of them is set stands
-    /// still, as on an ESP32-C3 and an ESP32-C6 that a debugger halts (tools/measurements/halted_chips), so time in the program does not
-    /// pass at a breakpoint, and as on an ESP32-S3 with core 0 stalled (tools/measurements/s3_clock_gates).</summary>
+    /// <summary>The cores that stop this timer, a bit each. A unit whose stall bit for one of them is set stands
+    /// still: on an ESP32-C3 and an ESP32-C6 while a debugger halts the core (tools/measurements/halted_chips), so time in the program does not
+    /// pass at a breakpoint, and on an ESP32-S3 while the program stalls it (tools/measurements/s3_clock_gates), but not at a halt.</summary>
     public uint HaltedCores { get; set; }
 
     bool Counts(int u)

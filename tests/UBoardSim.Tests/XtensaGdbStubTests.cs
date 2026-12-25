@@ -160,4 +160,22 @@ public class XtensaGdbStubTests
         Assert.Equal(ccount, chip.Core.ReadSpecial(XtensaCpu.CCOUNT));
         Assert.Equal(Code, chip.Core.Pc);
     }
+
+    [Fact(DisplayName = "Xtensa GDB: an ESP32-S3's system timer runs on while a debugger halts the cores, its stall bits set, as on a real Feather")]
+    public void SystemTimerOnHalt()
+    {
+        var chip = new Esp32S3();
+        new XtensaGdbStub(chip, XtensaGdbRegisters.Esp32S3).Attach();
+        Assert.True(chip.Execution.Halted);
+        const uint Configuration = 0x6002_3000, Latch = 0x6002_3004, Low = 0x6002_3044;
+        uint Unit()
+        {
+            chip.Bus.Write32(Latch, 1u << 30);
+            return chip.Bus.Read32(Low);
+        }
+        chip.Bus.Write32(Configuration, 0xFF80_0000);
+        uint before = Unit();
+        for (int round = 0; 50 > round; ++round) Assert.True(0 < chip.RunRound());
+        Assert.True(before < Unit());
+    }
 }

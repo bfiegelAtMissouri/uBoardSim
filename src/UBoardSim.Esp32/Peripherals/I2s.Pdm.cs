@@ -9,8 +9,8 @@ namespace UBoardSim.Esp32.Peripherals;
 /// <summary>
 /// The lines of the PDM modes and the master clock. The PDM clock is on the word select's signal, high for 3 of its 8 master clocks.
 /// The transmitter's data changes to the first slot's bit 3 master clocks after the clock falls, so it is there at the rise; in stereo on
-/// one line it changes 2 after the rise to the second slot's, which is there at the fall. In mono the ESP32-C3 and ESP32-C6 send silence as
-/// the second slot (<see cref="MonoSendsSilence"/>), and the ESP32-S3 keeps the first slot's bit. In the converter mode a line has one slot's
+/// one line it changes 2 after the rise to the second slot's, which is there at the fall. In mono the second slot is silence.
+/// In the converter mode a line has one slot's
 /// bits alone. The receiver takes the first slot's bit as its clock falls and the second's as it rises. Without the converters (PCM2PDM_CONV_EN,
 /// PDM2PCM_EN) memory holds the bits themselves, most significant first, the clock is the bit clock over 2, high for half of it, and the
 /// transmitter sends the first slot's word alone, or low in mono, changing at the clock's rise.
@@ -88,9 +88,6 @@ public sealed partial class I2s
             return result;
         }
     }
-
-    /// <summary>Whether mono PDM on one line has a silent second slot.</summary>
-    public bool MonoSendsSilence { get; init; }
 
     readonly PdmSlot[] pdmSlots = new PdmSlot[2];
     PdmFilter[] pdmFilters = [new(), new()];
@@ -172,7 +169,7 @@ public sealed partial class I2s
         uint conf = registers.Read(TxPcm2PdmConf);
         if (3 == step)
         {
-            if (0 == (conf & ConverterMode) && (MonoSendsSilence || 0 == (registers.Read(TxConf) & MonoBit))) SetData(half, pdmSlots[1].Modulator.Next(pdmPart), age);
+            if (0 == (conf & ConverterMode)) SetData(half, pdmSlots[1].Modulator.Next(pdmPart), age);
             return length;
         }
         if (1 <= pdmPart)

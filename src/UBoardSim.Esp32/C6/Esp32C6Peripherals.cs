@@ -158,7 +158,7 @@ public sealed class Esp32C6Peripherals
     public readonly Gdma Gdma = new(GdmaLayout.Esp32C6);
     /// <summary>What the GDMA moves data for.</summary>
     public readonly GdmaClients GdmaClients;
-    public readonly I2s I2s = new() { DateValue = 0x0220_1070, MonoSendsSilence = true, DoneAfterReset = false };
+    public readonly I2s I2s = new() { DateValue = 0x0220_1070, DoneAfterReset = false };
     public readonly SigmaDelta SigmaDelta = new(SigmaDeltaSignal0, 4, Esp32C6ResetValues.SigmaDelta);
     public readonly CompactRmt Rmt = new(RmtSignal0);
 

@@ -192,9 +192,9 @@ which a simulator can provide in place of a hardware debugger.
   changed values were tried through a protocol client, not in VS Code itself.
 - **D6. Espressif chips while halted.** A halt stops the cores; the system timer's units stop too when the program has
   set their stall bits, as ESP-IDF does, the other peripherals run on, and the RISC-V chips' mpccr goes on, as measured
-  on an ESP32-C3 and an ESP32-C6 over their USB JTAG (`tools/measurements/halted_chips`). An ESP32-S3's units stop the
-  same way while the program stalls a core (`tools/measurements/s3_clock_gates`). The Xtensa chips' CCOUNT stops at a
-  halt here; whether a real one's does was not measured. Espressif's OpenOCD also enables the ESP32-S2's, ESP32-S3's,
+  on an ESP32-C3 and an ESP32-C6 over their USB JTAG (`tools/measurements/halted_chips`). A Feather ESP32-S3's units run on at
+  a debugger's halt though those bits are set, and its CCOUNT stands still; its units stop while the program stalls a core
+  (`tools/measurements/s3_clock_gates`). The ESP32's and ESP32-S2's CCOUNT is taken to stop as the ESP32-S3's. Espressif's OpenOCD also enables the ESP32-S2's, ESP32-S3's,
   and ESP32-C3's super watchdog auto-feed at a halt; the simulator has no super watchdog. A step can enter an interrupt
   handler. GDB's `load` does not program the flash. The ESP32-C3's debug mode CSRs (dcsr, dpc, dscratch) are not in its
   target description, since the core does not have them.
@@ -999,9 +999,8 @@ measurement; the others follow from the manual and the headers.
   the receiver's first samples after its start differ (its filter was found from the settled values and the tail of a
   step), the receiver's clock is taken to be high for 3 of 8 master clocks as the transmitter's was, and that share was
   measured at a bit clock divider of 8 only. When the data changes between the PDM clock's edges, and the raw modes (words sent and
-  received without the converters), were measured on a XIAO ESP32C3 and an ESP32-C6 (`tools/measurements/c3_c6_pads_and_sound`) and
-  taken for the ESP32-S3 too; there, at 1 MHz, a raw receiver's second slot was a clock late when it took the transmitter's own
-  line, which it is not here. A master clock selection of 240 MHz is by the manual, not measured. A slave moves no frames unless it shares its own transmitter's clocks
+  received without the converters), are as a Feather ESP32-S3 TFT, a XIAO ESP32C3, and an ESP32-C6 had them (`tools/measurements/c3_c6_pads_and_sound`);
+  at 1 MHz, a raw receiver's second slot was a clock late on the latter two when it took the transmitter's own line, which it is not here. A slave moves no frames unless it shares its own transmitter's clocks
   (SIG_LOOPBACK). TWAI sends and hears each bit on its TX and RX signals (`Twai` and `CanProtocol`, for the S3, the
   classic ESP32, the C3, and the C6), and does what a XIAO ESP32C3 and an ESP32-C6 did in 60 cases of good and
   disturbed frames (`tools/measurements/can_lines`); the S3 and the classic ESP32 are taken to act as the C3. Left

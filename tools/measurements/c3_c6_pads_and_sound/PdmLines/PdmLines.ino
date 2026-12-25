@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 //
-// The PDM lines of an ESP32-C3's or ESP32-C6's I2S controller at a slow clock, on GPIO4 (the clock) and GPIO5 (the data) with nothing
-// wired to them, recorded by the CPU: with the converter from PCM, and with words sent as they are, which are read back. Built with the
+// The PDM lines of an ESP32-C3's, ESP32-C6's, or ESP32-S3's I2S controller at a slow clock, on GPIO4 (the clock) and GPIO5 (the data), or
+// on a Feather ESP32-S3's GPIO5 and GPIO6 (D5 and D6), with nothing wired to them, recorded by the CPU: with the converter from PCM, and with words sent as they are, which are read back. Built with the
 // Arduino-ESP32 core. Registers: ESP32-C3 Technical Reference Manual, chapter 29. It prints its results every few seconds.
 #include <driver/gpio.h>
 #include <driver/i2s_pdm.h>
@@ -11,10 +11,17 @@
 
 #if CONFIG_IDF_TARGET_ESP32C6
 static const uint32_t InputRegister = 0x6009103C, I2sBase = 0x6000C000;
+#elif CONFIG_IDF_TARGET_ESP32S3
+static const uint32_t InputRegister = 0x6000403C, I2sBase = 0x6000F000;
 #else
 static const uint32_t InputRegister = 0x6000403C, I2sBase = 0x6002D000;
 #endif
-static const int Clock = 4, Data = 5, Capacity = 4000;
+#if CONFIG_IDF_TARGET_ESP32S3
+static const int Clock = 5, Data = 6;
+#else
+static const int Clock = 4, Data = 5;
+#endif
+static const int Capacity = 4000;
 
 static uint32_t at[Capacity];
 static uint8_t levels[Capacity];
@@ -123,6 +130,17 @@ static void Lines(const char *title, bool raw, i2s_slot_mode_t mode) {
       if (raw) i2s_channel_read(receiver, heard, sizeof heard, &moved, 300);
     }
     Report(title, Watch());
+#if CONFIG_IDF_TARGET_ESP32S3
+    // TX_CLKM_CONF's TX_CLK_SEL (bits 27 and 28) at 1, a source of 240 MHz by the manual.
+    if (!raw && I2S_SLOT_MODE_MONO == mode) {
+      volatile uint32_t &clocks = *(volatile uint32_t *)(I2sBase + 0x34);
+      uint32_t before = clocks;
+      clocks = (before & ~(3u << 27)) | 1u << 27;
+      delay(20);
+      Report("source 1", Watch());
+      clocks = before;
+    }
+#endif
     if (raw) {
       Serial.print("  heard");
       for (int i = 0; 8 > i; ++i) Serial.printf(" %04x", heard[i]);

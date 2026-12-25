@@ -3,14 +3,16 @@
 
 using System.Globalization;
 using System.Text.RegularExpressions;
+using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.C3;
 using UBoardSim.Esp32.C6;
 
 namespace UBoardSim.Tests;
 
 /// <summary>Runs the measurement sketches that serve both the ESP32-C3 and the ESP32-C6 (tools/measurements/c3_c6_*) and compares what they
-/// print with what a XIAO ESP32C3 and an ESP32-C6 board printed. Skipped unless UBOARDSIM_ESP32C3_ROM_ELF and UBOARDSIM_ESP32C6_ROM_ELF
-/// name the mask ROMs and UBOARDSIM_C3_C6_SKETCHES a folder with c3/NAME.ino.merged.bin and c6/NAME.ino.merged.bin.</summary>
+/// print with what a XIAO ESP32C3 and an ESP32-C6 board printed, and one of them with a Feather ESP32-S3 TFT's. Skipped unless
+/// UBOARDSIM_ESP32C3_ROM_ELF, UBOARDSIM_ESP32C6_ROM_ELF, and UBOARDSIM_ESP32S3_ROM_ELF name the mask ROMs and UBOARDSIM_C3_C6_SKETCHES a
+/// folder with c3/NAME.ino.merged.bin, c6/NAME.ino.merged.bin, and s3/NAME.ino.merged.bin.</summary>
 public partial class Esp32C3C6MeasurementTests
 {
     const string Boards = "ESP32-C3 and ESP32-C6: ";
@@ -40,6 +42,17 @@ public partial class Esp32C3C6MeasurementTests
             }
             printed = c3.UsbConsole.ToString();
         }
+        else if ("s3" == chip)
+        {
+            var feather = new FeatherEsp32S3Tft(romImage);
+            feather.LoadFlash(0, flash);
+            for (double t = 0; seconds > t && !feather.Chip.UsbConsole.ToString().Contains("\nend", StringComparison.Ordinal); t += 0.1)
+            {
+                feather.Chip.Bus.Peripherals.Gpio.FollowedPins = followed;
+                feather.Chip.RunSeconds(0.1);
+            }
+            printed = feather.Chip.UsbConsole.ToString();
+        }
         else
         {
             var c6 = new Esp32C6();
@@ -56,7 +69,8 @@ public partial class Esp32C3C6MeasurementTests
         return [.. printed.Split('\n').Select(line => line.TrimEnd()).SkipWhile(line => sketch != line).TakeWhile(line => "end" != line)];
     }
 
-    static string Printout(string chip, string more = "") => "c3" == chip ? $"measured_{more}xiao_esp32c3.txt" : $"measured_{more}esp32c6.txt";
+    static string Printout(string chip, string more = "") =>
+        $"measured_{more}{chip switch { "c3" => "xiao_esp32c3", "c6" => "esp32c6", _ => "feather_esp32s3_tft" }}.txt";
 
     [GeneratedRegex(@"\b\d+(\.\d+)?\b")]
     private static partial Regex Number();
@@ -177,13 +191,23 @@ public partial class Esp32C3C6MeasurementTests
         Compare([.. board.Where(Density)], [.. simulated.Where(Density)], _ => 1024 / 256);
     }
 
-    [Theory(DisplayName = Boards + "PDM's clock and data, converted and raw, change when the real ones' do")]
+    /// <summary>A line's repeated 16-bit word from wherever the recording began, given from its smallest rotation.</summary>
+    static string FromWordStart(string line) => Regex.Replace(line, "[01]{16,}$", bits =>
+    {
+        string word = bits.Value[..16];
+        bool repeats = Enumerable.Range(0, bits.Length).All(n => bits.Value[n] == word[n % 16]);
+        return repeats ? Enumerable.Range(0, 16).Select(n => word[n..] + word[..n]).Min(StringComparer.Ordinal)! : bits.Value;
+    });
+
+    [Theory(DisplayName = "ESP32-C3, ESP32-C6, and ESP32-S3: PDM's clock and data, converted and raw, change when the real ones' do")]
     [InlineData("c3")]
     [InlineData("c6")]
+    [InlineData("s3")]
     public void PdmLines(string chip) =>
         // The converter's bits come in another order, so its data changes more or less often.
-        Compare(FeatherMeasurement.Printed("c3_c6_pads_and_sound", Printout(chip, "pdm_")), Run(chip, "PdmLines", followed: 0x38), number => 100 < number ? 45 : 1,
-            line => Regex.IsMatch(line, "^  at the (rise|fall) .*1.*") && !line.Contains("0001000010000110"));
+        Compare([.. FeatherMeasurement.Printed("c3_c6_pads_and_sound", Printout(chip, "pdm_")).Select(FromWordStart)],
+            [.. Run(chip, "PdmLines", followed: "s3" == chip ? 0x60u : 0x38).Select(FromWordStart)], number => 100 < number ? 45 : 1,
+            line => Regex.IsMatch(line, "^  at the (rise|fall) [01]{17,}$"));
 
     static readonly uint[] AcceptanceFilter = [0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C];
 

@@ -1,0 +1,12 @@
+Feather ESP32-S3 TFT (chip revision v0.2)
+SYSTIMER_CONF 0xff800000
+halted: core 0 ccount (/32): 0x4231bfce, core 1 ccount (/32): 0x38223ca9
+  system timer 0x3b0b7e6 0x3b03e6c, RTC timer 0xa6fdc
+200 ms later: core 0 ccount (/32): 0x4231bfce, core 1 ccount (/32): 0x38223ca9
+  system timer 0x3e813e0 0x3e7a08c, RTC timer 0xaee15
+400 ms later: core 0 ccount (/32): 0x4231bfce, core 1 ccount (/32): 0x38223ca9
+  system timer 0x41fcf5d 0x41f753b, RTC timer 0xb6cb1
+after 300 ms of running: core 0 ccount (/32): 0x469a9d74, core 1 ccount (/32): 0x3c8daaa2
+  system timer 0x498b9df 0x4985775, RTC timer 0xc8052
+after a step: core 0 ccount (/32): 0x469a9d7a, core 1 ccount (/32): 0x3c8daaa2
+  system timer 0x4b39f88 0x4b33573, RTC timer 0xcbdc2

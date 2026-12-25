@@ -279,7 +279,8 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         bool debugging = Execution.Attached;
         if (debugging || Cores[0].Bus is XtensaWatchingBus) XtensaDebugSupport.UpdateWatching(Cores, Execution);
         bool halted = Execution.Halted;
-        uint haltedCores = halted ? 3u : (Bus.Peripherals.Rtc.Stalled(0) ? 1u : 0) | (Bus.Peripherals.Rtc.Stalled(1) ? 2u : 0);
+        // A core the program stalls stops the system timer's units; one a debugger halts does not (tools/measurements/halted_chips).
+        uint haltedCores = (Bus.Peripherals.Rtc.Stalled(0) ? 1u : 0) | (Bus.Peripherals.Rtc.Stalled(1) ? 2u : 0);
         if (haltedCores != Bus.Peripherals.Systimer.HaltedCores)
         {
             Bus.Peripherals.Systimer.HaltedCores = haltedCores;
