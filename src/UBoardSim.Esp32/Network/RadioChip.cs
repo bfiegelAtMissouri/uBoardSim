@@ -34,6 +34,9 @@ public sealed class RadioChip
     /// <summary>Where flash is mapped for a program's read-only data.</summary>
     public uint FlashData { get; init; } = 0x3C00_0000;
 
+    /// <summary>Whether the driver describes received frames as Wi-Fi 6 chips' does.</summary>
+    public bool HasWifi6 { get; init; }
+
     public uint Read32(uint address) =>
         (uint)(Read8(address) | Read8(address + 1) << 8 | Read8(address + 2) << 16 | Read8(address + 3) << 24);
 
@@ -99,5 +102,6 @@ public sealed class RadioChip
         InstructionRamLow = Esp32C6Bus.SramLow,
         InstructionRamHigh = Esp32C6Bus.SramHigh,
         FlashData = Esp32C6Bus.CacheLow,
+        HasWifi6 = true,
     };
 }

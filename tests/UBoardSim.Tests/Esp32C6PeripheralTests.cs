@@ -207,4 +207,44 @@ public class Esp32C6PeripheralTests
     {
         for (double run = 0; seconds > run && !chip.Console.ToString().Contains(text); run += 0.05) chip.RunSeconds(0.05);
     }
+
+    [Fact(DisplayName = "ESP32-C6: LP_IO has the pins LP_AON_GPIO_MUX gives it: its pulls, output, input, and hold, and an edge interrupts and wakes the LP core")]
+    public void LowPowerPins()
+    {
+        const uint Mux = 0x600B_1028, Hold = 0x600B_102C, LpIo = 0x600B_2000, Pad2 = LpIo + 0x50, Pin2 = LpIo + 0x30, PadOfHp = 0x6009_0000 + 0x04 + 4 * 2,
+            WakeEnable = 0x600B_0180;
+        var chip = new Esp32C6();
+        var bus = chip.Bus;
+        var gpio = bus.Peripherals.Gpio;
+        bus.Write32(PadOfHp, 1u << 9 | 1u << 7);           // the digital pad pulls the pin down
+        Assert.False(gpio.Level(2));
+        bus.Write32(Pad2, 1u << 9 | 1u << 8);              // FUN_IE and FUN_WPU, of no effect yet
+        Assert.False(gpio.Level(2));
+        Assert.Equal(0u, bus.Read32(LpIo + 0x24));
+        bus.Write32(Mux, 1u << 2);
+        Assert.True(gpio.Level(2));
+        Assert.Equal(1u << 2, bus.Read32(LpIo + 0x24));
+        // Its output, by the registers that set and clear bits.
+        bus.Write32(LpIo + 0x10, 1u << 2);
+        Assert.False(gpio.Level(2));
+        bus.Write32(LpIo + 0x04, 1u << 2);
+        Assert.Equal(true, gpio.DrivenLevel(2));
+        // Held, the pad keeps the level.
+        bus.Write32(Hold, 1u << 2);
+        bus.Write32(LpIo + 0x08, 1u << 2);
+        Assert.True(gpio.Level(2));
+        bus.Write32(Hold, 0);
+        Assert.False(gpio.Level(2));
+        // A falling edge from outside: LP_IO's interrupt (LPPERI_INTERRUPT_SOURCE bit 0), and the LP core's wakeup.
+        bus.Write32(LpIo + 0x14, 1u << 2);
+        bus.Write32(WakeEnable, 1u << 2);
+        bus.Write32(Pin2, 1u << 10 | 2u << 7);
+        Assert.False(bus.Peripherals.LowPower.LpCoreInterrupt);
+        gpio.SetInput(2, false);
+        Assert.Equal(1u << 2, bus.Read32(LpIo + 0x18));
+        Assert.True(bus.Peripherals.LowPower.LpCoreInterrupt);
+        Assert.True(bus.Peripherals.LowPower.LpCoreWakeRequested);
+        bus.Write32(LpIo + 0x20, 1u << 2);
+        Assert.False(bus.Peripherals.LowPower.LpCoreInterrupt);
+    }
 }

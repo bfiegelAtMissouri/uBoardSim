@@ -154,7 +154,7 @@ public class Esp32SignalEdgeTests
     public void Compact()
     {
         var chip = new Esp32C3Peripherals([1, 2, 3, 4, 5, 6]);
-        const int pin = 5;
+        const int pin = 3;
         chip.Write32(0x600C_0058, 1u << 10); // the PLL clocks the chip, and APB runs at 80 MHz
         chip.Write32(0x600C_0010, 1u << 9 | 1u << 11); // the RMT's and LEDC's clocks
         chip.Write32(Gpio + 0x554 + 4 * pin, 45);

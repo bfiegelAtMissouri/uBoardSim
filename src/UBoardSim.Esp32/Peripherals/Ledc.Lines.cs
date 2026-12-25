@@ -75,7 +75,7 @@ public sealed partial class Ledc
                 phase[n] = 0;
                 Wrap(n, 1);
             }
-            ReportLines(followed, (double)left / hz / ApbHz);
+            ReportLines(followed, (double)left / hz / TickHz());
         }
     }
 
@@ -94,7 +94,7 @@ public sealed partial class Ledc
             for (uint mask = Watched?.Invoke() ?? 0; 0 != mask; mask &= mask - 1)
             {
                 int channel = BitOperations.TrailingZeroCount(mask), n = ChannelTimerIndex(channel);
-                ulong hz = TimerHz(n);
+                ulong hz = PhasePerTick(n);
                 if (0 == hz || ChannelTimer(channel) is not var (period, divider) || FallPhase(channel, TickUnit * divider, period) is not ulong fall) continue;
                 ulong left = (fall > phase[n] ? fall : TickUnit * divider * period) - phase[n];
                 ulong ticks = Math.Max(1, (left + hz - 1) / hz);

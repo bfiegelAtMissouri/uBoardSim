@@ -721,9 +721,19 @@ public sealed partial class RtcControl : EspDevice
     /// <summary>The level of a GPIO, for the sleep wakeup sources.</summary>
     public Func<int, bool> PinLevel { get; set; } = _ => true;
 
-    /// <summary>A pin whose GPIO interrupt wakes the chip from light sleep (GPIO_PINn_WAKEUP_ENABLE), and the level
-    /// that wakes it; null for a pin that does not.</summary>
-    public Func<int, bool?> PinWakeLevel { get; set; } = _ => null;
+    /// <summary>Whether a pin wakes the chip from light sleep now (<see cref="Gpio.Wakes"/>).</summary>
+    public Func<bool> PinWakes { get; set; } = () => false;
+
+    /// <summary>The UARTs' wakeups, by their sources.</summary>
+    public IReadOnlyDictionary<uint, UartWakeup> UartWakeups { get; set; } = new Dictionary<uint, UartWakeup>();
+
+    /// <summary>The wakeup sources of UART0 and UART1.</summary>
+    public const uint WakeUart0 = 1u << 6, WakeUart1 = 1u << 7;
+
+    /// <summary>The ESP32-C3's RTC_CNTL_GPIO_WAKEUP, by which GPIO0 to 5 end a deep sleep: STATUS in bits 0 to 5, STATUS_CLR (bit 6),
+    /// each pin's INT_TYPE from bit 23 down (4 low, 5 high), and its WAKEUP_ENABLE from bit 31 down. It has a place here that no other
+    /// chip's register has.</summary>
+    public const uint DeepSleepPins = 0x1F0;
 
     /// <summary>The chip sleeps (the program set SLEEP_EN): the cores and the digital peripherals' clocks stop until a
     /// wakeup source fires.</summary>
@@ -732,6 +742,9 @@ public sealed partial class RtcControl : EspDevice
     /// <summary>The chip is in deep sleep: waking resets it with cause DEEPSLEEP_RESET.</summary>
     public bool DeepSleep { get; private set; }
 
+    /// <summary>The fast RC oscillator goes on while the chip sleeps: light sleep with RTC_CNTL_CLK_CONF's CK8M_FORCE_PU (bit 26).</summary>
+    public bool RcFastInSleep => Sleeping && !DeepSleep && 0 != (Ram.Read(0x74) & 1u << 26);
+
     ulong? wakeTime;
 
     /// <summary>
@@ -739,8 +752,10 @@ public sealed partial class RtcControl : EspDevice
     /// digital domain down, else a light sleep. The wakeup sources modeled are the RTC timer (SLP_TIMER0 and 1, with
     /// MAIN_TIMER_ALARM_EN), EXT0 (the RTC GPIO RTC_IO_EXT_WAKEUP0 selects, at the level EXT_WAKEUP_CONF bit 30 gives),
     /// EXT1 (the RTC GPIOs EXT_WAKEUP1 selects: any high, or all low, by EXT_WAKEUP_CONF bit 31), in light sleep the
-    /// GPIOs with wakeup enabled, the touch pads at each scan (see the class summary), and the ULP coprocessors. A
-    /// source other than touch that has already fired wakes the chip at once.
+    /// GPIOs with wakeup enabled and the UARTs (<see cref="UartWakeup"/>), in deep sleep the ESP32-C3's pins
+    /// (<see cref="DeepSleepPins"/>), the touch pads at each scan (see the class summary), and the ULP coprocessors. A
+    /// source other than touch that has already fired wakes the chip at once, or, if RTC_CNTL_SLP_REJECT_CONF names it, refuses the
+    /// sleep.
     /// </summary>
     void StartSleep()
     {
@@ -752,12 +767,41 @@ public sealed partial class RtcControl : EspDevice
         wakeTime = null;
         if (0 != (enables & WakeTimer) && 0 != (Ram.Read(0x08) & (1u << 16)))
             wakeTime = Ram.Read(0x04) | (ulong)(Ram.Read(0x08) & 0xFFFF) << 32;
+        // SLP_REJECT_CONF: DEEP_SLP_REJECT_EN (bit 31), LIGHT_SLP_REJECT_EN (bit 30), and the sources.
+        uint refusing = Ram.Read(0x68);
+        if (0 != (refusing & (DeepSleep ? 1u << 31 : 1u << 30)) && (refusing >> RefusalShift & 0x3_FFFF & enables & SourcesThere()) is uint cause and not 0)
+        {
+            Sleeping = DeepSleep = false;
+            wakeTime = null;
+            Ram.Set(0x128, cause);
+            Ram.Set(0x130, 0);
+            Ram.Set(0x44, Ram.Read(0x44) | SleepRefused);
+            return;
+        }
+        if (!DeepSleep) ListenToUarts(enables);
         CheckWake();
+    }
+
+    /// <summary>The first bit of SLP_REJECT_CONF's sources: 12, and 13 on the ESP32-S2.</summary>
+    public int RefusalShift { get; init; } = 12;
+
+    // SLP_REJECT_INT_RAW.
+    const uint SleepRefused = 1u << 1;
+
+    void ListenToUarts(uint enables)
+    {
+        foreach (var (source, wakeup) in UartWakeups) wakeup.SleepChanged(0 != (enables & source));
     }
 
     void CheckWake()
     {
         if (!Sleeping || null != runsAgainAt) return;
+        if (SourcesThere() is uint cause and not 0) EndSleep(cause);
+    }
+
+    /// <summary>The enabled wakeup sources that have fired.</summary>
+    uint SourcesThere()
+    {
         uint enables = Ram.Read(0x3C) >> 15;
         uint cause = 0;
         if (wakeTime is ulong t && slowTicks >= t) cause |= WakeTimer;
@@ -779,11 +823,20 @@ public sealed partial class RtcControl : EspDevice
                 Ram.Set(0xE4, anyHigh ? high : pins);
             }
         }
-        if (!DeepSleep && 0 != (enables & WakeGpio))
-            for (int pin = 0; Gpio.Pins > pin; ++pin)
-                if (PinWakeLevel(pin) is bool level && level == PinLevel(pin)) cause |= WakeGpio;
-        if (0 == cause) return;
-        EndSleep(cause);
+        if (0 != (enables & WakeGpio) && (DeepSleep ? DeepSleepPinsWake() : PinWakes())) cause |= WakeGpio;
+        return cause;
+    }
+
+    bool DeepSleepPinsWake()
+    {
+        uint conf = Ram.Read(DeepSleepPins), woke = 0;
+        for (int pin = 0; 6 > pin; ++pin)
+        {
+            uint type = conf >> (23 - 3 * pin) & 7;
+            if (0 != (conf >> (31 - pin) & 1) && (4 == type || 5 == type) && (5 == type) == PinLevel(pin)) woke |= 1u << pin;
+        }
+        if (0 != woke) Ram.Set(DeepSleepPins, conf | woke);
+        return 0 != woke;
     }
 
     // The wakeup under way: its cause, and when the chip runs again.
@@ -818,6 +871,7 @@ public sealed partial class RtcControl : EspDevice
         Sleeping = false;
         runsAgainAt = null;
         Ram.Set(0x130, wakeCause);
+        ListenToUarts(0);
         if (DeepSleep) RequestReset(ResetDeepSleep);
         // SLP_WAKEUP_INT_RAW.
         else Ram.Set(0x44, Ram.Read(0x44) | 1);
@@ -945,9 +999,12 @@ public sealed partial class RtcControl : EspDevice
     }
 
     /// <summary>A pin's level changed: a sleeping chip checks its wakeup sources.</summary>
-    public void PinChanged()
+    public void PinChanged(int pin, bool level)
     {
         UpdateRtcGpioInterrupts();
+        uint heard = 0;
+        foreach (var wakeup in UartWakeups.Values) heard |= wakeup.PinChanged(pin, level);
+        if (0 != heard && Sleeping) EndSleep(heard);
         CheckWake();
     }
 
@@ -1185,6 +1242,7 @@ public sealed partial class RtcControl : EspDevice
         else if (0x910 == offset) Ram.Set(0x8EC, Ram.Read(0x8EC) & ~value);
         else if (0x858 == offset) WriteRtcI2cControl(value);
         else if (0xC24 == offset) ClearRtcI2c(value);
+        else if (DeepSleepPins == offset) Ram.Set(offset, 0 != (value & 1u << 6) ? value & ~0x7Fu : value & ~0x3Fu | Ram.Read(offset) & 0x3F);
         // INT_CLR.
         else if (0x4C == offset) Ram.Set(0x44, Ram.Read(0x44) & ~value);
         else if (0 == offset)

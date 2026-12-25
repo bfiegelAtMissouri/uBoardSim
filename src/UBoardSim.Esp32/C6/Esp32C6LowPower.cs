@@ -30,7 +30,8 @@ namespace UBoardSim.Esp32.C6;
 /// SLEEP_REQ (bit 31) puts the LP core to sleep; and LP_TRIGGER_HP (0x0184 bit 30) raises SW_INT (bit 29) in
 /// PMU_INT_RAW (0x015C, cleared through PMU_INT_CLR at 0x0168), the HP core's PMU interrupt while PMU_INT_ENA (0x0164)
 /// enables it. LPPERI_INTERRUPT_SOURCE (0x2820) shows the LP core's PMU interrupt (PMU_LP_INT_RAW with PMU_LP_INT_ENA
-/// at 0x0174) in bit 5; the LP core's other interrupt sources are not modeled.</item>
+/// at 0x0174) in bit 5 and the LP timer's (LP_TIMER_LP_INT_RAW with LP_INT_ENA) in bit 3; the LP core's other interrupt sources are not
+/// modeled.</item>
 /// <item>LPPERI_RNG_DATA (0x2808), the random number generator, gives xorshift numbers rather than the analog noise
 /// the hardware samples.</item>
 /// <item>The RTC timer counts the RTC slow clock; LP_TIMER_UPDATE MAIN_TIMER_UPDATE (0x0C10 bit 28) latches the count
@@ -42,10 +43,10 @@ namespace UBoardSim.Esp32.C6;
 /// interrupt is LP_WDT_INT_RAW bit 1 (WDT), which INT_ENA enables and INT_CLR clears. The super watchdog (SWD_CONFIG)
 /// holds its configuration and never resets the chip.</item>
 /// </list>
-/// Sleep, the PMU's power state machine, the LP core's wakeup through the PMU, and the RTC timer's alarms are not
+/// Sleep and the RTC timer's targets are in Esp32C6LowPower.Sleep.cs. Of the PMU's power states only what a program sees of a sleep is
 /// modeled.
 /// </summary>
-public sealed class Esp32C6LowPower : EspDevice
+public sealed partial class Esp32C6LowPower : EspDevice
 {
     /// <summary>Reset causes (ESP-IDF's reset_reasons.h for the ESP32-C6).</summary>
     public const uint ResetPowerOn = 0x01, ResetSoftwareSystem = 0x03, ResetDeepSleep = 0x05, ResetTimerGroup0System = 0x07,
@@ -134,6 +135,8 @@ public sealed class Esp32C6LowPower : EspDevice
     public void ChipReset(uint cause)
     {
         ResetRequest = null;
+        Sleeping = DeepSleep = false;
+        runsAgainAt = null;
         Set(ResetCause, (Get(ResetCause) & ~0x1Fu) | (cause & 0x1F) | ResetFlag);
     }
 
@@ -148,31 +151,43 @@ public sealed class Esp32C6LowPower : EspDevice
     /// <summary>The LP core asked to sleep (SLEEP_REQ); the LP core clears it when it stops.</summary>
     public bool LpCoreSleepRequested { get; set; }
 
-    /// <summary>The LP core's interrupt line: its PMU interrupt (PMU_LP_INT_RAW and PMU_LP_INT_ENA).</summary>
-    public bool LpCoreInterrupt => 0 != (Get(PmuLpInterruptRaw) & Get(PmuLpInterruptEnable));
+    /// <summary>The LP core's interrupt line: its PMU interrupt (PMU_LP_INT_RAW and PMU_LP_INT_ENA), the LP timer's, and LP_IO's.</summary>
+    public bool LpCoreInterrupt => PmuLpInterrupt || TimerLpInterrupt || PinLpInterrupt;
 
-    /// <summary>The RTC watchdog's interrupt (LP_WDT_INT_ST bit 1, source bit 0) and the PMU's interrupt to the HP
-    /// core (PMU_INT_ST, source bit 1).</summary>
+    bool PmuLpInterrupt => 0 != (Get(PmuLpInterruptRaw) & Get(PmuLpInterruptEnable));
+
+    /// <summary>The RTC watchdog's interrupt (LP_WDT_INT_ST bit 1, source bit 0), the PMU's interrupt to the HP
+    /// core (PMU_INT_ST, source bit 1), and the LP timer's (source bit 2).</summary>
     public override ulong InterruptSources =>
         (0 != (Get(WatchdogInterruptRaw) & Get(WatchdogInterruptEnable) & WatchdogInterrupt) ? 1ul : 0ul)
-        | (0 != (Get(PmuInterruptRaw) & Get(PmuInterruptEnable)) ? 2ul : 0ul);
+        | (0 != (Get(PmuInterruptRaw) & Get(PmuInterruptEnable)) ? 2ul : 0ul)
+        | (TimerInterrupt ? 4ul : 0ul);
 
     public override ClockDomain? Clock => ClockDomain.RtcSlow;
+
+    /// <summary>WDT_PAUSE_IN_SLP (bit 9) holds the watchdog in sleep.</summary>
+    bool WatchdogPaused => Sleeping && 0 != (Get(Watchdog) & 1u << 9);
 
     public override ulong? NextDeadline
     {
         get
         {
-            if (!WatchdogOn) return null;
+            ulong? next = SleepDeadline;
+            if (!WatchdogOn || WatchdogPaused) return next;
             ulong timeout = Get(Watchdog + 4 + 4 * (uint)watchdogStage);
-            return timeout > watchdogCount ? timeout - watchdogCount : 1;
+            return Math.Min(next ?? ulong.MaxValue, timeout > watchdogCount ? timeout - watchdogCount : 1);
         }
     }
 
     public override void Tick(ulong ticks)
     {
+        bool paused = WatchdogPaused;
+        ulong before = slowTicks;
         slowTicks += ticks;
-        if (!WatchdogOn) return;
+        ReachTargets(before);
+        CheckWake();
+        if (runsAgainAt <= slowTicks) Run();
+        if (!WatchdogOn || paused) return;
         uint config = Get(Watchdog);
         watchdogCount += ticks;
         for (int guard = 0; 8 > guard && null == ResetRequest; ++guard)
@@ -198,7 +213,11 @@ public sealed class Esp32C6LowPower : EspDevice
         RandomData => NextRandom(),
         PmuInterruptStatus => Get(PmuInterruptRaw) & Get(PmuInterruptEnable),
         PmuLpInterruptStatus => Get(PmuLpInterruptRaw) & Get(PmuLpInterruptEnable),
-        LpInterruptSource => LpCoreInterrupt ? 1u << 5 : 0,
+        LpInterruptSource => (PmuLpInterrupt ? 1u << 5 : 0) | (TimerLpInterrupt ? 1u << 3 : 0) | (PinLpInterrupt ? 1u : 0),
+        LowPowerInput => LowPowerLevels,
+        LowPowerStatusInterrupt => Get(LowPowerStatus),
+        TimerInterruptStatus => Get(TimerInterruptRaw) & Get(TimerInterruptEnable),
+        TimerLpInterruptStatus => Get(TimerLpInterruptRaw) & Get(TimerLpInterruptEnable),
         _ => Get(offset),
     };
 
@@ -265,7 +284,11 @@ public sealed class Esp32C6LowPower : EspDevice
                     Set(PmuLpInterruptRaw, Get(PmuLpInterruptRaw) | HpSoftwareTrigger);
                     if (0 != (Get(LpCpuPower1) & 1)) LpCoreWakeRequested = true;
                 }
-                if (0 != (value & (1u << 30))) Set(PmuInterruptRaw, Get(PmuInterruptRaw) | SoftwareInterrupt);
+                if (0 != (value & (1u << 30)))
+                {
+                    Set(PmuInterruptRaw, Get(PmuInterruptRaw) | SoftwareInterrupt);
+                    WakeFromLpCore();
+                }
                 break;
             case LpCpuPower1:
                 if (0 != (value & (1u << 31))) LpCoreSleepRequested = true;
@@ -273,7 +296,25 @@ public sealed class Esp32C6LowPower : EspDevice
                 break;
             case PmuInterruptClear: Set(PmuInterruptRaw, Get(PmuInterruptRaw) & ~value); break;
             case PmuLpInterruptClear: Set(PmuLpInterruptRaw, Get(PmuLpInterruptRaw) & ~value); break;
-            case PmuInterruptStatus or PmuLpInterruptStatus or LpInterruptSource: break;
+            case PmuInterruptStatus or PmuLpInterruptStatus or LpInterruptSource or TimerInterruptStatus or TimerLpInterruptStatus or WakeCause
+                or RefusalCause: break;
+            case TimerInterruptClear: Set(TimerInterruptRaw, Get(TimerInterruptRaw) & ~value); break;
+            case TimerLpInterruptClear: Set(TimerLpInterruptRaw, Get(TimerLpInterruptRaw) & ~value); break;
+            case LowPowerPins:
+                Set(offset, value);
+                ChangePads();
+                break;
+            case >= LowPowerOutput and < LowPowerOutput + 0x3FC: WriteLowPowerPins(offset, value); break;
+            case SleepRequest:
+                if (0 != (value & 1u << 31)) StartSleep();
+                break;
+            case RefusalClear:
+                if (0 != (value & 1u << 31)) Set(RefusalCause, 0);
+                break;
+            case PinWakeups:
+                // EXT_WAKEUP_STATUS_CLR (bit 14).
+                Set(offset, value & ~(1u << 14 | 0xFFu) | (0 != (value & 1u << 14) ? 0 : Get(offset) & 0xFF));
+                break;
             case SuperWatchdogConfig: Set(offset, value & ~(1u << 31 | 1u << 19)); break;
             case WatchdogInterruptStatus: break;
             case WatchdogInterruptClear: Set(WatchdogInterruptRaw, Get(WatchdogInterruptRaw) & ~value); break;

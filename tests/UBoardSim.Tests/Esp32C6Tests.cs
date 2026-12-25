@@ -82,6 +82,7 @@ public class Esp32C6Tests
         byte[] rom = Rom();
         string folder = Firmware(HelloVariable, "hello_world.bin");
         var chip = new Esp32C6();
+        chip.Bus.Peripherals.Gpio.SetBoardPullUp(8, true); // as on the boards
         chip.LoadRom(rom);
         LoadImages(chip.LoadFlash, folder, "hello_world.bin");
         // The time (in reference ticks) at which each countdown line ends.

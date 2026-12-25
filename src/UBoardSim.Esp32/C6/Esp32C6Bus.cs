@@ -109,9 +109,20 @@ public sealed class Esp32C6Bus : IRiscVBus
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);
         if (lowPowerReset && Esp32C6LowPower.ResetPowerOn != cause) Peripherals.LowPower.ChipReset(cause);
+        // A deep sleep loses the memory of the HP system.
+        if (Esp32C6LowPower.ResetDeepSleep == cause) new Random((int)HpSramSize).NextBytes(Sram);
         Array.Clear(Mmu);
         mmuIndex = mmuPowerControl = 0;
         CodeMapChanged?.Invoke();
+        InterruptsDirty = true;
+    }
+
+    /// <summary>
+    /// A CPU reset: the core alone starts again, and the peripherals go on as they are.
+    /// </summary>
+    public void ResetCore(uint cause)
+    {
+        Peripherals.LowPower.ChipReset(cause);
         InterruptsDirty = true;
     }
 

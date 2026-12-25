@@ -356,7 +356,7 @@ public class CanTests
 
     static void HearsItself(Action<uint, uint> write, Func<uint, uint> read, Action<ulong> tick, uint twai, uint gpio, uint signal, uint clockMhz)
     {
-        const int Pin = 4;
+        const int Pin = 3;
         write(gpio + 0x24, 1u << Pin);
         write(gpio + 0x554 + 4 * Pin, signal);
         write(gpio + 0x154 + 4 * signal, (0x6000_4000 == gpio ? 0x40u : 0x80) | Pin);

@@ -48,7 +48,7 @@ public sealed class Esp32C6Peripherals
     public const int SourceCount = 77;
 
     // Interrupt sources, numbered by the order of the INTMTX_CORE0 map registers.
-    public const int SourceIeee802154 = 12, SourcePmu = 13, SourceEfuse = 14, SourceLpWdt = 18, SourceFromCpu0 = 22, SourceGpio = 30, SourceUart0 = 43, SourceUart1 = 44,
+    public const int SourceIeee802154 = 12, SourcePmu = 13, SourceEfuse = 14, SourceLpTimer = 15, SourceLpWdt = 18, SourceFromCpu0 = 22, SourceGpio = 30, SourceUart0 = 43, SourceUart1 = 44,
         SourceI2s = 41, SourceLedc = 45, SourceTwai0 = 46, SourceUsbSerialJtag = 48, SourceRmt = 49, SourceI2c0 = 50, SourceTg0T0 = 51, SourceTg0Wdt = 53,
         SourceTg1T0 = 54, SourceTg1Wdt = 56, SourceSystimerT0 = 57, SourceAdc = 60, SourcePwm = 61, SourcePcnt = 62, SourceDmaIn0 = 66, SourceDmaOut0 = 69,
         SourceSpi2 = 72, SourceAes = 73, SourceSha = 74, SourceRsa = 75, SourceEcc = 76;
@@ -115,7 +115,9 @@ public sealed class Esp32C6Peripherals
     /// <summary>GPIO, whose strapping register holds 0x6C, which the mask ROM prints as SPI_FAST_FLASH_BOOT: GPIO9
     /// (bit 3) and GPIO8 (bit 2) high select SPI boot (TRM section 9.2.2, which places them in GPIO_STRAPPING[3:2]);
     /// the other bits are not checked against the manual.</summary>
-    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C6) { Strap = 0x60, StrapPins = [(9, 3), (8, 2)], ReadsInputEnable = true, PullDownWins = true };
+    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C6) { Strap = 0x60, StrapPins = [(9, 3), (8, 2)], FloatingHigh = false,
+        // 60 ms: the pins of an ESP32-C6 board held 5 to 270 ms (tools/measurements/floating_pins).
+        FloatingHold = 8000, ReadsInputEnable = true, PullDownWins = true };
 
     public readonly Esp32C6LowPower LowPower;
     public readonly Efuse Efuse;
@@ -279,7 +281,7 @@ public sealed class Esp32C6Peripherals
             new(0xA4, "WIFI_MAC", new Esp32C6WifiMac(), []),
             new(0xAD, "WIFI_TIMER", new Esp32C6WifiTimer(), []),
             new(0xAF, "I2C_ANA_MST", new OffsetMappedDevice(AnalogMaster, offset => offset - 0x800), [], 0x800, 0xFFF),
-            new(LowPowerBlock0, "LP_BLOCK0", LowPower, [SourceLpWdt, SourcePmu], 0, 0x7FF),
+            new(LowPowerBlock0, "LP_BLOCK0", LowPower, [SourceLpWdt, SourcePmu, SourceLpTimer], 0, 0x7FF),
             new(LowPowerBlock0, "EFUSE", new OffsetMappedDevice(Efuse, offset => offset - 0x800), [SourceEfuse], 0x800, 0xBFF),
             new(LowPowerBlock0, "RTC_TIMER", LowPower, [], 0xC00, 0xFFF),
             new(0xB1, "LP_BLOCK1", new OffsetMappedDevice(LowPower, offset => offset + 0x1000), []),
@@ -313,6 +315,9 @@ public sealed class Esp32C6Peripherals
             uint timerClock = PcrTimerGroup0 + 4 + PcrTimerGroupStride * (uint)n;
             TimerGroup[n].TimerClock = () => Clocks.FunctionClock(timerClock);
             TimerGroup[n].WatchdogClock = () => Clocks.FunctionClock(timerClock + 4);
+            // The calibration counts the fast RC oscillator divided by 32, as ESP-IDF takes it on chips from version 0.1 on. No board here
+            // has a 32 kHz crystal.
+            TimerGroup[n].CalibratedHz = clock => clock switch { 1 => 17_500_000 / 32, 2 => 0, _ => RtcSlowHz };
         }
         foreach (var group in TimerGroup) group.ResetRequested = LowPower.RequestReset;
         // PCR_LEDC_SCLK_CONF LEDC_SCLK_SEL (bits 20 and 21): 1 PLL_F80M, 2 RC_FAST, 3 XTAL, as LEDC_CONF's selection.
@@ -338,6 +343,7 @@ public sealed class Esp32C6Peripherals
         };
         // PCR_IOMUX_CLK_CONF: SEL (bits 20 and 21: 1 80 MHz, 2 RC_FAST, taken as 16 MHz, 3 the crystal) and EN (22).
         SigmaDelta.SourceTicks = () => Clocks.Ram.Read(PcrIoMuxClock) is var conf && 0 == (conf & 1u << 22) ? 0 : (conf >> 20 & 3) switch { 1 => 1, 2 => 5, 3 => 2, _ => 0u };
+        Gpio.FilterClockTicks = () => 0 == SigmaDelta.SourceTicks() ? double.PositiveInfinity : 2.0 * SigmaDelta.SourceTicks();
         for (int n = 0; Uart.Length > n; ++n)
         {
             uint uartClock = PcrUartClock0 + PcrUartStride * (uint)n;
@@ -426,8 +432,7 @@ public sealed class Esp32C6Peripherals
         }
         // The IO MUX's function 2 is SPI2's.
         // Its function 0 is UART0's.
-        Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? Uart0Signal : 2 != MuxFunction(pin) ? null : pin switch
-            { 2 => SpiMisoSignal, 4 => SpiHoldSignal, 5 => SpiProtectSignal, 6 => SpiClockSignal, 7 => SpiMosiSignal, 16 => SpiSelectSignal, _ => null };
+        Gpio.DirectOutput = FunctionSignal;
         Gpio.DirectInput = signal => Uart0Signal == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin : signal switch { SpiMisoSignal => (int?)2, SpiMosiSignal => 7, SpiHoldSignal => 4, SpiProtectSignal => 5, SpiClockSignal => 6, SpiSelectSignal => 16, _ => null }
             is int pin && 2 == MuxFunction(pin) ? pin : null;
         uint[] selects = [SpiSelectSignal, .. Enumerable.Range((int)SpiSelect1Signal, 5).Select(signal => (uint)signal)];
@@ -456,7 +461,14 @@ public sealed class Esp32C6Peripherals
             I2c.FollowLines(Gpio.EdgeAge);
             Spi2.FollowSlave(Gpio.EdgeAge);
             foreach (var twai in Twai) twai.FollowLine(Gpio.EdgeAge);
+            LowPower.PinChanged(pin, level);
         };
+        LowPower.PinLevel = Gpio.Level;
+        LowPower.PadsLosePower = Gpio.LosePower;
+        LowPower.LowPowerPadsChanged = Gpio.SetLowPowerPads;
+        LowPower.PinWakes = () => Gpio.Wakes;
+        LowPower.UartWakeups = new[] { Esp32C6LowPower.WakeUart0, Esp32C6LowPower.WakeUart1 }.Zip(Uart).ToDictionary(pair => pair.First,
+            pair => new UartWakeup(Gpio, pair.Second, (int)Uart0Signal + 3 * Array.IndexOf(Uart, pair.Second), pair.First, pair.Second.WakeupEdges));
     }
 
     /// <summary>A pin's IO MUX function: MCU_SEL, bits 12 to 14 of IO_MUX_GPIOn.</summary>
@@ -545,9 +557,27 @@ public sealed class Esp32C6Peripherals
         // IO_MUX_GPIO0 to IO_MUX_GPIO30: the pads' pulls.
         if (Esp32C6MemoryMap.IoMux + 0x04 <= address && Esp32C6MemoryMap.IoMux + 0x7C >= address)
             Gpio.SetPad((int)((address - Esp32C6MemoryMap.IoMux - 0x04) / 4), value);
+        // GPIO_EXT_GLITCH_FILTER_CH0 to CH7.
+        else if (0x91 == block && 0xF30 <= offset && 0xF4C >= offset) Gpio.SetFlexFilter((int)(offset - 0xF30) / 4, value);
         // LP_AON_GPIO_HOLD0 (GPIO0 to 30).
         else if (0xB1 == block && 0x2C == offset) Gpio.SetHold(value);
     }
+
+    /// <summary>The output signal that a pin's IO MUX function carries: null for the GPIO matrix's (function 1, and function 0 of the pins
+    /// without another use), and none for JTAG's, SDIO's, and the flash's pins and the functions that do not exist.</summary>
+    uint? FunctionSignal(int pin) => (pin, MuxFunction(pin)) switch
+    {
+        (_, 1) or (<= 3 or >= 8 and <= 15, 0) => null,
+        (Uart0TxPin, 0) => Uart0Signal,
+        (2, 2) => SpiMisoSignal,
+        (4, 2) => SpiHoldSignal,
+        (5, 2) => SpiProtectSignal,
+        (6, 2) => SpiClockSignal,
+        (7, 2) => SpiMosiSignal,
+        (16, 2) => SpiSelectSignal,
+        (>= 17 and <= 21, 2) => SpiSelect1Signal + (uint)(pin - 17),
+        _ => Gpio.NoSignal,
+    };
 
     uint ReadCpuRegister(uint address)
     {
@@ -604,10 +634,13 @@ public sealed class Esp32C6Peripherals
         return Interrupts.Update(raw) | Clint.Lines;
     }
 
+    bool LedcInSleep => LowPower.RcFastInSleep && Ledc.CountsRcFast;
+
     /// <summary>Advances device time by <paramref name="reference"/> reference ticks: each clocked device receives the
     /// ticks its clock gained.</summary>
     public void Tick(ulong reference)
     {
+        Gpio.PassTime(reference);
         Gpio.Collect();
         for (int d = 0; Domains.Length > d; ++d)
         {
@@ -616,6 +649,12 @@ public sealed class Esp32C6Peripherals
             ulong ticks = pendingTicks[d] / divider;
             if (0 == ticks) continue;
             pendingTicks[d] -= ticks * divider;
+            if (LowPower.Sleeping && ClockDomain.RtcSlow != Domains[d])
+            {
+                // In sleep only the slow clock runs, and LEDC on the fast RC oscillator while that is kept on.
+                if (ClockDomain.Pll80 == Domains[d] && LedcInSleep) ledcClock.Tick(ticks);
+                continue;
+            }
             foreach (var device in clocked[d]) device.Tick(ticks);
             if (ClockDomain.Cpu == Domains[d]) Clint.Tick(ticks);
         }
@@ -628,10 +667,15 @@ public sealed class Esp32C6Peripherals
     /// <summary>Reference ticks until the earliest device deadline, or null if no device has one.</summary>
     public ulong? CyclesUntilDeadline()
     {
-        ulong? best = null;
+        ulong? best = Gpio.FilterDeadline;
         for (int d = 0; Domains.Length > d; ++d)
         {
             ulong divider = Divider(d);
+            if (LowPower.Sleeping && ClockDomain.RtcSlow != Domains[d])
+            {
+                if (ClockDomain.Pll80 == Domains[d] && LedcInSleep) best = Earlier(best, ledcClock.NextDeadline, divider);
+                continue;
+            }
             foreach (var device in clocked[d]) best = Earlier(best, device.NextDeadline, divider);
             if (ClockDomain.Cpu == Domains[d]) best = Earlier(best, Clint.NextDeadline, divider);
         }

@@ -5,6 +5,7 @@
 
 using System.Text;
 using UBoardSim.Debug;
+using UBoardSim.Esp32.Peripherals;
 using UBoardSim.RiscV;
 
 namespace UBoardSim.Esp32.C6;
@@ -23,6 +24,11 @@ namespace UBoardSim.Esp32.C6;
 public sealed class Esp32C6 : IRiscVDebugTarget
 {
     public const int Quantum = 64;
+
+    // CPU cycles from a write of the dedicated GPIO's CSR to the first read that sees its own pin follow
+    // (tools/measurements/c3_c6_fast_gpio).
+    const int DedicatedGpioDelay = 6;
+
     public const int IdleChunk = 512;
     public const uint BootloaderOffset = 0x0;
     public const uint PartitionTableOffset = 0x8000;
@@ -98,6 +104,7 @@ public sealed class Esp32C6 : IRiscVDebugTarget
         timing.Cleared += Core.ForgetLine;
         Core.MemoryTiming = timing;
         ConnectCache();
+        DedicatedGpio.Connect(Bus.Peripherals.Gpio, Csrs.Shared, DedicatedGpioDelay, () => Core.Cycles, Bus.FlushTicks, () => Bus.InterruptsDirty = true);
         ConnectConsoles();
     }
 
@@ -138,11 +145,13 @@ public sealed class Esp32C6 : IRiscVDebugTarget
     /// Resets the chip with reset cause <paramref name="cause"/> (an <see cref="Esp32C6LowPower"/> Reset value; a
     /// board's reset button gives power-on): the HP core, its CSRs, and the HP peripherals reset and the ROM boots
     /// again from flash. Memory and time are kept, and the low-power blocks are kept unless the cause resets them. The
-    /// LP core stops after a power-on reset and keeps running after any other.
+    /// LP core stops after a power-on reset and keeps running after any other. A CPU reset, which ESP-IDF's esp_restart ends with,
+    /// leaves the HP peripherals as they are too, so that pins keep their levels (tools/measurements/c3_c6_sleep).
     /// </summary>
     public void Reset(uint cause = Esp32C6LowPower.ResetPowerOn)
     {
-        Bus.Reset(cause);
+        if (RtcControl.IsCpuReset(cause)) Bus.ResetCore(cause);
+        else Bus.Reset(cause);
         Core.Reset();
         Core.InvalidateCode();
         Csrs = NewCsrs();
@@ -151,6 +160,7 @@ public sealed class Esp32C6 : IRiscVDebugTarget
         ConnectConsoles();
         timing.Clear();
         ConnectCache();
+        DedicatedGpio.Connect(Bus.Peripherals.Gpio, Csrs.Shared, DedicatedGpioDelay, () => Core.Cycles, Bus.FlushTicks, () => Bus.InterruptsDirty = true);
         ++Resets;
         Rebooted?.Invoke();
     }
@@ -216,8 +226,9 @@ public sealed class Esp32C6 : IRiscVDebugTarget
         bool halted = Execution.Halted;
         Bus.Peripherals.Systimer.HaltedCores = halted ? 1u : 0;
         if (Bus.InterruptsDirty) UpdateInterruptLines();
+        bool sleeping = Bus.Peripherals.LowPower.Sleeping;
         ulong cycles;
-        if (halted || WaitingIdle)
+        if (halted || sleeping || WaitingIdle)
         {
             ulong chunk = IdleChunk;
             if (Bus.Peripherals.CyclesUntilDeadline() is ulong deadline) chunk = Math.Clamp(deadline, 1, IdleChunk);
@@ -226,7 +237,8 @@ public sealed class Esp32C6 : IRiscVDebugTarget
             cycles = chunk;
             ulong cpuCycles = Math.Max(1, chunk * Bus.Peripherals.CpuHz / Esp32C6Peripherals.ReferenceHz);
             if (halted) haltedCycles += cpuCycles;
-            else idleCycles += (ulong)Core.SkipWait((int)cpuCycles);
+            // A sleeping chip's core does not count cycles.
+            else if (!sleeping) idleCycles += (ulong)Core.SkipWait((int)cpuCycles);
             Cycles += cycles;
             Bus.AddTicks(cycles);
         }

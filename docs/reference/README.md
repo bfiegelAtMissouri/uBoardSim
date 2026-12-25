@@ -5,6 +5,7 @@ apps, and [GAPS.md](../../GAPS.md) lists what is not simulated.
 
 | Page | Contents |
 |:--|:--|
+| [What each chip has](features.md) | Every block of every chip, and whether it is simulated |
 | [uBoardSim: the app](app.md) | The editor, the instruments, running a design, crash reports, and the browser version |
 | [Boards and parts on the breadboard](breadboard.md) | How each board, chip, and part behaves in a design, with its Wi-Fi and Bluetooth |
 | [The board windows](board-windows.md) | The windows that the Boards menu opens |

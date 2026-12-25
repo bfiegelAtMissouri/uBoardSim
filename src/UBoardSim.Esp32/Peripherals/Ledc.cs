@@ -38,7 +38,7 @@ public sealed record LedcLayout(int Channels, uint Signal0, int ResolutionBits, 
 /// timer overflow, or steps there by a hardware fade; on the ESP32-C6 a fade runs through the ranges the channel's
 /// gamma RAM holds (LEDC_CHn_GAMMA_WR and WR_ADDR write an entry; GAMMA_CONF ENTRY_NUM counts them). <see cref="Output"/>
 /// gives the frequency and duty cycle of the wave on a pin, which is what a part on the pin (an LED, a servo, a
-/// speaker) responds to; Ledc.Lines.cs gives the single edges while something follows them. The model counts in ticks of an 80 MHz clock.
+/// speaker) responds to; Ledc.Lines.cs gives the single edges while something follows them. The model counts in ticks of the APB clock (<see cref="TickHz"/>), an 80 MHz clock on the ESP32-C6.
 /// </summary>
 public sealed partial class Ledc : EspDevice
 {
@@ -97,16 +97,25 @@ public sealed partial class Ledc : EspDevice
 
     ulong SourceHz => (SourceSelect?.Invoke() ?? registers.Read(Layout.ConfOffset) & 3) switch
     {
-        1 => ApbHz,
+        1 => TickHz(),
         2 => 17_500_000,
         3 => 40_000_000,
         _ => 0,
     };
 
+    /// <summary>The timers count the fast RC oscillator, which can go on in light sleep.</summary>
+    public bool CountsRcFast => 2 == (SourceSelect?.Invoke() ?? registers.Read(Layout.ConfOffset) & 3);
+
     /// <summary>The clock timer <paramref name="n"/> counts: REF_TICK where the layout has TICK_SEL and the timer
     /// sets it, the source clock otherwise.</summary>
     ulong TimerHz(int n) =>
         Layout.RefTick && 0 != (registers.Read(0xA0 + (uint)n * 8) & (1u << 24)) ? 1_000_000 : SourceHz;
+
+    /// <summary>The clock whose ticks the model counts: 80 MHz, or what the APB clock runs at.</summary>
+    public Func<ulong> TickHz { get; set; } = () => ApbHz;
+
+    /// <summary>How far a tick takes the phase of timer <paramref name="n"/>.</summary>
+    ulong PhasePerTick(int n) => TimerHz(n) is var hz && TickHz() is var tick && ApbHz == tick ? hz : hz * ApbHz / tick;
 
     int ChannelTimerIndex(int channel) => (int)(registers.Read((uint)channel * 0x14) & 3);
 
@@ -195,7 +204,7 @@ public sealed partial class Ledc : EspDevice
         uint watched = Watched?.Invoke() ?? 0;
         for (int n = 0; Timers > n; ++n)
         {
-            ulong hz = TimerHz(n);
+            ulong hz = PhasePerTick(n);
             if (0 == hz || 0 == (active & (1 << n)) || RunningTimer(n) is not var (period, divider)) continue;
             uint followed = 0 == watched ? 0 : ChannelsOf(n, watched);
             if (0 != followed)
@@ -224,7 +233,7 @@ public sealed partial class Ledc : EspDevice
             if (0 == fading && 0 == (interruptEnable & ~interruptRaw & Overflows) && 0 > Array.IndexOf(pending, true)) return best;
             for (int n = 0; Timers > n; ++n)
             {
-                ulong hz = TimerHz(n);
+                ulong hz = PhasePerTick(n);
                 if (0 == hz) continue;
                 // An overflow gives an interrupt, starts the duty that a channel waits for, or steps a fade to its end.
                 bool waiting = 0 != (interruptEnable & ~interruptRaw & (1u << n));

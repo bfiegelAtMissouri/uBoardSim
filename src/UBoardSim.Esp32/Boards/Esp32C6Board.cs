@@ -79,6 +79,8 @@ public abstract class Esp32C6Board
     void Connect()
     {
         var peripherals = Chip.Bus.Peripherals;
+        // The boards pull GPIO8 up, one of the pins that the ROM looks at: an ESP32-C6 board's ROM printed boot:0x6c.
+        peripherals.Gpio.SetBoardPullUp(8, true);
         peripherals.Gpio.OutputChanged = (gpio, level) =>
         {
             foreach (var pin in pins)

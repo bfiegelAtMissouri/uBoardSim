@@ -144,7 +144,7 @@ public sealed class Esp32S2Peripherals
         }
         Efuse = efuse;
         UsbOtg = usbOtg ?? new UsbOtg();
-        Rtc = rtc ?? new RtcControl { RcSlowHz = 90_000, RcFastHz = 8_500_000 };
+        Rtc = rtc ?? new RtcControl { RcSlowHz = 90_000, RcFastHz = 8_500_000, RefusalShift = 13 };
         foreach (var group in TimerGroup)
         {
             group.CalibratedHz = Rtc.CalibratedHz;
@@ -183,14 +183,14 @@ public sealed class Esp32S2Peripherals
             new(0x25, "SPI3", Spi[1], [SourceSpi3]),
         ];
         foreach (var e in entries) byBlock[e.Block] = e;
-        Gpio.InputChanged = (pin, level) => Rtc.PinChanged();
+        Gpio.InputChanged = (pin, level) => Rtc.PinChanged(pin, level);
         Rtc.PinLevel = Gpio.Level;
         Rtc.RtcGpioDrive = Gpio.SetRtcDrive;
         Rtc.ReapplyRtcGpio();
-        Rtc.PinWakeLevel = pin => 0 == (Gpio.PinConfig[pin] & (1u << 10)) ? null
-            : ((Gpio.PinConfig[pin] >> 7) & 7) switch { 4 => false, 5 => true, _ => null };
+        Rtc.PinWakes = () => Gpio.Wakes;
         foreach (var group in TimerGroup) group.ResetRequested = Rtc.RequestReset;
         Systimer.OnPll = () => 1 == ClockSource;
+        Ledc.TickHz = () => ApbHz;
         Rmt.ApbTicksPerReferenceTick = () => (long)(ApbHz / 1_000_000);
         clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
@@ -299,8 +299,12 @@ public sealed class Esp32S2Peripherals
             ulong ticks = pendingTicks[d] / divider;
             if (0 == ticks) continue;
             pendingTicks[d] -= ticks * divider;
-            // In sleep only the RTC slow clock runs.
-            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d]) continue;
+            // In sleep only the RTC slow clock runs, and LEDC on the fast RC oscillator while that is kept on.
+            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d])
+            {
+                if (ClockDomain.Apb == Clocks[d] && Rtc.RcFastInSleep && Ledc.CountsRcFast) Ledc.Tick(ticks);
+                continue;
+            }
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
     }
@@ -311,9 +315,10 @@ public sealed class Esp32S2Peripherals
         ulong? best = null;
         for (int d = 0; Clocks.Length > d; ++d)
         {
-            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d]) continue;
+            bool stands = Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d];
+            if (stands && (ClockDomain.Apb != Clocks[d] || !Rtc.RcFastInSleep || !Ledc.CountsRcFast)) continue;
             ulong divider = Divider(d);
-            foreach (var device in clocked[d])
+            foreach (var device in stands ? [Ledc] : clocked[d])
             {
                 if (device.NextDeadline is not ulong ticks) continue;
                 ulong cycles = ulong.MaxValue / divider <= ticks ? ulong.MaxValue : (0 < ticks ? ticks - 1 : 0) * divider;

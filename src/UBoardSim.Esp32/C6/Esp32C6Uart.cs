@@ -11,7 +11,7 @@ namespace UBoardSim.Esp32.C6;
 /// after TXD_BRK, the inversions and SW_DTR in CONF1, the software flow control, and the hardware flow control's and the timeout's own
 /// registers are rearranged into the S3's. The clock comes from the PCR's UARTn_SCLK_CONF. A register that the UART's clock takes over
 /// with REG_UPDATE works from the write on here, and REG_UPDATE reads 0. Each FIFO has 128 bytes. Not modeled: UART_CLK_CONF's core
-/// resets, XON_XOFF_STILL_SEND, RX_TOUT_FLOW_DIS, DIS_RX_DAT_OVF, ERR_WR_MASK, wakeup, and the memory and asynchronous FIFOs' status.
+/// resets, XON_XOFF_STILL_SEND, RX_TOUT_FLOW_DIS, DIS_RX_DAT_OVF, ERR_WR_MASK, the wakeup from sleep by the FIFO or by characters, and the memory and asynchronous FIFOs' status.
 /// </summary>
 public sealed class Esp32C6Uart : Uart
 {
@@ -33,6 +33,10 @@ public sealed class Esp32C6Uart : Uart
         Timed = true;
         ReceiveThresholdMask = 0xFF;
     }
+
+    /// <summary>The rising edges that wake the chip (<see cref="UartWakeup"/>), by UART_SLEEP_CONF2's WK_MODE_SEL (bits 26 and 27):
+    /// ACTIVE_THRESHOLD + 3, or a start bit.</summary>
+    public uint? WakeupEdges() => (own.Read(0x38) >> 26 & 3) switch { 0 => (own.Read(0x38) & 0x3FF) + 3, 2 => 0, _ => null };
 
     /// <summary>PCR_UARTn_SCLK_CONF: DIV_A (bits 0 to 5), DIV_B (6 to 11), DIV_NUM (12 to 19), and SEL (20 and 21).</summary>
     public Func<uint> FunctionClock { get; set; } = () => 3 << 20;

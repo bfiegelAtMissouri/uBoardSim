@@ -64,6 +64,13 @@ public sealed partial class Gpio
         routesChanged = true;
     }
 
+    /// <summary>Ends what <see cref="ListenOn"/> began for a signal.</summary>
+    public void StopListening(int signal)
+    {
+        listeningInputs.Remove(signal);
+        routesChanged = true;
+    }
+
     /// <summary>Names the input signals of a peripheral that answers their edges by itself, as an SPI slave does (<see cref="AnswersOn"/>).
     /// </summary>
     public void AnswerOn(IEnumerable<int> signals)
@@ -119,16 +126,14 @@ public sealed partial class Gpio
     {
         if (!routesChanged) return;
         routesChanged = false;
-        ulong listened = typedPins, carriers = 0;
+        ulong listened = typedPins | filteredPins, carriers = 0;
         foreach (int signal in listeningInputs)
         {
-            uint select = FunctionInSelect[signal];
-            if (0 != (select & Matrix.InputThroughMatrix) && Matrix.PinCount > (select & Matrix.InputPinMask))
-                listened |= 1ul << (int)(select & Matrix.InputPinMask);
+            if (InputPin(signal) is int pin and >= 0) listened |= 1ul << pin;
         }
         answeringPins = 0;
         foreach (int signal in answeringInputs)
-            if (Signal(signal) is (int pin and >= 0, _) || DirectInput?.Invoke((uint)signal) is int direct && 0 <= (pin = direct)) answeringPins |= 1ul << pin;
+            if (InputPin(signal) is int pin and >= 0) answeringPins |= 1ul << pin;
         Array.Clear(watchedSignals);
         for (int pin = 0; Matrix.PinCount > pin; ++pin)
         {
@@ -157,7 +162,7 @@ public sealed partial class Gpio
         if (DrivenLevel(pin) is bool driven) return driven;
         ulong bit = 1ul << pin;
         // An open-drain output that releases the pin leaves it to the pulls, whatever GPIO_OUT holds.
-        return OpenDrain(pin) ? 0 != ((PullUps | boardPullUps | (FloatingHigh ? ~PullDowns : 0)) & bit) : Level(pin);
+        return OpenDrain(pin) ? 0 != ((PullUps | boardPullUps | heldPins | (FloatingHigh ? ~PullDowns : 0)) & bit) : Level(pin);
     }
 
     /// <summary>A peripheral's output signal may have changed its level, <paramref name="age"/> seconds ago.</summary>
@@ -175,6 +180,12 @@ public sealed partial class Gpio
         {
             int pin = BitOperations.TrailingZeroCount(pins);
             if (signal != CarriedSignal(pin)) continue;
+            // Driving a floating pin low takes its charge.
+            if (0 != (heldPins & 1ul << pin) && false == DrivenLevel(pin))
+            {
+                heldPins &= ~(1ul << pin);
+                Input &= ~(1ul << pin);
+            }
             Enqueue(age, pin, CarriedLevel(pin), true);
         }
         if (!collecting) Deliver();
@@ -189,6 +200,12 @@ public sealed partial class Gpio
     public void Deliver()
     {
         collecting = false;
+        DeliverEdges();
+        if (0 != unsettledPins) SettleFilters();
+    }
+
+    void DeliverEdges()
+    {
         if (0 == edges.Count) return;
         var due = edges.OrderByDescending(edge => edge.Age).ThenBy(edge => edge.Order).ToArray();
         edges.Clear();
@@ -202,19 +219,16 @@ public sealed partial class Gpio
         }
         foreach (var (age, _, pin, level, carried) in due)
         {
-            EdgeAge = age;
             ulong bit = 1ul << pin;
             if (!carried) replayedLevels = level ? replayedLevels | bit : replayedLevels & ~bit;
             if (carried)
             {
                 if (level == (0 != (carriedLevels & bit))) continue;
                 carriedLevels ^= bit;
-                NoteEdge(pin, level);
             }
-            InputChanged?.Invoke(pin, level);
+            PassEdge(pin, level, age, carried);
         }
         delivering = replayedPins = replayedLevels = 0;
-        EdgeAge = 0;
     }
 
     /// <summary>Sets a pin's interrupt status for an edge of its GPIO_PINn_INT_TYPE: 1 rising, 2 falling, 3 either. The status of
@@ -227,5 +241,5 @@ public sealed partial class Gpio
     }
 
     /// <summary>A pin's input level, with the level a peripheral's signal gives it where something listens to it.</summary>
-    bool InterruptLevel(int pin) => InputEnabled(pin) && (0 != (listenedPins & ~externalMask & 1ul << pin) ? 0 != (carriedLevels & 1ul << pin) : Level(pin));
+    bool InterruptLevel(int pin) => InputEnabled(pin) && (0 != (filteredPins & 1ul << pin) ? 0 != (filteredLevels & 1ul << pin) : 0 != (listenedPins & ~externalMask & 1ul << pin) ? 0 != (carriedLevels & 1ul << pin) : Level(pin));
 }

@@ -1,0 +1,35 @@
+ESP32-C6 board, FastGpio (Arduino-ESP32 3.3.12), nothing wired. Pulse widths in CPU cycles at 160 MHz.
+
+FastGpio
+CSRs at the start: enable 0, in 0, out 0
+all ones written: enable ff, out ff
+GPIO_OUT 1 with the IO MUX's function 0: pin 10, CSR 00
+GPIO_OUT 1 with the IO MUX's function 1: pin 11, CSR 00
+OEN_SEL 0, GPIO_ENABLE 0, CSR enable 0, out 0: pin 10, CSR 10
+OEN_SEL 0, GPIO_ENABLE 0, CSR enable 1, out 0: pin 00, CSR 00
+OEN_SEL 0, GPIO_ENABLE 0, CSR enable 0, out 1: pin 10, CSR 10
+OEN_SEL 0, GPIO_ENABLE 0, CSR enable 1, out 1: pin 11, CSR 11
+OEN_SEL 0, GPIO_ENABLE 1, CSR enable 0, out 0: pin 10, CSR 10
+OEN_SEL 0, GPIO_ENABLE 1, CSR enable 1, out 0: pin 00, CSR 00
+OEN_SEL 0, GPIO_ENABLE 1, CSR enable 0, out 1: pin 10, CSR 10
+OEN_SEL 0, GPIO_ENABLE 1, CSR enable 1, out 1: pin 11, CSR 11
+OEN_SEL 1, GPIO_ENABLE 0, CSR enable 0, out 0: pin 10, CSR 10
+OEN_SEL 1, GPIO_ENABLE 0, CSR enable 1, out 0: pin 10, CSR 10
+OEN_SEL 1, GPIO_ENABLE 0, CSR enable 0, out 1: pin 10, CSR 10
+OEN_SEL 1, GPIO_ENABLE 0, CSR enable 1, out 1: pin 10, CSR 10
+OEN_SEL 1, GPIO_ENABLE 1, CSR enable 0, out 0: pin 00, CSR 00
+OEN_SEL 1, GPIO_ENABLE 1, CSR enable 1, out 0: pin 00, CSR 00
+OEN_SEL 1, GPIO_ENABLE 1, CSR enable 0, out 1: pin 11, CSR 11
+OEN_SEL 1, GPIO_ENABLE 1, CSR enable 1, out 1: pin 11, CSR 11
+the first read of the CSR after a write that has the new level: 5
+64 writes: 2706 cycles
+no filter: 1=0 2=50 3=50 4=50 5=50 6=50 7=50 8=50 9=50 10=50 12=50 14=50 16=50 20=50 24=50 32=50 48=50 64=50
+pin filter: 0
+IO_MUX changed by 8000
+pin filter: 1=0 2=0 3=0 4=50 5=50 6=50 7=50 8=50 9=50 10=50 12=50 14=50 16=50 20=50 24=50 32=50 48=50 64=50
+window 25 ns, threshold 25 ns (0, register 2089): 1=0 2=0 3=0 4=50 5=50 6=50 7=50 8=50 9=50 10=50 12=50 14=50 16=50 20=50 24=50 32=50 48=50 64=50
+window 100 ns, threshold 50 ns (0, register e189): 1=0 2=0 3=0 4=0 5=0 6=0 7=0 8=50 9=50 10=50 12=50 14=50 16=50 20=50 24=50 32=50 48=50 64=50
+window 100 ns, threshold 100 ns (0, register e389): 1=0 2=0 3=0 4=0 5=0 6=0 7=0 8=0 9=0 10=0 12=0 14=0 16=50 20=50 24=50 32=50 48=50 64=50
+window 200 ns, threshold 200 ns (0, register 1e789): 1=0 2=0 3=0 4=0 5=0 6=0 7=0 8=0 9=0 10=0 12=0 14=0 16=0 20=0 24=0 32=50 48=50 64=50
+window 300 ns, threshold 100 ns (0, register 2e389): 1=0 2=0 3=0 4=0 5=0 6=0 7=0 8=0 9=0 10=0 12=0 14=0 16=50 20=50 24=50 32=50 48=50 64=50
+end

@@ -1,0 +1,39 @@
+XIAO ESP32C3, SleepWays (Arduino-ESP32 3.3.12), nothing wired. Times in microseconds.
+The line of the deep sleep with its pin's level there holds what the RTC memory had at power-on: the chip slept, and did not return.
+
+SleepWays
+slow clock 146864 Hz
+timer 1 ms: 1082 us by the RTC, 1072 us by esp_timer; returned 0, cause 4, wave 0
+timer 1 ms: 1102 us by the RTC, 1094 us by esp_timer; returned 0, cause 4, wave 0
+timer 10 ms: 10115 us by the RTC, 10107 us by esp_timer; returned 0, cause 4, wave 0
+timer 10 ms: 10118 us by the RTC, 10117 us by esp_timer; returned 0, cause 4, wave 0
+timer 100 ms: 100114 us by the RTC, 100112 us by esp_timer; returned 0, cause 4, wave 0
+timer 100 ms: 100109 us by the RTC, 100108 us by esp_timer; returned 0, cause 4, wave 0
+timer 500 ms: 500118 us by the RTC, 500117 us by esp_timer; returned 0, cause 4, wave 0
+timer 50 ms: 50132 us by the RTC, 50125 us by esp_timer; returned 0, cause 4, wave 1
+timer 150 ms: 150118 us by the RTC, 150110 us by esp_timer; returned 0, cause 4, wave 0
+pin goes high: 100764 us by the RTC, 100757 us by esp_timer; returned 0, cause 7, wave 1
+pin is high: 510 us by the RTC, 509 us by esp_timer; returned 103, cause 0, wave 1
+pin goes low: 100891 us by the RTC, 100883 us by esp_timer; returned 0, cause 7, wave 0
+pin low or 20 ms: 20114 us by the RTC, 20113 us by esp_timer; returned 0, cause 4, wave 1
+UART XTAL 3 0 1000: 25629 us by the RTC, 25619 us by esp_timer; returned 0, cause 8, wave 1
+UART XTAL 3 0 1000: 5526 us by the RTC, 5519 us by esp_timer; returned 0, cause 8, wave 1
+UART XTAL 5 0 1000: 25607 us by the RTC, 25600 us by esp_timer; returned 0, cause 8, wave 1
+UART XTAL 10 0 1000: 75739 us by the RTC, 75734 us by esp_timer; returned 0, cause 8, wave 1
+UART XTAL 10 4 1000: 95878 us by the RTC, 95875 us by esp_timer; returned 0, cause 8, wave 1
+UART XTAL 5 0 25: 25116 us by the RTC, 25112 us by esp_timer; returned 0, cause 4, wave 1
+UART XTAL 5 0 1000: 45626 us by the RTC, 45618 us by esp_timer; returned 0, cause 8, wave 1
+UART RC_FAST 3 0 1000: 5517 us by the RTC, 5509 us by esp_timer; returned 0, cause 8, wave 1
+UART RC_FAST 10 0 1000: 75711 us by the RTC, 75702 us by esp_timer; returned 0, cause 8, wave 1
+UART default 3 0 1000: 5515 us by the RTC, 5513 us by esp_timer; returned 0, cause 8, wave 1
+UART default 10 0 1000: 75753 us by the RTC, 75744 us by esp_timer; returned 0, cause 8, wave 1
+deep sleep with its pin's level there: returned 50000498 after 1342178456 us
+start 1: reset cause 21, esp_reset_reason 11, wakeup cause 0, SRAM 8a13671d, RTC memory 7
+  GPIO_OUT 00000000, GPIO_ENABLE 00000000, setup() at 5366 us, 0 us after the start before
+start 2: reset cause 5, esp_reset_reason 8, wakeup cause 4, SRAM a219047f, RTC memory 41
+  GPIO_OUT 00000000, GPIO_ENABLE 00000000, setup() at 5361 us, 1044557 us after the start before
+start 3: reset cause 5, esp_reset_reason 8, wakeup cause 4, SRAM a239047f, RTC memory 42
+  GPIO_OUT 00000000, GPIO_ENABLE 00000000, setup() at 5361 us, 3044589 us after the start before
+start 4: reset cause 12, esp_reset_reason 3, wakeup cause 0, SRAM c0de0003, RTC memory 7
+  GPIO_OUT 00000020, GPIO_ENABLE 00000020, setup() at 5368 us, 95892 us after the start before
+end

@@ -1,0 +1,20 @@
+ESP32-C6 board, FloatingPins (Arduino-ESP32 3.3.12), nothing wired. For each pin, microseconds until it read the other
+level after its pull-up was removed, its high output, its pull-down, and its low output; "-" for none in 300 ms.
+Another run a few minutes earlier gave times up to twice as short or as long.
+
+FloatingPins
+GPIO0: 4879 5127 - -
+GPIO1: 140362 140885 - -
+GPIO2: - - - -
+GPIO3: 5926 5763 - -
+GPIO6: 101037 132449 - -
+GPIO7: 28679 27840 - -
+GPIO10: 297371 - - -
+GPIO11: 131309 131912 - -
+GPIO18: 11289 24718 - -
+GPIO19: 78692 35436 - -
+GPIO20: 91497 83937 - -
+GPIO21: 192554 194244 - -
+GPIO22: 125090 126430 - -
+GPIO23: 96852 96965 - -
+end

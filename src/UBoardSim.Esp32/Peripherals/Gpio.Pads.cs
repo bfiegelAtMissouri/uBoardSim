@@ -34,12 +34,42 @@ public sealed partial class Gpio
     /// <summary>Whether what is on the pin reaches GPIO_IN, the interrupts, and the matrix.</summary>
     public bool InputEnabled(int pin) => 0 != (inputEnables & 1ul << pin);
 
-    ulong PullUps => pullUp & ~padHold | heldPullUps;
+    // A pad's pulls, but for a hold's.
+    ulong OwnPullUps => pullUp & ~lowPowerPins | lowPowerPullUps;
 
-    ulong PullDowns => pullDown & ~padHold | heldPullDowns;
+    ulong OwnPullDowns => pullDown & ~lowPowerPins | lowPowerPullDowns;
+
+    ulong PullUps => OwnPullUps & ~padHold | heldPullUps;
+
+    ulong PullDowns => OwnPullDowns & ~padHold | heldPullDowns;
 
     // The pins that carry a peripheral's signal, not GPIO_OUT.
-    ulong CarryingPins => signalPins & ~padHold & ~rtcEnable;
+    ulong CarryingPins => signalPins & ~padHold & ~rtcEnable & ~lowPowerPins;
+
+    /// <summary>The chip sleeps deeply without power for the settings of its digital pads: these are neither driven nor pulled, but for what
+    /// a pad's hold keeps.</summary>
+    public void LosePower()
+    {
+        pullUp = pullDown = digitalOutput = digitalEnable = signalPins = outputInverts = enableInverts = 0;
+        Drive(Output, Enable);
+        Resolve(PinMask);
+    }
+
+    // The pins that are the low-power system's own, and what it gives their pads.
+    ulong lowPowerPins, lowPowerPullUps, lowPowerPullDowns;
+
+    /// <summary>Gives <paramref name="pins"/> to the low-power system's pin controller, whose outputs, pulls, and open-drain settings
+    /// their pads take instead of IO_MUX's and the matrix's.</summary>
+    public void SetLowPowerPads(ulong pins, ulong enable, ulong output, ulong pullUps, ulong pullDowns, ulong openDrain)
+    {
+        ulong oldOutput = Output, oldEnable = Enable, changed = pins | lowPowerPins;
+        (lowPowerPins, lowPowerPullUps, lowPowerPullDowns) = (pins, pullUps, pullDowns);
+        rtcEnable = enable & ~(openDrain & output);
+        rtcOutput = output;
+        routesChanged = true;
+        Drive(oldOutput, oldEnable);
+        Resolve(changed);
+    }
 
     /// <summary>The level of an input signal that no IO MUX function takes in, such as the CPUs' GPIO_IN ports: the matrix gives it
     /// whether GPIO_SIGn_IN_SEL is set or not.</summary>
@@ -53,7 +83,7 @@ public sealed partial class Gpio
     {
         ulong bit = 1ul << pin;
         if (on == (0 != (inputEnables & bit))) return;
-        bool high = 0 != (InputWithSignals() & bit);
+        bool high = 0 != (Filtered(InputWithSignals()) & bit);
         if (!on && high) NoteEdge(pin, false);
         inputEnables ^= bit;
         if (on && high) NoteEdge(pin, true);
@@ -73,8 +103,8 @@ public sealed partial class Gpio
             bool? driven = DrivenLevel(pin);
             if (null != driven) heldEnables |= bit;
             if (true == driven) heldLevels |= bit;
-            heldPullUps |= pullUp & bit;
-            heldPullDowns |= pullDown & bit;
+            heldPullUps |= OwnPullUps & bit;
+            heldPullDowns |= OwnPullDowns & bit;
         }
         padHold = pins;
         heldEnables &= pins;
@@ -173,8 +203,11 @@ public sealed partial class Gpio
         routesChanged = true;
         ulong openDrain = 0 != (value & 4) ? openDrainPins | bit : openDrainPins & ~bit;
         if (openDrain == openDrainPins) return;
+        // A pin that a peripheral drove high and now releases keeps its charge, as one that GPIO_OUT drove does.
+        if (0 < FloatingHold && 0 != (CarryingPins & bit) && true == DrivenLevel(pin)) carriedHigh = bit;
         openDrainPins = openDrain;
         Resolve(bit);
+        carriedHigh = 0;
     }
 
     /// <summary>Whether the level that <paramref name="pin"/>'s level interrupt (type 4 low, 5 high) waits for is there.</summary>

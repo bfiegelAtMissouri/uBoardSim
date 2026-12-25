@@ -470,6 +470,9 @@ public sealed class Esp32C6CoreCsrs(Func<ulong> activeCycles) : IRiscVCustomCsrs
     /// <summary>mpccr as the counter stands now.</summary>
     public uint Count => shared.Count;
 
+    /// <summary>The CSRs that the ESP32-C3 has too, the dedicated GPIO's among them.</summary>
+    public C3.Esp32C3CoreCsrs Shared => shared;
+
     public bool Implements(int number) => IsHeld(number) || shared.Implements(number);
 
     public uint Read(int number, uint operand) =>

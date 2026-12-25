@@ -30,6 +30,12 @@ network or a phone's hotspot does.
 > [!WARNING]
 > With that box checked, anyone on your network can reach the board's server. It starts unchecked every time.
 
+## ESP-NOW between boards
+
+Boards in a design send one another ESP-NOW messages, with no router and no setting to change. It works from an Arduino program
+(`esp_now.h`, or the ESP32_NOW library) and from CircuitPython (`import espnow`). Each board has its own address, which a program
+prints with `WiFi.macAddress()` or `wifi.radio.mac_address`. The boards have to be on the same channel, as real ones do.
+
 ## Bluetooth between boards
 
 Boards in a design find one another, connect, and exchange data over Bluetooth LE, with no setting to change.

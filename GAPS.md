@@ -866,7 +866,7 @@ measurement; the others follow from the manual and the headers.
 - **S3-6. Clocks.** The CPU and APB clocks follow SYSTEM_SYSCLK_CONF and SYSTEM_CPU_PER_CONF (Tables 7.2-2 and 7.2-4),
   and a sketch that selects 240, 160, 80, 40, 20, and 10 MHz (`tests/Sketches/CpuSpeeds`) counts the cycles each gives,
   as a real Feather does (`tools/measurements/cpu_speeds`). Left: a peripheral that takes another clock than APB (the
-  crystal, or the PLL's 160 MHz) slows with APB when the CPU leaves the PLL, except a UART or I2C controller; an APB
+  crystal, or the PLL's 160 MHz) slows with APB when the CPU leaves the PLL, except a UART, I2C controller, or LEDC; an APB
   clock that does not divide 240 MHz (the RC oscillator's) is rounded; the system timer's 16 MHz is fixed. The RTC slow
   clock follows RTC_CNTL's choice, with RC_SLOW_CLK at its nominal 136 kHz (section 7.2.3); a Feather's own start-up
   calibration found 141.9 kHz, and the oscillator's spread and drift are not modeled. No board has a 32 kHz crystal, so
@@ -883,8 +883,8 @@ measurement; the others follow from the manual and the headers.
   SYSTEM_PERIP_RST_EN0 and 1 reset the UARTs, I2S0 and 1, SPI2 and
   3, I2C0 and 1, UHCI0, the RMT, PCNT, LEDC, the timer groups, MCPWM0 and 1, TWAI, USB-OTG, the SAR ADCs' digital controller,
   the GDMA, and LCD_CAM at the moment their bit is set, to the values a Feather's have; a peripheral held in reset still takes
-  writes, and the system timer, AES, SHA, RSA, and the SD/MMC host keep their registers. The RTC fast memory CRC (SYSTEM_RTC_FASTMEM_CONFIG and RTC_FASTMEM_CRC)
-  computes nothing, and RTC_MEM_CRC_FINISH never sets. GPIO_STRAP samples GPIO0 and GPIO46 when the ROM first
+  writes, and the system timer, AES, SHA, RSA, and the SD/MMC host keep their registers. The RTC fast memory's checksum
+  is as measured on a XIAO ESP32C3 (tools/measurements/esp_rtc_crc), not on an S3. GPIO_STRAP samples GPIO0 and GPIO46 when the ROM first
   reads it after a power-on reset or an RTC watchdog's, and the ROM then waits for a download as the chip's does; GPIO3 and
   GPIO45 (the JTAG source and the flash's voltage) are not sampled. Nothing sends the ROM a program, and the USB
   Serial/JTAG controller's RTS and DTR controls (Table 33.3-2) neither reset the chip nor set the download flag.
@@ -928,7 +928,8 @@ measurement; the others follow from the manual and the headers.
   after 1.6 ms both times on the Feather, for a reason not found, and does so only the first time here. The internal SRAM loses its contents in deep
   sleep; which bits a chip's keeps for a while is its own, and here every bit is lost at once. GPIO outputs keep driving
   through light and deep sleep, and pad hold (RTC_CNTL_DIG_PAD_HOLD, RTC_IO's hold bits, and each pad's sleep configuration) is not modeled.
-  UART wakeup and the radios' wakeups are not modeled. The power control registers (RTC_CNTL_PWC and DIG_PWC apart from
+  A UART's edges wake a light sleep, and a sleep whose wakeup is there already is refused, as a XIAO ESP32C3 does
+  (tools/measurements/c3_c6_sleep), unmeasured on the ESP32-S3; the radios' wakeups are not modeled. The power control registers (RTC_CNTL_PWC and DIG_PWC apart from
   PD_EN and DG_WRAP_PD_EN, DIG_ISO, ANA_CONF, and the regulator), the brown-out detector (RTC_CNTL_BROWN_OUT), the super
   watchdog (section 13.3: a timeout slightly under one second; SWD_CONF and SWD_WPROTECT are storage), and the XTAL32K
   watchdog (chapter 14) are storage. The flash boot protection of
@@ -971,7 +972,7 @@ measurement; the others follow from the manual and the headers.
   SW_FLOW_CON_EN came first), and whether that is the reason was not tried; FIFOs larger than 128 bytes do not run into the next UART's part of the
   shared RAM; the receiver sees the line's edges to within one turn of the CPU, so at 1,000,000 baud a pulse can measure 16 of
   its 80 clock cycles short in LOWPULSE and its neighbors, and a pulse within 21 of those cycles of GLITCH_FILT can pass or
-  not where a Feather's does the other; and wakeup from light sleep is not modeled. RS485 (DTR as the driver's enable, the delay
+  not where a Feather's does the other. RS485 (DTR as the driver's enable, the delay
   bits, the wait for the receiver, and the clash) and IrDA are as a XIAO ESP32C3 and an ESP32-C6 showed
   (`tools/measurements/c3_c6_rs485`), taken to be the ESP32-S3's too. There, DTR also fell for 0.2 us between two frames on the
   XIAO with RS485TX_RX_EN and both delay bits, which the simulator leaves out; RS485_TX_DLY_NUM did nothing; and nothing raised
@@ -1158,7 +1159,8 @@ measurement; the others follow from the manual and the headers.
   a row take about 105 cycles in place of 64; a copy by the DMA costs the cores a cycle in 64. The ESP32's and
   ESP32-S2's cores run an instruction a cycle; they were not measured.
 - **S3-28. Floating pins.** A pin that nothing drives any more reads high for 45 ms if it was high, then low. On a real
-  Feather six pins held 7 to 114 ms (`tools/measurements/floating_pins`), by the pin and what is wired to it.
+  Feather six pins held 7 to 114 ms (`tools/measurements/floating_pins`), by the pin and what is wired to it. The C3's pins hold
+  22 ms and the C6's 60 ms, where six pins of a XIAO held 7 to 240 ms and fourteen of a C6 board 5 to more than 300 ms.
 
 ## ESP32
 
@@ -1608,8 +1610,12 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     its strings name go to the CIRCUITPY drive. A file whose name the program puts together from parts, with no string that names its folder,
     does not. What the program writes comes back to the folder when the design stops, not before, and a file it deletes stays in the folder.
   - Wi-Fi joins at the driver's edge (S3-24). Three ESP32 boards and the simulator gave the same events and reasons at
-    about the same times (tools/measurements/wifi_boards). Not simulated: ESP-NOW, promiscuous mode, a signal that
+    about the same times (tools/measurements/wifi_boards). Not simulated: promiscuous mode, a signal that
     weakens, and frames on the air (a beacon is not sent).
+  - ESP-NOW (tools/measurements/esp_now, a XIAO ESP32C3 and an ESP32-C6): messages of two boards never collide, a station that joined a
+    router hears every message although a real one's power saving loses some, and a failed message's 24 ms was measured for
+    10 bytes only. The program's functions run in the network stack's task here and in the Wi-Fi task on a board, up to 10 ms later
+    in CircuitPython, whose clock ticks 100 times a second.
   - A phone on this computer's network reaches a board's TCP servers when the user allows it, but not its UDP ports, and
     it does not find the board by name (mDNS, as in http://feather.local).
   - The TFT's pads at setup() start were measured; the Reverse TFT's are taken to be the same (same chip and module).
@@ -1739,20 +1745,23 @@ them reach the classes.
   XIAO's pins; `XiaoEsp32C3` is the board, which the app opens in a window with its USB Serial/JTAG console and a GDB
   server (`RiscVGdbStub`). Not built:
   - Peripherals: UHCI, the Wi-Fi and Bluetooth radios (a program has both through `BoardRadio`, at the driver's
-    functions), Assist Debug, Permission Control, and the dedicated GPIO signals of the GPIO
-    matrix (the GPIO CSRs hold their values but reach no pin). They are register memory. The GDMA serves SPI2, I2S, AES, SHA,
-    copies from memory to memory, and the ADC's continuous conversions.
+    functions), Assist Debug, and Permission Control. They are register memory. The GDMA serves SPI2, I2S, AES, SHA,
+    copies from memory to memory, and the ADC's continuous conversions. External memory encryption (XTS_AES) is storage, as on the S3 (S3-10).
   - What a computer sends the ROM in download boot mode, which GPIO9 low at a reset selects (GPIO2 is not sampled); the triggers (tselect to
     tcontrol hold values but never fire), the debug mode CSRs, and PMP checks; and the performance counter's events other
     than CYCLE.
   - Measured on the XIAO ESP32C3 (`tools/measurements/c3_audit`, checked by the C3 audit test): 0x800 to 0x802 read
     the same values as mpcer, mpcmr, and mpccr; the peripheral bus ignores 8 and 16-bit writes outside the UART
     FIFOs; the eFuse controller answers at 0x60008800 and 0x6001A000 reads 0; GPIO_STRAP; LEDC's duty read back on its
-    pin; and a 100 ms light sleep on the RTC timer wakes with cause 4 (the timer). One difference remains: the light
-    sleep lasts 99612 us of esp_timer in the simulator and 100086 us on the XIAO.
-  - Unchecked against the C3: sleep's other wakeup sources and the RTC_CNTL bits the S3's model reads at the C3's
-    offsets beyond the wakeup and reject causes; and the LEDC and I2C models' timing, which takes the
-    APB clock as 80 MHz (true on the PLL only).
+    pin; and a 100 ms light sleep on the RTC timer wakes with cause 4 (the timer).
+  - Measured on a XIAO ESP32C3 and an ESP32-C6 (`tools/measurements/c3_c6_sleep`): light sleeps ended by the timer, by a pin's level, and by a
+    UART's edges, refused sleeps, deep sleeps by the timer and the C6's EXT1, and a restart. The simulator's end within 60 us, or 1 % where a
+    wave of the chip's own oscillator ends them; an ESP32-C3 starts again after esp_restart in 86 ms, where the XIAO takes 96. A UART wakes the chip at ACTIVE_THRESHOLD + 3 rising edges. Not modeled on the C6: a UART's
+    wakeup by its FIFO or by characters, light sleep without the TOP power domain (and what the program saves for it), and the CPU's power-down
+    alone. A CPU reset (esp_restart) leaves the peripherals and the pins as they
+    are on both, as on the boards; which of the C3's permission control registers it clears is not known (all, here). Unchecked: the C3's deep sleep ended by a pin, and the wakeups by the radios (neither chip has them here).
+  - Unchecked against the C3: the RTC_CNTL bits the S3's model reads at the C3's offsets beyond sleep's; and the I2C model's timing, which
+    takes the APB clock as 80 MHz (true on the PLL only).
   - Measured on a XIAO ESP32C3 and an ESP32-C6 and in the simulator: AES, SHA, RSA, the C6's ECC, and memory copies
     (`tools/measurements/c3_c6_engine_times`); registers without a clock and in reset (`c3_c6_clock_gates`); ADC
     conversions and the analog I2C bus (`c3_c6_analog_times`); and the RMT and the C6's pulse counter
@@ -1772,6 +1781,10 @@ them reach the classes.
     ESP-IDF's hello_world does not), in the app's window or elsewhere, and Espressif's riscv32-esp-elf-gdb against
     `RiscVGdbStub` with a program's ELF file (see D2 and D6). A program built from an ELF file for the C3 declares chip
     revision v1.99 as its highest, which is not checked against ESP-IDF.
+  - Measured on a XIAO ESP32C3 and an ESP32-C6 (`tools/measurements/c3_c6_fast_gpio`): the dedicated GPIO's CSRs, when a pin's change comes
+    back to them (5 CPU cycles after the write on the C3, 6 on the C6), and the pulses the glitch filters drop. Not modeled: with no filter,
+    a pulse of one CPU cycle (6.25 ns) never sets the C6's GPIO_STATUS, and one in 50 missed the C3's. GPIO_IN's own delay and the time by
+    which a filter delays a level are taken as the filter's time, unmeasured. The ESP32-S3's pin filter is taken to be the C3's.
   - The ESP32-C3's instructions, cache, and peripheral bus take a XIAO's cycles (`tools/measurements/c3_cycles`, `Esp32C3Timing`).
     Not modeled: the fraction of a cycle that loads and stores wait while the core fetches from the same memory (lw 1.25, sw 1.125
     to 1.25); the cache's preload, lock, and invalidation of part of it (all of it goes); and what is in the 24 cycles of a miss
@@ -1792,7 +1805,7 @@ them reach the classes.
   peripherals on the DevKitC-1, its RMT frame lighting the RGB LED on GPIO8. The LP core (`Esp32C6LpCore`) runs from LP
   SRAM when the HP core wakes it through the PMU, and ESP-IDF's LP core build_system example computes its sum on it.
   `XiaoEsp32C6` and `Esp32C6DevKitC1` are the boards, and `RiscVGdbStub` serves the HP core to GDB. Not built:
-  - Peripherals: PARL_IO, GPIO_EXT's glitch filters, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART, LP I2C, and LP IO,
+  - Peripherals: PARL_IO, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART and LP I2C,
     Assist Debug, the TEE and APM permission blocks, and
     the super watchdog. They are register memory. The GDMA serves SPI2, I2S, AES, SHA, copies from memory to memory, and
     the ADC's continuous conversions. LEDC, the RMT, SPI2, I2S, the sigma-delta modulator, I2C0, PCNT, MCPWM, and the UARTs
@@ -1811,11 +1824,10 @@ them reach the classes.
   - Unchecked against the C6: MCPWM (the S3's model, clocked by PCR_PWM_CLK_CONF, and its
     values after a reset); SPI2 and I2C0 on their lines; and the fast RC oscillator's frequency, about 16.2 MHz on the
     board measured and 17.5 here.
-  - The LP core's interrupts other than the PMU's, its wakeup sources other than the HP core (the LP timer, LP UART,
-    LP IO, and ETM), its debug module, and the stall and clock gating of its sleep flow; sleep and the PMU's power
-    states for the chip; delegation of interrupts to user mode (mideleg holds its value, and the user trap CSRs never
-    take a trap); what a computer sends the ROM in download boot mode; the triggers,
-    debug mode, and PMP and PMA checks; and the performance counter's events other than CYCLE.
+  - The LP core's interrupts by the LP UART, LP I2C, and the radio, and its wakeups by the LP UART and ETM (the LP timer's and LP IO's follow
+    the headers, unmeasured); its debug module; the stall and clock gating of its sleep flow; the PMU's power states in light sleep (see E1);
+    delegation of interrupts to user mode (mideleg holds its value, and the user trap CSRs never take a trap); what a computer sends the
+    ROM in download boot mode; the triggers, debug mode, and PMP and PMA checks; and the performance counter's events other than CYCLE.
   - Unchecked against the C6: whether INTPRI's controller registers (section 1.6.2 names them) are the same registers
     as those at 0x20001000, which the ROM and ESP-IDF use and which the manual does not list; the CLINT timer's clock
     (the CPU clock here); the SPI memory controllers' addresses (0x60002000 and 0x60003000, from ESP-IDF, where Table
@@ -1831,6 +1843,16 @@ them reach the classes.
     a 32-bit load where the simulator takes 1); the cycle more that a backward branch takes until the core has seen it;
     and the time an invalidation of the cache takes. A program reads 4 KB of the flash through SPI1 in 0.8 ms, where the
     board takes 0.7. The peripherals' waits at other CPU speeds were not measured.
+
+## What other open-source simulators have
+
+The feature lists of simavr, rp2040js, and Espressif's fork of QEMU, read on 2026-12-25, name these that uBoardSim lacks. Nothing in
+rp2040js's list is missing here.
+
+- **O1. simavr.** AVR chips with USB (the ATmega32U4 of the Arduino Leonardo and Micro, the ATmega8U2 to 32U2, and the AT90USB162), the
+  ATmega16, 32, 64, 128, 162, 164 to 1284, 169, 1280, and 1281, and the ATtiny13 and 1634.
+- **O2. Espressif's QEMU.** Flash encryption (S3-10), with keys in the eFuses; a boot with Secure Boot on the ESP32; and the classic ESP32's PSRAM
+  (ESP32-6), SD/MMC host, and Ethernet MAC (ESP32-15).
 
 ## Limits within existing parts
 
@@ -1883,11 +1905,9 @@ accuracy or appearance.
 What the simulator's own code still needs, first to last. Items 1 to 6 need no board that is not at hand; items 7 to 9 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. A check of every microcontroller's features against its data sheet's and reference manual's own lists, block by block: what is modeled,
-   what a program that uses it does here, and which test runs it (the Picos' PIO, the ESP32s' low-power processors, and so on). What is
-   missing becomes an entry, and a table in docs/reference shows each chip's blocks. The lists of what other open-source simulators of
-   these chips support are compared with ours for anything overlooked (their features only; no code is taken from them). It comes first so that
-   what a program would meet is done before the smaller differences in the items after it.
+1. What the check of every chip's blocks (docs/reference/features.md) found missing that a program can meet, on the chips at hand: the
+   C6's LP UART and LP I2C, and the LP core's other interrupts; its parallel IO and event matrix; UHCI on it and the C3; and Wi-Fi's
+   promiscuous mode. It comes first so that what a program would meet is done before the smaller differences in the items after it.
 2. The Picos: what is left of the RP and RP2350 entries, small differences in timing and settings that few programs use; as they come up.
 3. The ESP32-S3: the other S3 entries.
 4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.

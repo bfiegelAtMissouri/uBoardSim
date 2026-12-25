@@ -24,6 +24,11 @@ namespace UBoardSim.Esp32.C3;
 public sealed class Esp32C3 : IRiscVDebugTarget
 {
     public const int Quantum = 64;
+
+    // CPU cycles from a write of the dedicated GPIO's CSR to the first read that sees its own pin follow
+    // (tools/measurements/c3_c6_fast_gpio).
+    const int DedicatedGpioDelay = 5;
+
     public const int IdleChunk = 512;
     public const uint BootloaderOffset = 0x0;
     public const uint PartitionTableOffset = 0x8000;
@@ -95,6 +100,7 @@ public sealed class Esp32C3 : IRiscVDebugTarget
         timing.Cleared += Core.ForgetLine;
         Core.MemoryTiming = timing;
         ConnectCache();
+        DedicatedGpio.Connect(Bus.Peripherals.Gpio, Csrs, DedicatedGpioDelay, () => Core.Cycles, Bus.FlushTicks, () => Bus.InterruptsDirty = true);
         ConnectConsoles();
     }
 
@@ -135,11 +141,13 @@ public sealed class Esp32C3 : IRiscVDebugTarget
     /// Resets the chip with reset cause <paramref name="cause"/> (an <see cref="RtcControl"/> Reset value; a board's
     /// reset button gives power-on): the core, its CSRs, and the peripherals reset and the ROM boots again from flash.
     /// Memory and time are kept. A software or watchdog reset the program requests runs through here at the end of
-    /// the round.
+    /// the round. A CPU reset, which ESP-IDF's esp_restart ends with, leaves the peripherals as they are, so that pins keep their
+    /// levels, as a XIAO ESP32C3's do (tools/measurements/c3_c6_sleep).
     /// </summary>
     public void Reset(uint cause = RtcControl.ResetPowerOn)
     {
-        Bus.Reset(cause);
+        if (RtcControl.IsCpuReset(cause)) Bus.ResetCore(cause);
+        else Bus.Reset(cause);
         Core.Reset();
         Core.InvalidateCode();
         Csrs = NewCsrs();
@@ -147,6 +155,7 @@ public sealed class Esp32C3 : IRiscVDebugTarget
         ConnectConsoles();
         timing.Clear();
         ConnectCache();
+        DedicatedGpio.Connect(Bus.Peripherals.Gpio, Csrs, DedicatedGpioDelay, () => Core.Cycles, Bus.FlushTicks, () => Bus.InterruptsDirty = true);
         ++Resets;
         Rebooted?.Invoke();
     }

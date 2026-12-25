@@ -77,6 +77,7 @@ public sealed class Esp32C3Bus : IRiscVBus
         Array.Fill(Flash, (byte)0xFF);
         this.mac = mac;
         Peripherals = new Esp32C3Peripherals(mac);
+        Peripherals.System.RtcMemory = RtcFast;
         GdmaTransfers.Connect(Peripherals.Adc.Stream, Peripherals.Gdma, this);
         GdmaTransfers.Connect(Peripherals.I2s, Peripherals.Gdma, this);
         GdmaTransfers.Connect(Peripherals.Spi2, Peripherals.Gdma, this);
@@ -88,7 +89,7 @@ public sealed class Esp32C3Bus : IRiscVBus
     /// A chip reset with reset cause <paramref name="cause"/> (an
     /// <see cref="UBoardSim.Esp32.Peripherals.RtcControl"/> Reset value): the peripherals return to their reset state
     /// and the MMU maps nothing; memory keeps its contents. A reset other than power-on (or an RTC watchdog's RTC
-    /// reset) keeps the RTC domain: its registers, memory, and time. The eFuses are kept.
+    /// reset) keeps the RTC domain: its registers, memory, and time. A deep sleep loses the SRAM. The eFuses are kept.
     /// </summary>
     public void Reset(uint cause)
     {
@@ -97,6 +98,7 @@ public sealed class Esp32C3Bus : IRiscVBus
             || UBoardSim.Esp32.Peripherals.RtcControl.ResetRtcWatchdogRtc == cause;
         if (!rtcReset) old.Rtc.ChipReset(cause);
         Peripherals = new Esp32C3Peripherals(mac, rtcReset ? null : old.Rtc, old.Efuse);
+        Peripherals.System.RtcMemory = RtcFast;
         GdmaTransfers.Connect(Peripherals.Adc.Stream, Peripherals.Gdma, this);
         GdmaTransfers.Connect(Peripherals.I2s, Peripherals.Gdma, this);
         GdmaTransfers.Connect(Peripherals.Spi2, Peripherals.Gdma, this);
@@ -104,8 +106,19 @@ public sealed class Esp32C3Bus : IRiscVBus
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);
         if (rtcReset) Peripherals.Rtc.ChipReset(cause);
+        if (UBoardSim.Esp32.Peripherals.RtcControl.ResetDeepSleep == cause) new Random(SramSize).NextBytes(Sram);
         Array.Fill(Mmu, MmuInvalid);
         CodeMapChanged?.Invoke();
+        InterruptsDirty = true;
+    }
+
+    /// <summary>
+    /// A CPU reset: the core alone starts again, and the peripherals go on as they are.
+    /// </summary>
+    public void ResetCore(uint cause)
+    {
+        Peripherals.Rtc.ChipReset(cause);
+        Peripherals.UnlockPermissions();
         InterruptsDirty = true;
     }
 

@@ -623,7 +623,7 @@ public class Esp32S3Tests
         device.Tick(5000);
         Assert.True(rtc.Sleeping);
         pin3 = true;
-        rtc.PinChanged();
+        rtc.PinChanged(3, true);
         Assert.False(rtc.Sleeping);
         Assert.Equal(RtcControl.ResetDeepSleep, rtc.ResetRequest);
         Assert.Equal(1u << 1, rtc.Read(0x130));

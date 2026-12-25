@@ -1,0 +1,88 @@
+# A line for a board: its letter, then the command (tests/Sketches/EspNowBoards). C is an address that no board has.
+A send B 10
+A now
+A wifi
+B wifi
+A channel
+A send B 10
+A now
+A version
+B now
+A now
+A send * 10
+A send B 10
+A send - 10
+A peer * 0
+A peer * 0
+A peer B 0
+A peer C 0
+A drop B
+A drop B
+A peer B 0
+A send * 10
+B heard
+A send B 1
+B heard
+A send B 250
+B heard
+A send B 251
+B heard
+A send B 1470
+B heard
+A send B 1471
+A send B 0
+A send C 10
+A drop C
+A send - 20
+B heard
+A send B 10 5
+B heard
+A send B 200 40
+B heard
+B send A 10
+A heard
+B peer A 0
+B echo 1
+A trip B 10 50
+A trip B 250 50
+B echo 0
+B heard
+A heard
+B end
+A send B 10
+B off
+A send B 10
+B wifi
+B heard
+B now
+A send B 10
+B heard
+B channel 6
+A send B 10
+A send * 10
+B heard
+A drop B
+A peer B 6
+A send B 10
+A channel 6
+A send B 10
+B heard
+A drop B
+A peer B 0 abcdefghijklmnop
+A send B 10
+B heard
+B peer A 0 abcdefghijklmnop
+A send B 10
+B heard
+B drop A
+B peer A 0 ABCDEFGHIJKLMNOP
+A send B 10
+B heard
+A drop B
+A peer B 0
+A send B 10
+B heard
+A key 0123456789abcdef
+A end
+A send B 10
+A off

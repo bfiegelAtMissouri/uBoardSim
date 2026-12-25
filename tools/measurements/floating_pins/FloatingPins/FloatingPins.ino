@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
-// How long an ESP32-S3's unconnected pins keep their level after what gave it is taken away: the pull-up, the pull-down, or
+// How long an ESP32-S3's, C3's, or C6's unconnected pins keep their level after what gave it is taken away: the pull-up, the pull-down, or
 // the pin's own output, high and low. For each pin, the microseconds until it read the other level, or "-" for none in 300 ms.
 #include <driver/gpio.h>
 #include <esp_timer.h>
 
+#if CONFIG_IDF_TARGET_ESP32C3
+static const int Pins[] = {3, 4, 5, 6, 7, 10};
+#elif CONFIG_IDF_TARGET_ESP32C6
+static const int Pins[] = {0, 1, 2, 3, 6, 7, 10, 11, 18, 19, 20, 21, 22, 23};
+#else
 static const int Pins[] = {5, 6, 9, 10, 11, 12, 13};
+#endif
 
 static int32_t IRAM_ATTR UntilOther(gpio_num_t pin, int level) {
   int64_t start = esp_timer_get_time();

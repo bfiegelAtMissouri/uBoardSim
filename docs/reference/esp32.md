@@ -29,7 +29,7 @@ repository.
   detection, and glitch filter as measured on a Feather, `tools/measurements/s3_uart`), I2C0 and I2C1 as slaves (`tools/measurements/s3_i2c_slave`) and as masters (with stretched and stuck
   lines, time-outs, and arbitration as measured, `tools/measurements/s3_i2c`), USB Serial/JTAG, the system timer, the two timer groups with their watchdogs, the
   interrupt matrix, GPIO, RTC_CNTL with the RTC watchdog and light and deep sleep (waking on the RTC timer, EXT0, EXT1,
-  or a GPIO), eFuse, SYSTEM (core 1's control and the CPU-to-CPU interrupts), the cache controller, the SPI memory
+  a GPIO, or a UART's edges, and refused when the wakeup is there already), eFuse, SYSTEM (core 1's control and the CPU-to-CPU interrupts), the cache controller, the SPI memory
   controller (flash and PSRAM commands: the quad PSRAM's ID, and the octal PSRAM's mode registers, whose density in
   MR2 follows the PSRAM's size, so ESP-IDF's octal driver finds 4, 8, 16, or 32 MB), SHA (register and DMA modes; SHA-1, SHA-224, SHA-256, SHA-384, SHA-512,
   SHA-512/224, and SHA-512/256), AES (typical and DMA modes, without GCM), RSA, HMAC with eFuse keys, the digital
@@ -170,6 +170,12 @@ repository.
   lost access point take the time they took on three boards (`WifiBridge.JoinSeconds` and the others).
   `CircuitSimulation.WifiNetwork` is a design's. `tools/find_function_in_image.py` found three functions of the Wi-Fi
   driver that CircuitPython's symbol tables lacked, by their likeness to an Arduino build's.
+- ESP-NOW: `WifiBridge` (WifiBridge.EspNow.cs) stands in for Espressif's library at its functions (`esp_now_init`, `esp_now_send`, and
+  the rest). The library's own code keeps the peers and refuses what it would; the bridge carries the message to the boards of the
+  `WirelessNetwork` that are on the channel, and calls the program's send and receive functions. A message takes the time measured
+  between a XIAO ESP32C3 and an ESP32-C6 (`tools/measurements/esp_now`): 1.3 ms and 8 us a byte with its acknowledgment, and 24 ms to
+  fail when nobody answers. A message whose keys do not match is acknowledged and not heard, as on the boards.
+  `tools/gen_espnow_symbols.py` added the functions to the tables of CircuitPython's images.
 - Storage: `FatVolume` formats, lists, reads, writes, and deletes files on a FAT12, FAT16, or FAT32 file system in
   memory, with long file names, at the start of a disk or in the first partition of its master boot record. It formats
   FAT12 and FAT16 with the layout FatFs gives CircuitPython's drive, and FAT32 (`FormatFat32`) with 32 reserved
@@ -309,9 +315,9 @@ ESP32-C3 Technical Reference Manual (version 1.4) and ESP-IDF's register headers
   latched until CPU_INT_CLEAR), and a priority; it offers the core the enabled interrupts at or above the threshold,
   and the core takes the highest priority, the lowest number among equals, at mtvec + 4 x n (TRM section 1.5).
 - CSRs (`Esp32C3CoreCsrs`): the performance counter (mpcer, mpcmr, and mpccr, counting the cycles outside WFI; the
-  mask ROM's 0x800 to 0x802 are the same registers, which the manual does not say but the XIAO shows), the GPIO CSRs and
-  the trigger CSRs (they hold what is written: the dedicated GPIO signals are not modeled and the triggers never
-  fire), and ustatus (0x000), which the ROM writes and which reads 0.
+  mask ROM's 0x800 to 0x802 are the same registers, which the manual does not say but the XIAO shows), the dedicated
+  GPIO's CSRs (`DedicatedGpio`, on the GPIO matrix's signals 28 to 35, as measured with the pins' glitch filters in
+  tools/measurements/c3_c6_fast_gpio), the trigger CSRs (they hold what is written and never fire), and ustatus (0x000), which the ROM writes and which reads 0.
 - Peripherals: UART0 and UART1, the USB Serial/JTAG controller (ESP-IDF's secondary console, also the ROM's), the
   system timer, the two timer groups (one timer each) with their watchdogs, RTC_CNTL with the RTC watchdog and the
   reset cause, the GPIO matrix (the first 22 of the S3 model's pins) and IO_MUX's pulls, eFuse at 0x60008800 (where
@@ -345,8 +351,8 @@ ESP32-C3 Technical Reference Manual (version 1.4) and ESP-IDF's register headers
   the ROM again; memory keeps its contents, and resets other than power-on keep the RTC domain and the eFuses. The
   strapping register samples GPIO9 and GPIO8 at a power-on reset: with GPIO9 (BOOT, or D9 on the XIAO) low, the ROM waits for a
   download, and the program does not start. Sleep and its wakeup sources
-  are the ESP32-S3's model; a light sleep on the RTC timer wakes with the timer's cause, as on the XIAO, but ends about
-  0.5 % early (see GAPS.md E1).
+  are the ESP32-S3's model; light sleeps end by the timer, a pin, or a UART's edges as a XIAO's do
+  (`tools/measurements/c3_c6_sleep`), LEDC goes on in them on the RC_FAST clock, and GPIO0 to 5 end a deep sleep.
 - Debugging: `Esp32C3` is an `IRiscVDebugTarget`, with breakpoints, watchpoints, and steps through
   `CoreExecutionControl`, and its watchdogs disabled at a halt with the writes of Espressif's OpenOCD; `RiscVGdbStub`
   serves it to GDB (see [Disassembler and debugger](assembler-and-debugger.md#disassembler-and-debugger)).
@@ -429,12 +435,14 @@ the ESP32-C6 Technical Reference Manual (version 1.2) and ESP-IDF's register hea
 - LP core (`Esp32C6LpCore`): RV32IMAC at LP_FAST_CLK (20 MHz at reset) on a bus of LP SRAM, HP SRAM, and the
   peripherals (`Esp32C6LpBus`), asleep until the HP core wakes it through the PMU; it starts at 0x50000080, sleeps
   when it asks to, and restarts at the next wakeup when PMU_LP_CPU_SLP_RESET_EN is set. Its one interrupt is the PMU's;
-  its other wakeup and interrupt sources are not modeled.
+  of its other wakeup and interrupt sources the LP timer and LP IO are modeled
+  (`Esp32C6LowPower.Pins.cs`: GPIO0 to 7 as the low-power system's pins).
 - Reset: a software or watchdog reset, or `Esp32C6.Reset`, resets the HP core, its CSRs, and the HP peripherals and
   boots the ROM again; memory keeps its contents, and resets other than power-on keep the low-power blocks, the LP
   core, and the eFuses. The strapping register samples GPIO9 (BOOT) and GPIO8 at a power-on
-  reset, as the ESP32-C3's does. Sleep is not
-  modeled.
+  reset, as the ESP32-C3's does. Light and deep sleep
+  (`Esp32C6LowPower.Sleep.cs`) end by the LP timer, a pin, EXT1, a UART's edges, or the LP core, and are refused when the wakeup is
+  there already, as measured on an ESP32-C6 (`tools/measurements/c3_c6_sleep`); a deep sleep loses the HP SRAM.
 - Debugging: `Esp32C6` is an `IRiscVDebugTarget` for the HP core, with breakpoints, watchpoints, and steps through
   `CoreExecutionControl`, and its watchdogs disabled at a halt; `RiscVGdbStub` serves it to GDB with the C6's CSR
   names (`RiscVGdbStub.Esp32C6CsrNames`).

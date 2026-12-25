@@ -91,6 +91,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         Psram = new byte[psramSize];
         this.mac = mac;
         Peripherals = new Esp32S3Peripherals(mac);
+        Peripherals.System.RtcMemory = RtcFast;
         Timing = new Esp32S3Timing(this);
         Timing.Connect();
         Peripherals.Spi0.SetFlashSize(flashSize);
@@ -180,6 +181,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         bool rtcReset = RtcControl.ResetPowerOn == cause || RtcControl.ResetRtcWatchdogRtc == cause;
         if (!rtcReset) old.Rtc.ChipReset(cause);
         Peripherals = new Esp32S3Peripherals(mac, old.UsbOtg, rtcReset ? null : old.Rtc, old.Efuse);
+        Peripherals.System.RtcMemory = RtcFast;
         Peripherals.Gpio.ContinueFrom(old.Gpio, rtcReset);
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);

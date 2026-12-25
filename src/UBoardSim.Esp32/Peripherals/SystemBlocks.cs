@@ -180,6 +180,12 @@ public sealed class SystemRegisters : EspDevice
     /// <summary>Called after a write to SYSTEM_PERIP_CLK_EN0 or 1.</summary>
     public Action? ClocksChanged { get; set; }
 
+    /// <summary>The RTC fast memory, for its checksum.</summary>
+    public byte[] RtcMemory { get; set; } = new byte[8192];
+
+    // SYSTEM_RTC_FASTMEM_CONFIG, followed by SYSTEM_RTC_FASTMEM_CRC.
+    const uint RtcCrcConfig = 0x50;
+
     const uint PeripheralClocks = 0x18, RsaPower = 0x40;
 
     /// <summary>Whether RSA's memory has no power: SYSTEM_RSA_PD_CTRL's RSA_MEM_PD (bit 0, set after a reset) unless RSA_MEM_FORCE_PU
@@ -195,6 +201,14 @@ public sealed class SystemRegisters : EspDevice
         }
         if (0x20 == offset && 0 != (value & ~Ram.Read(offset))) PeripheralReset0?.Invoke(value & ~Ram.Read(offset));
         if (0x24 == offset && 0 != (value & ~Ram.Read(offset))) PeripheralReset1?.Invoke(value & ~Ram.Read(offset));
+        if (RtcCrcConfig == offset)
+        {
+            (uint config, uint? crc) = RtcMemoryCrc.Write(value, Ram.Read(offset), RtcMemory);
+            Ram.Set(offset, config);
+            if (crc is uint sum) Ram.Set(offset + 4, sum);
+            return WriteEffect.None;
+        }
+        if (RtcCrcConfig + 4 == offset) return WriteEffect.None;
         Ram.Set(offset, SystemClockConfig == offset ? CrystalFrequency | value & 0xFFF : value);
         if (PeripheralClocks == offset || PeripheralClocks + 4 == offset) ClocksChanged?.Invoke();
         return WriteEffect.None;

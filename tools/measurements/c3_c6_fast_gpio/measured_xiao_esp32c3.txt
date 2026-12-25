@@ -1,0 +1,30 @@
+XIAO ESP32C3, FastGpio (Arduino-ESP32 3.3.12), nothing wired. Pulse widths in CPU cycles at 160 MHz.
+
+FastGpio
+CSRs at the start: enable 0, in 0, out 0
+all ones written: enable ff, out ff
+GPIO_OUT 1 with the IO MUX's function 0: pin 10, CSR 00
+GPIO_OUT 1 with the IO MUX's function 1: pin 11, CSR 00
+OEN_SEL 0, GPIO_ENABLE 0, CSR enable 0, out 0: pin 10, CSR 10
+OEN_SEL 0, GPIO_ENABLE 0, CSR enable 1, out 0: pin 00, CSR 00
+OEN_SEL 0, GPIO_ENABLE 0, CSR enable 0, out 1: pin 10, CSR 10
+OEN_SEL 0, GPIO_ENABLE 0, CSR enable 1, out 1: pin 11, CSR 11
+OEN_SEL 0, GPIO_ENABLE 1, CSR enable 0, out 0: pin 10, CSR 10
+OEN_SEL 0, GPIO_ENABLE 1, CSR enable 1, out 0: pin 00, CSR 00
+OEN_SEL 0, GPIO_ENABLE 1, CSR enable 0, out 1: pin 10, CSR 10
+OEN_SEL 0, GPIO_ENABLE 1, CSR enable 1, out 1: pin 11, CSR 11
+OEN_SEL 1, GPIO_ENABLE 0, CSR enable 0, out 0: pin 10, CSR 10
+OEN_SEL 1, GPIO_ENABLE 0, CSR enable 1, out 0: pin 10, CSR 10
+OEN_SEL 1, GPIO_ENABLE 0, CSR enable 0, out 1: pin 10, CSR 10
+OEN_SEL 1, GPIO_ENABLE 0, CSR enable 1, out 1: pin 10, CSR 10
+OEN_SEL 1, GPIO_ENABLE 1, CSR enable 0, out 0: pin 00, CSR 00
+OEN_SEL 1, GPIO_ENABLE 1, CSR enable 1, out 0: pin 00, CSR 00
+OEN_SEL 1, GPIO_ENABLE 1, CSR enable 0, out 1: pin 11, CSR 11
+OEN_SEL 1, GPIO_ENABLE 1, CSR enable 1, out 1: pin 11, CSR 11
+the first read of the CSR after a write that has the new level: 4
+64 writes: 1507 cycles
+no filter: 1=49 2=50 3=50 4=50 5=50 6=50 7=50 8=50 9=50 10=50 12=50 14=50 16=50 20=50 24=50 32=50 48=50 64=50
+pin filter: 0
+IO_MUX changed by 8000
+pin filter: 1=0 2=0 3=50 4=50 5=50 6=50 7=50 8=50 9=50 10=50 12=50 14=50 16=50 20=50 24=50 32=50 48=50 64=50
+end

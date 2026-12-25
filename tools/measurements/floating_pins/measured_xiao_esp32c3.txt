@@ -1,0 +1,11 @@
+XIAO ESP32C3, FloatingPins (Arduino-ESP32 3.3.12), nothing wired. For each pin, microseconds until it read the other
+level after its pull-up was removed, its high output, its pull-down, and its low output; "-" for none in 300 ms.
+
+FloatingPins
+GPIO3: 23807 23752 - -
+GPIO4: 11002 11026 - -
+GPIO5: 36368 36440 - -
+GPIO6: 19522 22078 - -
+GPIO7: 240397 242887 - -
+GPIO10: 6646 6644 - -
+end

@@ -1,0 +1,31 @@
+# A XIAO ESP32C3, 2026-12-25
+RtcCrc
+at reset 7ff00000 ffffffff
+word 0, length 0: debb20e3, finish 1 afterwards; ROM's of 0 words 00000000, of 1 2144df1c
+  # 192 cycles
+word 1, length 0: 66074786, finish 1 afterwards; ROM's of 0 words 00000000, of 1 99f8b879
+  # 16 cycles
+word 2, length 0: 3303a3c3, finish 1 afterwards; ROM's of 0 words 00000000, of 1 ccfc5c3c
+  # 16 cycles
+word 3, length 0: 5092782d, finish 1 afterwards; ROM's of 0 words 00000000, of 1 af6d87d2
+  # 16 cycles
+word 4, length 0: 00000000, finish 1 afterwards; ROM's of 0 words 00000000, of 1 ffffffff
+  # 16 cycles
+word 5, length 0: 995c41d7, finish 1 afterwards; ROM's of 0 words 00000000, of 1 66a3be28
+  # 16 cycles
+word 6, length 0: 102d9007, finish 1 afterwards; ROM's of 0 words 00000000, of 1 efd26ff8
+  # 16 cycles
+word 7, length 0: e5a59fe0, finish 1 afterwards; ROM's of 0 words 00000000, of 1 1a5a601f
+  # 16 cycles
+word 0, length 1: 226147f3, finish 1 afterwards; ROM's of 1 words 2144df1c, of 2 dd9eb80c
+  # 24 cycles
+word 2, length 1: a512c8ca, finish 1 afterwards; ROM's of 1 words ccfc5c3c, of 2 5aed3735
+  # 24 cycles
+word 3, length 2: 0873d0ea, finish 1 afterwards; ROM's of 2 words 01e2287b, of 3 f78c2f15
+  # 24 cycles
+word 0, length 7: dd56f58b, finish 1 afterwards; ROM's of 7 words 5889eb03, of 8 22a90a74
+  # 24 cycles
+all of it
+  # 2071 cycles
+end
+

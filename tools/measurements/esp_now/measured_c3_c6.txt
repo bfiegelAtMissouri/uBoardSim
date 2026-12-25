@@ -1,0 +1,231 @@
+# A XIAO ESP32C3 (A) and an ESP32-C6 board (B), about 30 cm apart, on 2026-12-25: run.py's printout.
+A send B 10
+    E (23620) ESPNOW: esp now not init!
+    gave 0 of 1, first refusal ESP_ERR_ESPNOW_NOT_INIT; told 0, 0 of them good, to
+      # call 317 us, first told after -1 us, last after -1 us
+A now
+    ESP_OK, ESP_OK, ESP_OK
+A wifi
+    OK
+B wifi
+    OK
+A channel
+    OK, on 1
+A send B 10
+    E (24202) ESPNOW: esp now not init!
+    gave 0 of 1, first refusal ESP_ERR_ESPNOW_NOT_INIT; told 0, 0 of them good, to
+      # call 279 us, first told after -1 us, last after -1 us
+A now
+    ESP_OK, ESP_OK, ESP_OK
+A version
+    2
+B now
+    ESP_OK, ESP_OK, ESP_OK
+A now
+    ESP_OK, ESP_OK, ESP_OK
+A send * 10
+    gave 0 of 1, first refusal ESP_ERR_ESPNOW_NOT_FOUND; told 0, 0 of them good, to
+      # call 13 us, first told after -1 us, last after -1 us
+A send B 10
+    gave 0 of 1, first refusal ESP_ERR_ESPNOW_NOT_FOUND; told 0, 0 of them good, to
+      # call 11 us, first told after -1 us, last after -1 us
+A send - 10
+    gave 0 of 1, first refusal ESP_ERR_ESPNOW_NOT_FOUND; told 0, 0 of them good, to
+      # call 25 us, first told after -1 us, last after -1 us
+A peer * 0
+    OK
+A peer * 0
+    ESP_ERR_ESPNOW_EXIST
+A peer B 0
+    OK
+A peer C 0
+    OK
+A drop B
+    OK
+A drop B
+    ESP_ERR_ESPNOW_NOT_FOUND
+A peer B 0
+    OK
+A send * 10
+    gave 1 of 1; told 1, 1 of them good, to *
+      # call 366 us, first told after 1096 us, last after 1096 us
+B heard
+    1; A to *, 10 bytes, 01 to 09, channel 1
+      # -61 dBm
+A send B 1
+    gave 1 of 1; told 1, 1 of them good, to B
+      # call 344 us, first told after 1287 us, last after 1287 us
+B heard
+    1; A to B, 1 bytes, 01 to 01, channel 1
+      # -61 dBm
+A send B 250
+    gave 1 of 1; told 1, 1 of them good, to B
+      # call 374 us, first told after 3325 us, last after 3325 us
+B heard
+    1; A to B, 250 bytes, 01 to f9, channel 1
+      # -61 dBm
+A send B 251
+    gave 1 of 1; told 1, 1 of them good, to B
+      # call 347 us, first told after 3343 us, last after 3343 us
+B heard
+    1; A to B, 251 bytes, 01 to fa, channel 1
+      # -62 dBm
+A send B 1470
+    gave 1 of 1; told 1, 1 of them good, to B
+      # call 385 us, first told after 13392 us, last after 13392 us
+B heard
+    1; A to B, 1470 bytes, 01 to bd, channel 1
+      # -62 dBm
+A send B 1471
+    E (27028) ESPNOW: Invalid argument!
+    gave 0 of 1, first refusal ESP_ERR_ESPNOW_ARG; told 0, 0 of them good, to
+      # call 284 us, first told after -1 us, last after -1 us
+A send B 0
+    E (27145) ESPNOW: Invalid argument!
+    gave 0 of 1, first refusal ESP_ERR_ESPNOW_ARG; told 0, 0 of them good, to
+      # call 207 us, first told after -1 us, last after -1 us
+A send C 10
+    gave 1 of 1; told 1, 0 of them good, to C
+      # call 371 us, first told after 24213 us, last after 24213 us
+A drop C
+    OK
+A send - 20
+    gave 1 of 1; told 1, 1 of them good, to B
+      # call 399 us, first told after 1504 us, last after 1504 us
+B heard
+    1; A to B, 20 bytes, 01 to 13, channel 1
+      # -62 dBm
+A send B 10 5
+    gave 5 of 5; told 5, 5 of them good, to B B B B
+      # call 375 us, first told after 1410 us, last after 5365 us
+B heard
+    5; A to B, 10 bytes, 01 to 09, channel 1; A to B, 10 bytes, 02 to 09, channel 1; A to B, 10 bytes, 03 to 09, channel 1; A to B, 10 bytes, 04 to 09, channel 1
+      # -62 dBm
+A send B 200 40
+    gave 32 of 40, first refusal ESP_ERR_ESPNOW_NO_MEM; told 32, 32 of them good, to B B B B
+      # call 352 us, first told after 2905 us, last after 80589 us
+B heard
+    32; A to B, 200 bytes, 01 to c7, channel 1; A to B, 200 bytes, 02 to c7, channel 1; A to B, 200 bytes, 03 to c7, channel 1; A to B, 200 bytes, 04 to c7, channel 1
+      # -63 dBm
+B send A 10
+    gave 0 of 1, first refusal ESP_ERR_ESPNOW_NOT_FOUND; told 0, 0 of them good, to
+      # call 28 us, first told after -1 us, last after -1 us
+A heard
+    0
+      # 0 dBm
+B peer A 0
+    OK
+B echo 1
+    OK
+A trip B 10 50
+    50 of 50 echoes
+      # shortest 2279 us, mean 2825 us
+A trip B 250 50
+    50 of 50 echoes
+      # shortest 6160 us, mean 6583 us
+B echo 0
+    OK
+B heard
+    100; A to B, 10 bytes, 28 to 09, channel 1; A to B, 10 bytes, 28 to 09, channel 1; A to B, 10 bytes, 28 to 09, channel 1; A to B, 10 bytes, 28 to 09, channel 1
+      # -63 dBm
+A heard
+    100; B to A, 10 bytes, 28 to 09, channel 1; B to A, 10 bytes, 28 to 09, channel 1; B to A, 10 bytes, 28 to 09, channel 1; B to A, 10 bytes, 28 to 09, channel 1
+      # -59 dBm
+B end
+    OK
+A send B 10
+    gave 1 of 1; told 1, 0 of them good, to B
+      # call 368 us, first told after 24026 us, last after 24026 us
+B off
+    OK
+A send B 10
+    gave 1 of 1; told 1, 0 of them good, to B
+      # call 360 us, first told after 23749 us, last after 23749 us
+B wifi
+    OK
+B heard
+    0
+      # 0 dBm
+B now
+    ESP_OK, ESP_OK, ESP_OK
+A send B 10
+    gave 1 of 1; told 1, 1 of them good, to B
+      # call 374 us, first told after 1406 us, last after 1406 us
+B heard
+    1; A to B, 10 bytes, 01 to 09, channel 1
+      # -63 dBm
+B channel 6
+    OK, on 6
+A send B 10
+    gave 1 of 1; told 1, 0 of them good, to B
+      # call 377 us, first told after 24433 us, last after 24433 us
+A send * 10
+    gave 1 of 1; told 1, 1 of them good, to *
+      # call 359 us, first told after 1061 us, last after 1061 us
+B heard
+    0
+      # 0 dBm
+A drop B
+    OK
+A peer B 6
+    OK
+A send B 10
+    E (32488) ESPNOW: Peer channel is not equal to the home channel, send fail!
+    gave 0 of 1, first refusal ESP_ERR_ESPNOW_CHAN; told 0, 0 of them good, to
+      # call 412 us, first told after -1 us, last after -1 us
+A channel 6
+    OK, on 6
+A send B 10
+    gave 1 of 1; told 1, 1 of them good, to B
+      # call 373 us, first told after 1415 us, last after 1415 us
+B heard
+    1; A to B, 10 bytes, 01 to 09, channel 6
+      # -65 dBm
+A drop B
+    OK
+A peer B 0 abcdefghijklmnop
+    OK
+A send B 10
+    gave 1 of 1; told 1, 1 of them good, to B
+      # call 379 us, first told after 2696 us, last after 2696 us
+B heard
+    0
+      # 0 dBm
+B peer A 0 abcdefghijklmnop
+    OK
+A send B 10
+    gave 1 of 1; told 1, 1 of them good, to B
+      # call 372 us, first told after 4216 us, last after 4216 us
+B heard
+    1; A to B, 10 bytes, 01 to 09, channel 6
+      # -65 dBm
+B drop A
+    OK
+B peer A 0 ABCDEFGHIJKLMNOP
+    OK
+A send B 10
+    gave 1 of 1; told 1, 1 of them good, to B
+      # call 379 us, first told after 1542 us, last after 1542 us
+B heard
+    0
+      # 0 dBm
+A drop B
+    OK
+A peer B 0
+    OK
+A send B 10
+    gave 1 of 1; told 1, 1 of them good, to B
+      # call 372 us, first told after 1392 us, last after 1392 us
+B heard
+    0
+      # 0 dBm
+A key 0123456789abcdef
+    OK
+A end
+    OK
+A send B 10
+    E (34885) ESPNOW: esp now not init!
+    gave 0 of 1, first refusal ESP_ERR_ESPNOW_NOT_INIT; told 0, 0 of them good, to
+      # call 268 us, first told after -1 us, last after -1 us
+A off
+    OK

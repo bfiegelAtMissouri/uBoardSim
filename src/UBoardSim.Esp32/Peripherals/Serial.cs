@@ -71,6 +71,9 @@ public class Uart : EspDevice
     const uint Clash = 1u << 17;
     const uint CommandDetected = 1u << 18;
     const uint TxDone = 1u << 14;
+
+    /// <summary>WAKEUP: the receiver's edges woke the chip.</summary>
+    public const uint Wakeup = 1u << 19;
     const uint TimedAlwaysRaised = 0;
     uint AlwaysRaised => Timed ? TimedAlwaysRaised : TxFifoEmpty | TxDone;
     const uint RxFifoReset = 1u << 17;

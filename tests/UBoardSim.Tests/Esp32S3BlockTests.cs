@@ -528,7 +528,7 @@ public class Esp32S3InterruptAndBridgeTests
         Assert.Equal(Ulp.InterruptPeripheral, Word(0x218));
         Assert.Equal(0u, rtc.Read(0x8F0));                 // the handler cleared it
         levels[5] = true;                                  // a rising edge on RTC GPIO 5, set for INT_TYPE 1
-        rtc.PinChanged();
+        rtc.PinChanged(5, true);
         Assert.Equal(1u << 15, rtc.Read(0x418));           // RTC_GPIO_STATUS
         device.Tick(5);
         Assert.Equal(3u, Word(0x200));

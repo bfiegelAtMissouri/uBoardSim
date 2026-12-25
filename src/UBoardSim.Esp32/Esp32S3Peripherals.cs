@@ -52,6 +52,7 @@ public sealed class Esp32S3Peripherals
         FloatingHold = 6750,
         // GPIO0 and GPIO46 (datasheet v2.2, section 3): the ROM starts from the flash with GPIO0 high.
         StrapPins = [(0, 3), (46, 2)],
+        PinFilterClocks = 1.5,
         ReadsInputEnable = true,
         PullDownWins = true,
         // Measured with no peripheral in use (tools/measurements/s3_pad_logic).
@@ -247,6 +248,7 @@ public sealed class Esp32S3Peripherals
         // A pin the matrix routes an LEDC channel to carries the channel's wave, and a UART's TXD its frames, with RXD
         // read from its pin; U0TXD and U0RXD also reach GPIO43 and 44 through their IO MUX function 0.
         Ledc.Connect(Gpio);
+        Ledc.TickHz = () => System.ApbHz;
         for (int n = 0; Uart.Length > n; ++n)
         {
             var uart = Uart[n];
@@ -312,6 +314,9 @@ public sealed class Esp32S3Peripherals
         foreach (var unit in Mcpwm) unit.Connect(Gpio);
         SigmaDelta.Connect(Gpio);
         SigmaDelta.ApbHz = () => System.ApbHz;
+        Gpio.ReferenceHz = () => CpuHz;
+        Gpio.FilterClockTicks = () => (double)CpuHz / System.ApbHz;
+        Gpio.FilterStarted = () => InputsMoved = true;
         for (int n = 0; I2s.Length > n; ++n) I2s[n].Connect(Gpio, I2sSignals[n]);
         Rmt.Connect(Gpio, UBoardSim.Esp32.Peripherals.Rmt.RxSignal0, 80_000_000, UBoardSim.Esp32.Peripherals.Rmt.TransmitChannels);
         entries =
@@ -379,16 +384,19 @@ public sealed class Esp32S3Peripherals
                 Twai.FollowLine(Gpio.EdgeAge);
                 LcdCam.PinChanged();
             }
-            Rtc.PinChanged();
+            Rtc.PinChanged(pin, level);
         };
         Rtc.PinLevel = Gpio.Level;
         DigitalAdc.PinVolts = pin => Rtc.PinVolts(pin);
         Rtc.RtcGpioDrive = Gpio.SetRtcDrive;
         Rtc.ReapplyRtcGpio();
         Rtc.I2cDevices = () => I2c[0].Devices;
-        // GPIO_PINn: WAKEUP_ENABLE (bit 10) with a level interrupt type (bits 7 to 9: 4 low, 5 high).
-        Rtc.PinWakeLevel = pin => 0 == (Gpio.PinConfig[pin] & (1u << 10)) ? null
-            : ((Gpio.PinConfig[pin] >> 7) & 7) switch { 4 => false, 5 => true, _ => null };
+        Rtc.PinWakes = () => Gpio.Wakes;
+        Rtc.UartWakeups = new Dictionary<uint, UartWakeup>
+        {
+            [RtcControl.WakeUart0] = new(Gpio, Uart[0], (int)UartSignals[0], RtcControl.WakeUart0, UartWakeup.ByThreshold(Uart[0])),
+            [RtcControl.WakeUart1] = new(Gpio, Uart[1], (int)UartSignals[1], RtcControl.WakeUart1, UartWakeup.ByThreshold(Uart[1])),
+        };
         foreach (var group in TimerGroup) group.ResetRequested = Rtc.RequestReset;
         // SYSTEM_PERIP_RST_EN0's bits.
         (int Bit, EspDevice Device)[] resettable =
@@ -570,6 +578,7 @@ public sealed class Esp32S3Peripherals
     /// its clock gained.</summary>
     public void Tick(ulong cycles)
     {
+        Gpio.PassTime(cycles);
         Gpio.Collect();
         for (int d = 0; Clocks.Length > d; ++d)
         {
@@ -578,8 +587,12 @@ public sealed class Esp32S3Peripherals
             ulong ticks = pendingCycles[d] / divider;
             if (0 == ticks) continue;
             pendingCycles[d] -= ticks * divider;
-            // In sleep only the RTC slow clock runs.
-            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d]) continue;
+            // In sleep only the RTC slow clock runs, and LEDC on the fast RC oscillator while that is kept on.
+            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d])
+            {
+                if (ClockDomain.Apb == Clocks[d] && Rtc.RcFastInSleep && Ledc.CountsRcFast) Ledc.Tick(ticks);
+                continue;
+            }
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
         Gpio.Deliver();
@@ -609,13 +622,14 @@ public sealed class Esp32S3Peripherals
     /// <summary>CPU cycles until the earliest device deadline, or null if no device has one.</summary>
     public ulong? CyclesUntilDeadline()
     {
-        ulong? best = null;
+        ulong? best = Gpio.FilterDeadline;
         KeepsDeadlines = true;
         for (int d = 0; Clocks.Length > d; ++d)
         {
-            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d]) continue;
+            bool stands = Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d];
+            if (stands && (ClockDomain.Apb != Clocks[d] || !Rtc.RcFastInSleep || !Ledc.CountsRcFast)) continue;
             ulong divider = Divider(d);
-            foreach (var device in clocked[d])
+            foreach (var device in stands ? [Ledc] : clocked[d])
             {
                 if (device.NextDeadline is not ulong ticks) continue;
                 if (!device.KeepsDeadline) KeepsDeadlines = false;

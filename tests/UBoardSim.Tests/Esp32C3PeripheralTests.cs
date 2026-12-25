@@ -57,17 +57,17 @@ public class Esp32C3PeripheralTests
         peripherals.Write32(InSelect(SdaIn), 0x40 | 0x1F);
         Assert.Equal((-1, false), gpio.Signal(SdaIn));
         // Output: SIG_GPIO_OUT_IDX (128) is the pin's GPIO_OUT bit; the signal is 8 bits with its inversion in bit 8.
-        Assert.Equal(0x80u, gpio.OutputSignal(4));
-        peripherals.Write32(OutSelect(4), 0x100 | 45);
-        Assert.Equal(45u, gpio.OutputSignal(4));
-        Assert.True(gpio.OutputInverted(4));
+        Assert.Equal(0x80u, gpio.OutputSignal(3));
+        peripherals.Write32(OutSelect(3), 0x100 | 45);
+        Assert.Equal(45u, gpio.OutputSignal(3));
+        Assert.True(gpio.OutputInverted(3));
         // GPIO_OUT and GPIO_ENABLE drive the pin; GPIO_IN reads it back.
-        peripherals.Write32(OutSelect(4), 0x80);
-        peripherals.Write32(Gpio + 0x24, 1u << 4);
-        peripherals.Write32(Gpio + 0x08, 1u << 4);
-        Assert.Equal(1u << 4, peripherals.Read32(Gpio + 0x3C) & (1u << 4));
-        peripherals.Write32(Gpio + 0x0C, 1u << 4);
-        Assert.Equal(0u, peripherals.Read32(Gpio + 0x3C) & (1u << 4));
+        peripherals.Write32(OutSelect(3), 0x80);
+        peripherals.Write32(Gpio + 0x24, 1u << 3);
+        peripherals.Write32(Gpio + 0x08, 1u << 3);
+        Assert.Equal(1u << 3, peripherals.Read32(Gpio + 0x3C) & (1u << 3));
+        peripherals.Write32(Gpio + 0x0C, 1u << 3);
+        Assert.Equal(0u, peripherals.Read32(Gpio + 0x3C) & (1u << 3));
     }
 
     [Fact(DisplayName = "ESP32-C3: the pads start as a XIAO ESP32C3's did, GPIO9, 12 to 17, 20, and 21 pulled up; a free pin floats low; IO_MUX's pulls reach the pin")]

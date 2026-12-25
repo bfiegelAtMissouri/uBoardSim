@@ -34,7 +34,7 @@ namespace UBoardSim.Esp32.Network;
 /// This needs the program's symbol table (FluidNC's firmware.addrinfo, an ELF file, or the table kept for
 /// CircuitPython) and the driver interface of ESP-IDF 4.4 to 6.
 /// </summary>
-public sealed class WifiBridge
+public sealed partial class WifiBridge
 {
     /// <summary>ESP-IDF's wifi_interface_t values.</summary>
     public const uint StationInterface = 0, AccessPointInterface = 1;
@@ -212,6 +212,7 @@ public sealed class WifiBridge
         if (0 != stationList && null != station) hooks.Hook(stationList, ListStations);
         setMode = Optional("esp_wifi_set_mode");
         if (0 != setMode && null != accessPointLink) hooks.Hook(setMode, SetMode);
+        HookEspNow(Optional);
         hooks.Hook(register, Register);
         hooks.Hook(transmit, Transmit);
         if (0 != transmitByReference) hooks.Hook(transmitByReference, Transmit);
@@ -262,6 +263,7 @@ public sealed class WifiBridge
         chip.OnReboot(() =>
         {
             hooks.Clear();
+            EndEspNow();
             LeaveNetwork();
             LoseStations();
             pending.Clear();
@@ -364,8 +366,8 @@ public sealed class WifiBridge
             }
         }
         // A timeout of 0 waits for ever, and its caller does not expect to be woken without a message.
-        if (stackMailbox == context.Arguments[0] && LongestWaitMilliseconds < context.Arguments[2])
-            context.Arguments[2] = LongestWaitMilliseconds;
+        if (stackMailbox == context.Arguments[0] && StackWaitMilliseconds < context.Arguments[2])
+            context.Arguments[2] = StackWaitMilliseconds;
     }
 
     // esp_event_handler_register(base, ...) and the others: the address of the string "WIFI_EVENT" is the base.
@@ -575,10 +577,10 @@ public sealed class WifiBridge
     {
         while (0 < pending.Count)
         {
-            int next = pending.FindIndex(entry => entry.At <= Now);
-            if (0 > next) yield break;
-            var tell = pending[next].Tell;
-            pending.RemoveAt(next);
+            var next = pending.MinBy(entry => entry.At);
+            if (next.At > Now) yield break;
+            var tell = next.Tell;
+            pending.Remove(next);
             foreach (var request in tell(context)) yield return request;
         }
     }

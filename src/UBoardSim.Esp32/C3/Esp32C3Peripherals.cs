@@ -95,7 +95,9 @@ public sealed class Esp32C3Peripherals
     /// <summary>The GPIO matrix, with GPIO_STRAP as a XIAO ESP32C3 read it after a normal boot from flash (0x08;
     /// tools/measurements/c3_audit). A floating pin reads low, as the XIAO's free pins did with no pull
     /// (tools/measurements/c3_pads).</summary>
-    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C3) { StrapPins = [(9, 3), (8, 2)], FloatingHigh = false, ReadsInputEnable = true, PullDownWins = true };
+    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C3) { StrapPins = [(9, 3), (8, 2)], FloatingHigh = false,
+        // 22 ms: six pins of a XIAO ESP32C3 held 7 to 240 ms (tools/measurements/floating_pins).
+        FloatingHold = 3000, PinFilterClocks = 1.5, ReadsInputEnable = true, PullDownWins = true };
     public readonly RtcControl Rtc;
     public readonly Efuse Efuse;
     public readonly Esp32C3SystemRegisters System = new();
@@ -211,6 +213,7 @@ public sealed class Esp32C3Peripherals
         0xF8 => 0x130,
         0x100 => 0x138,
         0x104 => 0x13C,
+        0x110 => RtcControl.DeepSleepPins,
         _ => null,
     };
 
@@ -245,6 +248,7 @@ public sealed class Esp32C3Peripherals
         // GPIO_IN reads the LEDC channels' waves on the pins the matrix routes them to, as a XIAO ESP32C3 read its
         // own LEDC output back (tools/measurements/c3_audit).
         Ledc.Connect(Gpio);
+        Ledc.TickHz = () => ApbHz;
         // The UARTs' lines: TX through the matrix, or UART0's through GPIO21's IO MUX function 0; RX through the matrix,
         // or UART0's from GPIO20's IO MUX function 0 when U0RXD does not come through the matrix.
         Gpio.ConnectSignal(Uart0Signal, () => Uart[0].TxLevel);
@@ -270,8 +274,7 @@ public sealed class Esp32C3Peripherals
         }
         Uart[0].RxLine = () => Gpio.InputSignal(Uart0Signal);
         Uart[1].RxLine = () => Gpio.InputSignal(Uart1Signal);
-        Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? Uart0Signal
-            : 2 != MuxFunction(pin) ? null : pin switch { 2 => SpiMisoSignal, 4 => SpiHoldSignal, 5 => SpiProtectSignal, 6 => SpiClockSignal, 7 => SpiMosiSignal, 10 => SpiSelectSignal, _ => null };
+        Gpio.DirectOutput = FunctionSignal;
         Gpio.DirectInput = signal => Uart0Signal == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin
             : signal switch { SpiMisoSignal => (int?)2, SpiMosiSignal => 7, SpiHoldSignal => 4, SpiProtectSignal => 5, SpiClockSignal => 6, SpiSelectSignal => 10, _ => null } is int pin && 2 == MuxFunction(pin) ? pin : null;
         // SPI's and the RMT's lines, whose edges come faster than the chip's rounds: each is reported with its age.
@@ -293,6 +296,7 @@ public sealed class Esp32C3Peripherals
         I2s.Connect(Gpio, new(13, 14, 15, 16, 17, 15, 12, 59));
         SigmaDelta.Connect(Gpio);
         SigmaDelta.ApbHz = () => ApbHz;
+        Gpio.FilterClockTicks = () => (double)ReferenceHz / ApbHz;
         Entry[] entries =
         [
             new(0x00, "UART0", Uart[0], [SourceUart0]),
@@ -343,12 +347,18 @@ public sealed class Esp32C3Peripherals
         {
             Rmt.Model.Edge(Gpio, pin, level);
             I2s.PinChanged(Gpio, pin);
-            Rtc.PinChanged();
+            Rtc.PinChanged(pin, level);
             I2c.FollowLines(Gpio.EdgeAge);
             Spi2.FollowSlave(Gpio.EdgeAge);
             Twai.FollowLine(Gpio.EdgeAge);
         };
         Rtc.PinLevel = Gpio.Level;
+        Rtc.PinWakes = () => Gpio.Wakes;
+        Rtc.UartWakeups = new Dictionary<uint, UartWakeup>
+        {
+            [RtcControl.WakeUart0] = new(Gpio, Uart[0], (int)Uart0Signal, RtcControl.WakeUart0, UartWakeup.ByThreshold(Uart[0])),
+            [RtcControl.WakeUart1] = new(Gpio, Uart[1], (int)Uart1Signal, RtcControl.WakeUart1, UartWakeup.ByThreshold(Uart[1])),
+        };
         foreach (var group in TimerGroup) group.ResetRequested = Rtc.RequestReset;
         clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
@@ -421,6 +431,24 @@ public sealed class Esp32C3Peripherals
         return null;
     }
 
+    /// <summary>The output signal that a pin's IO MUX function carries: null for the GPIO matrix's (function 1, and function 0 of the pins
+    /// without another use), and none for JTAG's and the flash's pins and the functions that do not exist.</summary>
+    uint? FunctionSignal(int pin) => (pin, MuxFunction(pin)) switch
+    {
+        (_, 1) or (<= 3 or >= 8 and <= 10 or 18 or 19, 0) => null,
+        (Uart0TxPin, 0) => Uart0Signal,
+        (2, 2) => SpiMisoSignal,
+        (4, 2) => SpiHoldSignal,
+        (5, 2) => SpiProtectSignal,
+        (6, 2) => SpiClockSignal,
+        (7, 2) => SpiMosiSignal,
+        (10, 2) => SpiSelectSignal,
+        _ => Gpio.NoSignal,
+    };
+
+    /// <summary>A CPU reset clears the permission control registers (SENSITIVE), their locks among them, as ESP-IDF's start-up expects.</summary>
+    public void UnlockPermissions() => generic.Remove(0xC1);
+
     RegRam Generic(uint block)
     {
         if (!generic.TryGetValue(block, out var ram)) generic[block] = ram = new RegRam();
@@ -471,6 +499,7 @@ public sealed class Esp32C3Peripherals
     /// ticks its clock gained.</summary>
     public void Tick(ulong reference)
     {
+        Gpio.PassTime(reference);
         Gpio.Collect();
         for (int d = 0; Clocks.Length > d; ++d)
         {
@@ -479,8 +508,12 @@ public sealed class Esp32C3Peripherals
             ulong ticks = pendingTicks[d] / divider;
             if (0 == ticks) continue;
             pendingTicks[d] -= ticks * divider;
-            // In sleep only the RTC slow clock runs.
-            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d]) continue;
+            // In sleep only the RTC slow clock runs, and LEDC on the fast RC oscillator while that is kept on.
+            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d])
+            {
+                if (ClockDomain.Apb == Clocks[d] && Rtc.RcFastInSleep && Ledc.CountsRcFast) Ledc.Tick(ticks);
+                continue;
+            }
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
         Gpio.Deliver();
@@ -491,12 +524,13 @@ public sealed class Esp32C3Peripherals
     /// <summary>Reference ticks until the earliest device deadline, or null if no device has one.</summary>
     public ulong? CyclesUntilDeadline()
     {
-        ulong? best = null;
+        ulong? best = Gpio.FilterDeadline;
         for (int d = 0; Clocks.Length > d; ++d)
         {
-            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d]) continue;
+            bool stands = Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d];
+            if (stands && (ClockDomain.Apb != Clocks[d] || !Rtc.RcFastInSleep || !Ledc.CountsRcFast)) continue;
             ulong divider = Divider(d);
-            foreach (var device in clocked[d])
+            foreach (var device in stands ? [Ledc] : clocked[d])
             {
                 if (device.NextDeadline is not ulong ticks) continue;
                 ulong cycles = ulong.MaxValue / divider <= ticks ? ulong.MaxValue : (0 < ticks ? ticks - 1 : 0) * divider;

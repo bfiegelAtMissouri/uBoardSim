@@ -135,7 +135,7 @@ public sealed class Esp32C3SystemRegisters : EspDevice
         [
             (0x04, 0x0000_00C0), (0x08, 0x0000_000C), (0x0C, 0x0000_0001), (0x10, 0xF9C1_E06F), (0x1C, 0x0000_01FE),
             (0x20, 0x0000_00FF), (0x24, 0x0200_1001), (0x38, 0x0000_0001), (0x3C, 0x0000_0001), (0x40, 0x0000_0005),
-            (0x48, 0x7FF0_0000), (0x54, 0x0000_0001), (0x58, 0x0000_0001), (0x5C, 0x0000_0003), (0x60, 0x0000_0003),
+            (0x48, 0x7FF0_0000), (0x4C, uint.MaxValue), (0x54, 0x0000_0001), (0x58, 0x0000_0001), (0x5C, 0x0000_0003), (0x60, 0x0000_0003),
             (0x64, 0x0000_0003), (0x68, 0x0000_0003),
         ];
         foreach (var (offset, value) in resets) Ram.Set(offset, value);
@@ -157,10 +157,24 @@ public sealed class Esp32C3SystemRegisters : EspDevice
             if (0 != (value & 1)) softwareInterrupts |= 1u << bit;
             else softwareInterrupts &= ~(1u << bit);
         }
+        if (RtcCrcConfig == offset)
+        {
+            (uint config, uint? crc) = RtcMemoryCrc.Write(value, Ram.Read(offset), RtcMemory);
+            Ram.Set(offset, config);
+            if (crc is uint sum) Ram.Set(offset + 4, sum);
+            return WriteEffect.None;
+        }
+        if (RtcCrcConfig + 4 == offset) return WriteEffect.None;
         Ram.Set(offset, value);
         if (offset is >= ClockEnable0 and <= ClockEnable0 + 0xC or RsaPower) GatesChanged?.Invoke();
         return WriteEffect.None;
     }
+
+    /// <summary>The RTC fast memory, for its checksum.</summary>
+    public byte[] RtcMemory { get; set; } = new byte[8192];
+
+    // SYSTEM_RTC_FASTMEM_CONFIG, followed by SYSTEM_RTC_FASTMEM_CRC.
+    const uint RtcCrcConfig = 0x48;
 
     // SYSTEM_PERIP_CLK_EN0 and 1, SYSTEM_PERIP_RST_EN0 and 1, and SYSTEM_RSA_PD_CTRL.
     const uint ClockEnable0 = 0x10, RsaPower = 0x38;
@@ -291,6 +305,21 @@ public sealed class Esp32C3CoreCsrs(Func<ulong> activeCycles, int triggers = 8) 
     uint countBase;
     ulong cyclesBase = activeCycles();
 
+    /// <summary>The dedicated GPIO's outputs (GPIO_OUT) and their enables (GPIO_OEN), a bit for each signal.</summary>
+    public uint GpioOutput => gpioOut;
+
+    /// <inheritdoc cref="GpioOutput"/>
+    public uint GpioEnables => gpioEnable;
+
+    /// <summary>The levels of the dedicated GPIO's inputs.</summary>
+    public Func<uint> GpioInput { get; set; } = () => 0;
+
+    /// <summary>Called with the dedicated GPIO's signals whose output or enable a write changed.</summary>
+    public Action<uint> GpioChanged { get; set; } = _ => { };
+
+    /// <summary>Called just before a write changes the dedicated GPIO's outputs or enables.</summary>
+    public Action GpioChanging { get; set; } = () => { };
+
     public bool Implements(int number) => number is UserStatus or Tselect or Tdata1 or Tdata2 or Tcontrol
         or >= Mpcer and <= Mpccr or >= Mpcer + UserAliasOffset and <= Mpccr + UserAliasOffset
         or >= GpioEnable and <= GpioOut;
@@ -312,6 +341,15 @@ public sealed class Esp32C3CoreCsrs(Func<ulong> activeCycles, int triggers = 8) 
         cyclesBase = activeCycles();
     }
 
+    void Change(ref uint register, uint value)
+    {
+        uint changed = register ^ value;
+        if (0 == changed) return;
+        GpioChanging();
+        register = value;
+        GpioChanged(changed);
+    }
+
     public uint Read(int number, uint operand)
     {
         if (Mpcer + UserAliasOffset <= number && Mpccr + UserAliasOffset >= number) number -= UserAliasOffset;
@@ -321,7 +359,7 @@ public sealed class Esp32C3CoreCsrs(Func<ulong> activeCycles, int triggers = 8) 
             Mpcmr => mode,
             Mpccr => Count,
             GpioEnable => gpioEnable,
-            GpioIn => 0,
+            GpioIn => GpioInput(),
             GpioOut => gpioOut,
             Tselect => triggerSelect,
             Tdata1 => (triggerData1[triggerSelect] & 0x0FFF_FFFF) | (2u << 28),
@@ -345,8 +383,8 @@ public sealed class Esp32C3CoreCsrs(Func<ulong> activeCycles, int triggers = 8) 
                 mode = value & 3;
                 break;
             case Mpccr: Rebase(value); break;
-            case GpioEnable: gpioEnable = value & 0xFF; break;
-            case GpioOut: gpioOut = value & 0xFF; break;
+            case GpioEnable: Change(ref gpioEnable, value & 0xFF); break;
+            case GpioOut: Change(ref gpioOut, value & 0xFF); break;
             case Tselect: triggerSelect = triggers > value ? value : triggerSelect; break;
             case Tdata1: triggerData1[triggerSelect] = value; break;
             case Tdata2: triggerData2[triggerSelect] = value; break;

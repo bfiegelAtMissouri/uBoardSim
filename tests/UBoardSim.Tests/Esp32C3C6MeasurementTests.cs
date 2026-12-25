@@ -17,9 +17,8 @@ public partial class Esp32C3C6MeasurementTests
 {
     const string Boards = "ESP32-C3 and ESP32-C6: ";
 
-    /// <summary>What a sketch prints from its name to "end" on a simulated chip.</summary>
-    /// <param name="followed">The pins whose every edge counts, a bit for each, as those wired on the breadboard do.</param>
-    static string[] Run(string chip, string sketch, double seconds = 30, ulong followed = 0)
+    /// <summary>What a simulated chip prints up to "end", or in the time given.</summary>
+    static string Printed(string chip, string sketch, double seconds, ulong followed = 0)
     {
         string romVariable = $"UBOARDSIM_ESP32{chip.ToUpperInvariant()}_ROM_ELF";
         string? rom = Environment.GetEnvironmentVariable(romVariable), folder = Environment.GetEnvironmentVariable("UBOARDSIM_C3_C6_SKETCHES");
@@ -66,8 +65,13 @@ public partial class Esp32C3C6MeasurementTests
             }
             printed = c6.UsbConsole.ToString();
         }
-        return [.. printed.Split('\n').Select(line => line.TrimEnd()).SkipWhile(line => sketch != line).TakeWhile(line => "end" != line)];
+        return printed;
     }
+
+    /// <summary>What a sketch prints from its name to "end" on a simulated chip.</summary>
+    /// <param name="followed">The pins whose every edge counts, a bit for each, as those wired on the breadboard do.</param>
+    static string[] Run(string chip, string sketch, double seconds = 30, ulong followed = 0) =>
+        [.. Printed(chip, sketch, seconds, followed).Split('\n').Select(line => line.TrimEnd()).SkipWhile(line => sketch != line).TakeWhile(line => "end" != line)];
 
     static string Printout(string chip, string more = "") =>
         $"measured_{more}{chip switch { "c3" => "xiao_esp32c3", "c6" => "esp32c6", _ => "feather_esp32s3_tft" }}.txt";
@@ -203,6 +207,62 @@ public partial class Esp32C3C6MeasurementTests
         Compare([.. board.Where(line => !Long(line))], [.. simulated.Where(line => !Long(line))], _ => 3, Apart);
         // Lengths as the CPU's loop sees them.
         Compare([.. board.Where(Long)], [.. simulated.Where(Long)], cycles => 60 + cycles / 60, Apart);
+    }
+
+    [Theory(DisplayName = Boards + "pins that nothing drives any more keep reading high for a while, and never rise from low")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void FloatingPins(string chip)
+    {
+        // The pins' own times differ by up to 50 times; the simulator gives them all one.
+        string[] simulated = Run(chip, "FloatingPins");
+        Assert.Equal(FeatherMeasurement.Printed("floating_pins", Printout(chip)).SkipWhile(line => "FloatingPins" != line).TakeWhile(line => "end" != line).Count(), simulated.Length);
+        Assert.All(simulated.Skip(1), line => Assert.Matches(@"^GPIO\d+: \d{5} \d{5} - -$", line));
+    }
+
+    [Theory(DisplayName = Boards + "a UART on one open-drain pin hears itself from its first byte, as Espressif's example does on the boards")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void OneWireUart(string chip) => Assert.Contains("Received back: \"ONEWIRE\" -> one-wire OK", Printed(chip, "OneWire_UART_Demo", 2));
+
+    [Fact(DisplayName = "ESP32-C3: the checksum of the RTC memory is the real one's, for each place and length")]
+    public void RtcMemoryChecksum() =>
+        Compare([.. FeatherMeasurement.Printed("esp_rtc_crc", Printout("c3")).SkipWhile(line => "RtcCrc" != line)], Run("c3", "RtcCrc"), _ => 0, line => line.EndsWith(" cycles"));
+
+    [Theory(DisplayName = Boards + "light sleeps end by the timer, a pin, and a UART's edges, sleeps whose wakeup is there are refused, and deep sleeps wake, as on the boards")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void SleepWays(string chip)
+    {
+        // The slow clock is each chip's own, as is what its SRAM keeps. The boards were reset over USB, the simulator is switched on.
+        static string[] Lines(IEnumerable<string> lines) => [.. lines.SkipWhile(line => "SleepWays" != line).Select(line =>
+            Regex.Replace(line.Replace("start 1: reset cause 21, esp_reset_reason 11", "start 1: reset cause 1, esp_reset_reason 1"), "SRAM (?!c0de)[0-9a-f]{8}", "SRAM lost"))];
+        // Codes, causes, and levels are the same; a wave of the chip's own oscillator ends the sleeps by pin and UART. The boot is up to 11 %
+        // shorter, and the C6's third start waits for the charge of a pin that a deep sleep leaves without its pull-up.
+        string[] board = Lines(FeatherMeasurement.Printed("c3_c6_sleep", Printout(chip))), simulated = Lines(Run(chip, "SleepWays", 25));
+        static bool Start(string line) => line.StartsWith("  GPIO_OUT");
+        Compare([.. board.Where(line => !Start(line))], [.. simulated.Where(line => !Start(line))], n => 200 < n ? Math.Max(120, n / 80) : 0,
+            line => line.StartsWith("slow clock") || "c3" == chip && line.StartsWith("deep sleep with its pin's level there"));
+        Compare([.. board.Where(Start)], [.. simulated.Where(Start)], n => n / 9, line => line.Contains(" 51093 us after"));
+    }
+
+    [Theory(DisplayName = Boards + "the dedicated GPIO drives and reads a pin, and the glitch filters drop the pulses that the real ones' do")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void FastGpio(string chip)
+    {
+        // Without a filter, a pulse of one CPU cycle reaches the C3's status nearly always and the C6's never.
+        static string[] Lines(IEnumerable<string> lines) => [.. lines.SkipWhile(line => "FastGpio" != line).Select(line => Regex.Replace(line, "^no filter: 1=[0-9]+", "no filter:"))];
+        Compare(Lines(FeatherMeasurement.Printed("c3_c6_fast_gpio", Printout(chip))), Lines(Run(chip, "FastGpio", 4)), n => 1000 < n ? n / 100 : 0);
+    }
+
+    [Fact(DisplayName = "ESP32-C3: a program sleeps deeply, wakes by the timer, and counts its boots in the RTC memory")]
+    public void DeepSleep()
+    {
+        string printed = Printed("c3", "TimerWakeUp", 14);
+        Assert.Contains("rst:0x5 (DSLEEP)", printed);
+        Assert.Contains("Boot number: 3", printed);
+        Assert.Contains("Wakeup caused by timer", printed);
     }
 
     [Theory(DisplayName = Boards + "the pads' input enable, inversions, pulls, and hold, the sigma-delta modulator's density, and I2S's standard formats and PDM levels are the real ones'")]
