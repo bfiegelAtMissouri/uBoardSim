@@ -99,6 +99,9 @@ public sealed partial class UsbOtg : EspDevice, IUsbFunction
         Pending = true;
     }
 
+    /// <summary>Pulls the cable out.</summary>
+    public void Detach() => Host = null;
+
     void ResetRegisters()
     {
         gusbcfg = 5u << 10;

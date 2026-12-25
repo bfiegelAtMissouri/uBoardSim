@@ -299,7 +299,7 @@ public static class ModuleCatalog
                 [],
                 "Between a bare RP2040's or RP2350's XIN and XOUT, with a capacitor of about 15 to 33 pF from each lead to GND and, on Raspberry Pi's " +
                 "own designs, 1 kΩ in series at XOUT. Their USB and most of their programs need 12 MHz. The capacitors are not " +
-                "simulated: without them a real crystal starts badly or runs off its frequency. An ATmega's or ATtiny's crystal is a " +
+                "simulated: without them a real crystal starts badly or runs off its frequency. A bare ESP32-S3, C3, or C6 needs 40 MHz between XTAL_N and XTAL_P. An ATmega's or ATtiny's crystal is a " +
                 "setting of the chip; this part does nothing there.")
             {
                 Settings = new Dictionary<string, object> { [Simulation.CircuitSimulation.CrystalHertzParam] = 12e6 },
@@ -310,14 +310,14 @@ public static class ModuleCatalog
                 "Winbond's serial flash, on any microcontroller's SPI pins: /CS to a digital pin, CLK to SCK, DI to MOSI, DO to MISO. A bare " +
                 "RP2040 or RP2350 keeps its program in one: wire /CS to QSPI_SS, CLK to QSPI_SCLK, DI to QSPI_SD0, DO to " +
                 "QSPI_SD1, /WP to QSPI_SD2, and /HOLD to QSPI_SD3, VCC to 3.3 V, and GND to GND. The program you load for the microcontroller " +
-                "goes into this chip then. More than 4.6 V on VCC damages a real one, and so do 5 V signals: an Uno needs a level shifter.")
+                "goes into this chip then. On a bare ESP32-S3, C3, or C6: /CS to SPICS0, CLK to SPICLK, DI to SPID, DO to SPIQ, /WP to SPIWP, /HOLD to SPIHD, and VCC to VDD_SPI. More than 4.6 V on VCC damages a real one, and so do 5 V signals: an Uno needs a level shifter.")
             {
                 Settings = new Dictionary<string, object> { [Simulation.CircuitSimulation.FlashMegabytesParam] = 4.0 },
             },
             new(Row(Simulation.CircuitSimulation.UsbConnector, "USB connector breakout, to this computer", "Power", "VBUS", "D-", "D+", "GND"),
                 [new ControlSpec(Simulation.CircuitSimulation.PluggedInParam, "Cable plugged in", ControlKind.Toggle, 1)],
-                "A USB cable from the computer: 5 V on VBUS, and the data lines for a bare RP2040 or RP2350. Wire D+ to USB_DP and D- to USB_DM, each " +
-                "through a 27 Ω resistor. Those chips need 3.3 V, so put a regulator (an LD1117V33) after VBUS. The Serial Monitor is then the " +
+                "A USB cable from the computer: 5 V on VBUS, and the data lines for a bare chip. On an RP2040 or RP2350, wire D+ to USB_DP and D- to USB_DM, each " +
+                "through a 27 Ω resistor; on an ESP32, to its two USB GPIOs, which its properties name. Those chips need 3.3 V, so put a regulator (an LD1117V33) after VBUS. The Serial Monitor is then the " +
                 "chip's USB serial port. With the cable out, VBUS is 0 V."),
             new(Row(Simulation.CircuitSimulation.LithiumBattery, "Lithium polymer battery, 3.7 V", "Power", "+", "-"),
                 [

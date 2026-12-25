@@ -4,6 +4,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using UBoardSim.Circuit.Boards;
+using UBoardSim.Esp32.Firmware;
 
 namespace UBoardSim.App;
 
@@ -34,6 +35,9 @@ public static class DebugSetup
         EspParts.XiaoEsp32C6 => new("riscv32-esp-elf-gdb", "esp32", "riscv32-esp-elf-gdb", "esp32:esp32:XIAO_ESP32C6"),
         EspParts.FeatherS3Tft => new("xtensa-esp32s3-elf-gdb", "esp32", "xtensa-esp-elf-gdb", "esp32:esp32:adafruit_feather_esp32s3_tft"),
         EspParts.FeatherS3ReverseTft => new("xtensa-esp32s3-elf-gdb", "esp32", "xtensa-esp-elf-gdb", "esp32:esp32:adafruit_feather_esp32s3_reversetft"),
+        var bare when BareEspChip.Of(bare) is { } chip => EspChip.Esp32S3 == chip.Kind
+            ? new("xtensa-esp32s3-elf-gdb", "esp32", "xtensa-esp-elf-gdb", "esp32:esp32:esp32s3")
+            : new("riscv32-esp-elf-gdb", "esp32", "riscv32-esp-elf-gdb", EspChip.Esp32C3 == chip.Kind ? "esp32:esp32:esp32c3" : "esp32:esp32:esp32c6"),
         EspParts.NanoEsp32 => new("xtensa-esp32s3-elf-gdb", "esp32", "xtensa-esp-elf-gdb", "esp32:esp32:nano_nora"),
         _ => new("avr-gdb", "", "", ""),
     };

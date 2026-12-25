@@ -22,6 +22,7 @@ How each board, chip, and part of the parts list behaves in a design. [The app](
   - [The USI](#the-usi)
   - [RP2040, a virtual DIP](#rp2040-a-virtual-dip)
   - [RP2350, a virtual DIP](#rp2350-a-virtual-dip)
+  - [ESP32-S3, ESP32-C3, and ESP32-C6, virtual DIPs](#esp32-s3-esp32-c3-and-esp32-c6-virtual-dips)
 - [Parts catalog](#parts-catalog)
 - [Potentiometers and pushbuttons](#potentiometers-and-pushbuttons)
 - [Contact bounce](#contact-bounce)
@@ -387,6 +388,31 @@ does, with these differences:
 DVDD can also come from a 1.1 V supply, with VREG_LX open and VREG_FB at GND. The core draws 14 mA. A program that unlocks the regulator (POWMAN's VREG_CTRL) sets
 the voltage with VREG, up to 1.30 V, or more with the limit off; releasing the output resets the chip once DVDD has fallen to the brown-out detector's level (BOD).
 VREG_LX is driven at the average of its square wave, so the logic analyzer shows a steady voltage there. The RP2350 has no TESTEN pin.
+
+### ESP32-S3, ESP32-C3, and ESP32-C6, virtual DIPs
+
+These chips are made only in a QFN-56 (7 by 7 mm), a QFN-32, and a QFN-40 (both 5 by 5 mm). Each is a virtual DIP as the RP2040 is: the first half of its pins along
+one side, the second along the other, and the ground pad at the end of both. A name with _2 is the package's second pin of that name. They are the variants without
+flash inside, and the ESP32-S3 has no PSRAM. **File > Examples > ESP32-S3 chip** has the circuit. In Arduino, build for Espressif's "ESP32S3 Dev Module", "ESP32C3 Dev
+Module", or "ESP32C6 Dev Module".
+
+What a module or a board has around the chip is the design's to supply (`CircuitSimulation.BareEsp.cs`, `BareEspChip.cs`):
+
+| Pins | What the chip needs there |
+|:--|:--|
+| The supplies: VDD3P3 (two pins), VDD3P3_RTC, VDD3P3_CPU, and VDDA (two) on the S3 and C3; VDDA3P3 (two), VDDPST1, VDDPST2, VDDA1, and VDDA2 on the C6 | 3.0 to 3.6 V on every one. The pads drive this voltage. |
+| GND | 0 V. |
+| CHIP_PU (CHIP_EN on the C3) | Nothing pulls it up inside. The chip starts when it reaches 0.75 of the supply and is in reset below 0.25 of it. With the recommended 10 kΩ to 3.3 V and 1 µF to GND, that is 14 ms after the power. |
+| XTAL_N, XTAL_P | A 40 MHz crystal, with or without a series resistor at XTAL_P. The chips work with no other frequency; with one, or with no crystal, the simulator does not start them. |
+| SPICS0, SPICLK, SPID, SPIQ, SPIWP, SPIHD | A W25Q flash: /CS, CLK, DI, DO, /WP, and /HOLD. The program goes into it. Without one of the first four the flash does not answer, and the boot ROM keeps trying. The last two are used only in the QIO mode; the simulator runs a QIO program without them and says that a real chip would not. |
+| VDD_SPI | An output, which can supply the flash: the voltage of VDD3P3_RTC behind 14 Ω on the S3, of VDD3P3_CPU behind 7.5 Ω on the C3, and of VDDPST2 behind 3 Ω on the C6. On the S3, GPIO45 high at reset makes it 1.8 V, too low for a W25Q. |
+| The USB pins: GPIO19 (D-) and GPIO20 (D+) on the S3, GPIO18 and GPIO19 on the C3, GPIO12 and GPIO13 on the C6 | For USB, the USB connector's D- and D+. |
+| The boot pin: GPIO0 on the S3, GPIO9 on the C3 and C6 | Low at reset selects the download mode, in which the program does not run. On the C3 and C6, GPIO8 must be high then. |
+
+The Serial Monitor is the chip's USB port where a USB connector is on its USB pins, and otherwise UART0, as a USB serial adapter on U0TXD and U0RXD would show it. Every
+other GPIO is on its pin, some under another name (MTCK, U0TXD, XTAL_32K_P); the chip's properties list them. Wi-Fi and Bluetooth work as on the boards (not on the C6), with
+nothing on LNA_IN; a real chip needs an antenna and its matching parts there. As with the RP2040, the signals to the flash, the crystal, and USB do not go through the circuit, and
+missing capacitors are not reported.
 
 ## Parts catalog
 

@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using UBoardSim.Circuit;
+using UBoardSim.Circuit.Boards;
+using UBoardSim.Circuit.Simulation;
+
+namespace UBoardSim.Tests;
+
+/// <summary>
+/// A bare ESP32-S3, C3, or C6 on the breadboard with the circuit its hardware design guidelines ask for: 3.3 V, a pull-up and capacitor on its
+/// enable pin, a 40 MHz crystal, and a flash chip on VDD_SPI. The tests that run one need the mask ROMs and UBOARDSIM_ESP_CHIP_SKETCHES, a folder with
+/// tests/Sketches/EspChipCheck built for Espressif's development modules: s3, c3, and c6 with Serial on UART0; s3usb, c3usb, and c6usb with
+/// it on the USB Serial/JTAG controller; and s3tiny with it on TinyUSB. They are skipped without them.
+/// </summary>
+public class EspChipCircuitTests
+{
+    private static readonly PartLibrary Library = PartLibrary.Builtin();
+
+    private static BareEspChip Chip(string name) => BareEspChip.All.Single(chip => name == chip.Name);
+
+    private static IEnumerable<(string From, string To)> Wiring(BareEspChip chip, bool usb)
+    {
+        foreach (string pin in chip.Supplies) yield return ("reg.OUT", $"u1.{pin}");
+        foreach (var wire in new (string From, string To)[]
+                 {
+                     ("supply.VBUS", "reg.IN"), ("supply.GND", "reg.GND"), ("supply.GND", "u1.GND"),
+                     ("reg.OUT", "ren.1"), ("ren.2", $"u1.{chip.Enable}"), ($"u1.{chip.Enable}", "cen.1"), ("cen.2", "u1.GND"),
+                     ("y1.1", "u1.XTAL_N"), ("y1.2", "u1.XTAL_P"),
+                     ("flash./CS", "u1.SPICS0"), ("flash.CLK", "u1.SPICLK"), ("flash.DI", "u1.SPID"), ("flash.DO", "u1.SPIQ"), ("flash./WP", "u1.SPIWP"),
+                     ("flash./HOLD", "u1.SPIHD"), ("flash.VCC", "u1.VDD_SPI"), ("flash.GND", "u1.GND"),
+                     ("u1.GPIO10", "rl.1"), ("rl.2", "led1.A"), ("led1.K", "u1.GND"),
+                     ("reg.OUT", "high.1"), ("high.2", "u1.GPIO3"), ("u1.GPIO3", "low.1"), ("low.2", "u1.GND"),
+                     ($"u1.{chip.Enable}", "reset.1"), ("reset.3", "u1.GND"), ($"u1.{chip.Boot}", "boot.1"), ("boot.3", "u1.GND"),
+                 })
+        {
+            yield return wire;
+        }
+        // The download mode needs GPIO8 high on these.
+        if ("GPIO9" == chip.Boot)
+        {
+            yield return ("reg.OUT", "r8.1");
+            yield return ("r8.2", "u1.GPIO8");
+        }
+        if (!usb) yield break;
+        yield return ("supply.D+", $"u1.{chip.UsbPlus}");
+        yield return ("supply.D-", $"u1.{chip.UsbMinus}");
+    }
+
+    private static Project Design(BareEspChip chip, bool usb = false, Func<(string From, string To), bool>? without = null, double crystal = 40e6)
+    {
+        var project = new Project();
+        int x = 0;
+        void Add(string id, string type, string? name = null, double value = 0)
+        {
+            var part = new PartInstance { Id = id, Type = type, X = x += 100, Y = 0 };
+            if (Library.Definition(type).FlexibleLeads)
+            {
+                var pins = Library.Definition(type).Pins;
+                part.Legs = new() { [pins[0].Name] = new(x, 0), [pins[1].Name] = new(x + 10, 0) };
+            }
+            if (null != name) part.Params = new() { [name] = Project.Value(value) };
+            project.Parts.Add(part);
+        }
+        Add("u1", chip.Type);
+        Add("supply", CircuitSimulation.UsbConnector);
+        Add("reg", "reg-ld1117v33");
+        Add("y1", CircuitSimulation.Crystal, CircuitSimulation.CrystalHertzParam, crystal);
+        Add("flash", CircuitSimulation.QspiFlashChip);
+        Add("ren", "resistor", "ohms", 10_000);
+        Add("cen", "capacitor", "farads", 1e-6);
+        Add("rl", "resistor", "ohms", 330);
+        Add("high", "resistor", "ohms", 10_000);
+        Add("low", "resistor", "ohms", 10_000);
+        Add("r8", "resistor", "ohms", 10_000);
+        Add("led1", "led");
+        Add("reset", "pushbutton");
+        Add("boot", "pushbutton");
+        foreach (var wire in Wiring(chip, usb).Where(wire => null == without || !without(wire)))
+        {
+            project.Wires.Add(new Wire { From = wire.From, To = wire.To });
+        }
+        return project;
+    }
+
+    private static CircuitSimulation Run(Project project, string sketch)
+    {
+        string? folder = Environment.GetEnvironmentVariable("UBOARDSIM_ESP_CHIP_SKETCHES");
+        Assert.SkipUnless(null != folder && Directory.Exists(folder), "UBOARDSIM_ESP_CHIP_SKETCHES does not name the folder of built sketches.");
+        project.Part("u1").Program = Path.Combine(folder!, sketch, "EspChipCheck.ino.merged.bin");
+        byte[] rom = Rom(project.Part("u1").Type);
+        var simulation = new CircuitSimulation(project, Library, espFirmware: _ => rom);
+        simulation.PowerOn();
+        return simulation;
+    }
+
+    private static byte[] Rom(string type)
+    {
+        string variable = BareEspChip.Of(type)!.Name switch
+        {
+            "ESP32-S3" => "UBOARDSIM_ESP32S3_ROM_ELF",
+            "ESP32-C3" => "UBOARDSIM_ESP32C3_ROM_ELF",
+            _ => "UBOARDSIM_ESP32C6_ROM_ELF",
+        };
+        string? path = Environment.GetEnvironmentVariable(variable);
+        Assert.SkipUnless(null != path && File.Exists(path), $"{variable} does not name the mask ROM.");
+        return File.ReadAllBytes(path!);
+    }
+
+    private static int Blinks(CircuitSimulation simulation, int milliseconds)
+    {
+        var led = simulation.Part<LedState>("led1");
+        bool was = led.IsOn;
+        int changes = 0;
+        for (int step = 0; milliseconds > step; ++step)
+        {
+            simulation.RunMilliseconds(1);
+            if (was != led.IsOn) ++changes;
+            was = led.IsOn;
+        }
+        return changes;
+    }
+
+    [Theory(DisplayName = "Bare ESP32: the package's pins in order, and its ground pad at the end of both sides; the title says it is a virtual DIP")]
+    [InlineData("ESP32-S3", 56, "LNA_IN 1, CHIP_PU 4, GPIO0 5, GPIO14 19, VDD3P3_RTC 20, GPIO20 26, SPICS1 28, VDD_SPI 29, SPICS0 32, SPID 35, GPIO38 43, VDD3P3_CPU 46, U0TXD 49, XTAL_P 54, VDDA_2 56")]
+    [InlineData("ESP32-C3", 32, "LNA_IN 1, GPIO2 6, CHIP_EN 7, VDD3P3_RTC 11, GPIO10 16, VDD3P3_CPU 17, VDD_SPI 18, SPIQ 24, GPIO19 26, U0TXD 28, XTAL_P 30, VDDA_2 32")]
+    [InlineData("ESP32-C6", 40, "ANT 1, CHIP_PU 4, VDDPST1 5, GPIO8 14, GPIO13 19, SPICS0 20, SPIQ 21, VDD_SPI 23, GPIO15 27, VDDPST2 28, SDIO_DATA3 36, VDDA1 37, XTAL_P 39, VDDA2 40")]
+    public void Pins(string name, int pins, string numbers)
+    {
+        var chip = Chip(name);
+        var definition = Library.Definition(chip.Type);
+        Assert.Equal(PartLibrary.MicrocontrollerChips, definition.Category);
+        Assert.Contains("virtual DIP", definition.Title, StringComparison.Ordinal);
+        Assert.Equal(pins + 2, definition.Pins.Count);
+        int Number(string pin) => VirtualDips.PackagePinNumber(chip.Type, definition.Pins.ToList().FindIndex(other => pin == other.Name));
+        foreach (string[] entry in numbers.Split(", ").Select(entry => entry.Split(' '))) Assert.Equal(int.Parse(entry[1]), Number(entry[0]));
+        Assert.Equal(pins + 1, Number("GND"));
+        Assert.Equal(pins + 1, Number("GND2"));
+    }
+
+    [Theory(DisplayName = "Bare ESP32: with its supplies, crystal, and flash wired, it runs a sketch from the flash and answers on its Serial Monitor")]
+    [InlineData("ESP32-S3", "s3", false)]
+    [InlineData("ESP32-S3", "s3usb", true)]
+    [InlineData("ESP32-S3", "s3tiny", true)]
+    [InlineData("ESP32-C3", "c3", false)]
+    [InlineData("ESP32-C3", "c3usb", true)]
+    [InlineData("ESP32-C6", "c6", false)]
+    [InlineData("ESP32-C6", "c6usb", true)]
+    public void Runs(string name, string sketch, bool usb)
+    {
+        var simulation = Run(Design(Chip(name), usb), sketch);
+        Assert.Empty(simulation.Warnings);
+        var lines = new List<string>();
+        simulation.Terminal!.LineReceived += lines.Add;
+        simulation.RunMilliseconds(1000);
+        Assert.InRange(Blinks(simulation, 400), 7, 9);
+        lines.Clear();
+        simulation.Terminal.Send("r");
+        simulation.RunMilliseconds(30);
+        string[] answer = Assert.Single(lines).Split(',');
+        Assert.InRange(int.Parse(answer[0]), 1600, 1700); // millivolts, as the core calibrates them
+        Assert.Equal(4 << 20, int.Parse(answer[1]));
+        Assert.Equal(3.3, simulation.NodeOf(new PinRef("flash", "VCC")).Volts, 2);
+    }
+
+    [Fact(DisplayName = "Bare ESP32-S3: the example design runs a sketch without a warning")]
+    public void Example()
+    {
+        var simulation = Run(Project.FromJson(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Projects", "esp32s3-chip.ubsim"))), "s3usb");
+        Assert.Empty(simulation.Warnings);
+        var lines = new List<string>();
+        simulation.Terminal!.LineReceived += lines.Add;
+        simulation.RunMilliseconds(1000);
+        Assert.InRange(Blinks(simulation, 400), 7, 9);
+        lines.Clear();
+        simulation.Terminal.Send("r");
+        simulation.RunMilliseconds(30);
+        Assert.Equal("4194304", Assert.Single(lines).Split(',')[1]);
+    }
+
+    [Theory(DisplayName = "Bare ESP32: it does nothing without a supply, its enable pin's pull-up, or its crystal, and the message names what is missing")]
+    [InlineData("ESP32-S3", "s3", "u1.VDDA_2", "VDDA_2 is without 3.3 V")]
+    [InlineData("ESP32-S3", "s3", "u1.VDD3P3_CPU", "VDD3P3_CPU is without 3.3 V")]
+    [InlineData("ESP32-S3", "s3", "u1.CHIP_PU", "nothing is on CHIP_PU")]
+    [InlineData("ESP32-S3", "s3", "u1.XTAL_P", "no crystal is between XTAL_N and XTAL_P")]
+    [InlineData("ESP32-S3", "s3", "u1.SPICLK", "wire its CLK to SPICLK")]
+    [InlineData("ESP32-S3", "s3", "u1.VDD_SPI", "the flash flash has no 3.3 V")]
+    [InlineData("ESP32-C3", "c3", "u1.VDD3P3_RTC", "VDD3P3_RTC is without 3.3 V")]
+    [InlineData("ESP32-C3", "c3", "u1.CHIP_EN", "nothing is on CHIP_EN")]
+    [InlineData("ESP32-C3", "c3", "u1.SPIQ", "wire its DO to SPIQ")]
+    [InlineData("ESP32-C6", "c6", "u1.VDDPST1", "VDDPST1 is without 3.3 V")]
+    [InlineData("ESP32-C6", "c6", "u1.XTAL_N", "no crystal is between XTAL_N and XTAL_P")]
+    public void Missing(string name, string sketch, string end, string message)
+    {
+        var simulation = Run(Design(Chip(name), without: wire => end == wire.From || end == wire.To), sketch);
+        Assert.Contains(message, Assert.Single(simulation.Warnings), StringComparison.Ordinal);
+        simulation.RunMilliseconds(800);
+        Assert.Equal(0, Blinks(simulation, 200));
+    }
+
+    [Theory(DisplayName = "Bare ESP32: a button on its enable pin resets it, and one on its boot pin held at reset has the boot ROM wait for a download")]
+    [InlineData("ESP32-S3", "s3")]
+    [InlineData("ESP32-C3", "c3")]
+    [InlineData("ESP32-C6", "c6")]
+    public void Buttons(string name, string sketch)
+    {
+        var simulation = Run(Design(Chip(name)), sketch);
+        var lines = new List<string>();
+        simulation.Terminal!.LineReceived += lines.Add;
+        simulation.RunMilliseconds(1000);
+        Assert.True(0 < Blinks(simulation, 120));
+        var reset = simulation.Part<PushbuttonState>("reset");
+        var boot = simulation.Part<PushbuttonState>("boot");
+        reset.Press();
+        simulation.RunMilliseconds(5);
+        Assert.Equal(0, Blinks(simulation, 120));
+        boot.Press();
+        lines.Clear();
+        reset.Release();
+        simulation.RunMilliseconds(400);
+        boot.Release();
+        Assert.Contains(lines, line => line.Contains("wait", StringComparison.Ordinal) && line.Contains("download", StringComparison.Ordinal));
+        Assert.Equal(0, Blinks(simulation, 200));
+        reset.Press();
+        simulation.RunMilliseconds(5);
+        reset.Release();
+        simulation.RunMilliseconds(1000);
+        Assert.True(0 < Blinks(simulation, 120));
+    }
+
+    [Fact(DisplayName = "Bare ESP32: the 10 kΩ and 1 µF on its enable pin hold it in reset until the pin reaches 0.75 of the supply")]
+    public void EnableDelay()
+    {
+        var simulation = Run(Design(Chip("ESP32-C3")), "c3");
+        double? first = null;
+        simulation.Terminal!.LineReceived += _ => first ??= simulation.Time;
+        var enable = simulation.NodeOf(new PinRef("u1", "CHIP_EN"));
+        while (2.475 > enable.Volts) simulation.RunMilliseconds(1);
+        Assert.InRange(simulation.Time, 0.012, 0.016); // 1.39 times 10 ms
+        Assert.Null(first);
+        simulation.RunMilliseconds(100);
+        Assert.NotNull(first);
+    }
+
+    [Fact(DisplayName = "Bare ESP32-S3: GPIO45 pulled up at reset sets VDD_SPI to 1.8 V, too low for the flash")]
+    public void FlashVoltage()
+    {
+        var project = Design(Chip("ESP32-S3"));
+        project.Wires.Add(new Wire { From = "reg.OUT", To = "u1.GPIO45" });
+        var simulation = Run(project, "s3");
+        Assert.Contains("sets VDD_SPI to 1.8 V", Assert.Single(simulation.Warnings), StringComparison.Ordinal);
+        Assert.Equal(1.8, simulation.NodeOf(new PinRef("flash", "VCC")).Volts, 2);
+        simulation.RunMilliseconds(800);
+        Assert.Equal(0, Blinks(simulation, 200));
+    }
+
+    [Fact(DisplayName = "Bare ESP32: a crystal other than 40 MHz does not start it, and the message says why")]
+    public void OtherCrystal()
+    {
+        var simulation = Run(Design(Chip("ESP32-C6"), crystal: 12e6), "c6");
+        Assert.Contains("12 MHz", Assert.Single(simulation.Warnings), StringComparison.Ordinal);
+        simulation.RunMilliseconds(500);
+        Assert.Equal(0, Blinks(simulation, 100));
+    }
+
+    [Fact(DisplayName = "Bare ESP32: pulling the USB cable out takes its supply, and putting it back starts it again with the program still in the flash")]
+    public void Cable()
+    {
+        var simulation = Run(Design(Chip("ESP32-S3"), usb: true), "s3usb");
+        simulation.RunMilliseconds(1000);
+        Assert.True(0 < Blinks(simulation, 120));
+        var cable = simulation.Part<UsbCable>("supply");
+        cable.Set(0, 0);
+        simulation.RunMilliseconds(20);
+        Assert.Equal(0, Blinks(simulation, 120));
+        Assert.False(simulation.Part<LedState>("led1").IsOn);
+        cable.Set(0, 1);
+        simulation.RunMilliseconds(1000);
+        Assert.InRange(Blinks(simulation, 400), 7, 9);
+    }
+}

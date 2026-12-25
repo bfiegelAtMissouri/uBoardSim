@@ -90,7 +90,7 @@ public static partial class PartArt
         {
             case var type when Boards.ContainsKey(type):
                 return Boards[definition.Type].Body;
-            case var type when PicoParts.IsBareChip(type):
+            case var type when VirtualDips.Is(type):
                 return VirtualDipBody(definition);
             case var type when PicoParts.IsPico(type):
                 return PicoBody;
@@ -151,8 +151,8 @@ public static partial class PartArt
             case var type when Boards.ContainsKey(type):
                 DrawBoard(context, part, definition, Boards[definition.Type], run);
                 return;
-            case var type when PicoParts.IsBareChip(type):
-                DrawVirtualDip(context, definition, $"QFN-{PicoParts.PackagePins(type)}", index => PicoParts.PackagePinNumber(type, index));
+            case var type when VirtualDips.Is(type):
+                DrawVirtualDip(context, definition, $"QFN-{VirtualDips.PackagePins(type)}", index => VirtualDips.PackagePinNumber(type, index));
                 return;
             case var type when PicoParts.IsPico(type):
                 DrawPico(context, part, definition, run);
@@ -467,7 +467,7 @@ public static partial class PartArt
         var chip = new Rect(body.Center.X - 0.8, body.Center.Y - 0.8, 1.6, 1.6);
         context.DrawRectangle(ChipBrush, new Pen(Brushes.Silver, 0.12) { DashStyle = new DashStyle([0.8, 0.8], 0) }, chip);
         context.DrawEllipse(Brushes.DimGray, null, new Point(chip.X + 0.25, chip.Bottom - 0.25), 0.1, 0.1);
-        Label(context, definition.Marking!, new Point(chip.X + 0.12, chip.Center.Y - 0.25), 0.4, Brushes.White);
+        Label(context, definition.Marking!, new Point(chip.X + 0.12, chip.Center.Y - 0.25), 6 < definition.Marking!.Length ? 0.32 : 0.4, Brushes.White);
         Label(context, "VIRTUAL DIP", new Point(body.X + 5.5, body.Center.Y - 0.4), 0.75, Brushes.White);
         Label(context, $"no such chip: a {package}", new Point(body.X + 5.5, body.Center.Y + 0.55), 0.42, Brushes.White);
         for (int i = 0; definition.Pins.Count > i; ++i)
@@ -476,7 +476,8 @@ public static partial class PartArt
             context.DrawEllipse(Brushes.Goldenrod, null, new Point(pin.X, pin.Y), 0.32, 0.32);
             context.DrawEllipse(BreakoutBrush, null, new Point(pin.X, pin.Y), 0.14, 0.14);
             string name = pin.Name.StartsWith("GND", StringComparison.Ordinal) ? "GND"
-                : pin.Name.StartsWith("IOVDD", StringComparison.Ordinal) ? "IOVDD" : pin.Name.StartsWith("DVDD", StringComparison.Ordinal) ? "DVDD" : pin.Name;
+                : pin.Name.StartsWith("IOVDD", StringComparison.Ordinal) ? "IOVDD" : pin.Name.StartsWith("DVDD", StringComparison.Ordinal) ? "DVDD"
+                : pin.Name.EndsWith("_2", StringComparison.Ordinal) ? pin.Name[..^2] : pin.Name;
             bool lower = 0 < pin.Y;
             Vertical(context, $"{number(i)} {name}", new Point(pin.X - 0.2, lower ? pin.Y - 0.42 : pin.Y + 0.42), 0.28, !lower);
         }

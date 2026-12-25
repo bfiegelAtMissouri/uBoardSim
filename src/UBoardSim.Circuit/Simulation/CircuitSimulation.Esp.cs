@@ -4,6 +4,7 @@
 using UBoardSim.Circuit.Boards;
 using UBoardSim.Circuit.Electrical;
 using UBoardSim.Components;
+using UBoardSim.Core.Debugging;
 using UBoardSim.Esp32;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.C3;
@@ -14,7 +15,7 @@ namespace UBoardSim.Circuit.Simulation;
 
 /// <summary>
 /// The ESP32 boards in a design: the Seeed Studio XIAO ESP32C3 and XIAO ESP32C6 here, the Feather ESP32-S3 boards in
-/// CircuitSimulation.Feather.cs, and the Arduino Nano ESP32 in CircuitSimulation.NanoEsp32.cs. Each runs with the other microcontrollers in turns (see the class summary), a round
+/// CircuitSimulation.Feather.cs, the Arduino Nano ESP32 in CircuitSimulation.NanoEsp32.cs, and the bare chips in CircuitSimulation.BareEsp.cs. Each runs with the other microcontrollers in turns (see the class summary), a round
 /// of its chip at a time. After each round the pads of the header pins that something is wired to drive their
 /// nets: an output (GPIO_OUT, or an output signal the GPIO matrix routes there that is modeled as a level, such as an
 /// LEDC channel) through the resistance of its drive strength, a pull-up or pull-down through its resistor. Each net's
@@ -93,8 +94,78 @@ public sealed partial class CircuitSimulation
         /// <summary>The board's Wi-Fi and Bluetooth; null for a board whose radios are not modeled.</summary>
         public abstract BoardRadio? Radio { get; }
 
+        /// <summary>The flash memory as the chip reaches it.</summary>
+        protected abstract byte[] FlashInReach { get; }
+
+        /// <summary>Drops the code the simulator has decoded from the flash.</summary>
+        protected abstract void ForgetCode();
+
+        /// <summary>A debugger's access to the chip.</summary>
+        public abstract IGdbStub NewGdbStub();
+
+        /// <summary>Called after each reset of the chip, when its peripherals are new.</summary>
+        public abstract event Action? Rebooted;
+
+        /// <summary>Has the ADC read the pins' voltages from <paramref name="volts"/>, until the next reset.</summary>
+        public abstract void SetAdcSource(Func<int, double> volts);
+
+        /// <summary>UART0's bytes.</summary>
+        public abstract event Action<byte>? UartWritten;
+
+        /// <summary>The bytes of the chip's USB Serial/JTAG controller.</summary>
+        public abstract event Action<byte[]>? UsbWritten;
+
+        public abstract void SendUart(byte[] data);
+
+        public abstract void SendUsb(byte[] data);
+
+        // The flash chip's contents while the chip does not reach it.
+        private byte[]? flashOutOfReach;
+
         /// <summary>The flash chip's contents.</summary>
-        public abstract byte[] Flash { get; }
+        public byte[] Flash => flashOutOfReach ?? FlashInReach;
+
+        /// <summary>Has the flash chip answer or not. One that does not answer reads as ones, and takes no writes.</summary>
+        public void ConnectFlash(bool answers)
+        {
+            if (answers == (null == flashOutOfReach)) return;
+            if (null != flashOutOfReach)
+            {
+                flashOutOfReach.CopyTo(FlashInReach, 0);
+                flashOutOfReach = null;
+            }
+            else
+            {
+                flashOutOfReach = [.. FlashInReach];
+                Array.Fill(FlashInReach, (byte)0xFF);
+            }
+            ForgetCode();
+        }
+
+        /// <summary>The voltage the pads drive high.</summary>
+        private double ioVolts = Xiao3V3Volts;
+
+        /// <summary>False while a bare chip has no supply: its pads then drive nothing.</summary>
+        public bool Powered { get; private set; } = true;
+
+        /// <summary>Gives the pads their supply.</summary>
+        public void Supply(bool powered, double volts)
+        {
+            if (powered == Powered && volts == ioVolts) return;
+            (Powered, ioVolts) = (powered, volts);
+            Array.Clear(applied);
+            UpdatePins();
+        }
+
+        // Something besides the button holds the chip in reset.
+        private bool heldInReset;
+
+        /// <summary>Holds the chip in reset by its enable pin or for want of a supply, or lets it start.</summary>
+        public void HoldInReset(bool held)
+        {
+            if (held && !ResetLow) AskReset();
+            heldInReset = held;
+        }
 
         /// <summary>Starts the board again, as its RESET button does.</summary>
         public abstract void PressReset();
@@ -106,7 +177,7 @@ public sealed partial class CircuitSimulation
         protected double HeldSeconds { get; set; }
 
         /// <summary>Whether the chip's reset line is low.</summary>
-        protected virtual bool ResetLow => buttonDown;
+        protected virtual bool ResetLow => buttonDown || heldInReset;
 
         /// <summary>The chip's reset line went low.</summary>
         protected void AskReset() => resetAsked = true;
@@ -255,6 +326,11 @@ public sealed partial class CircuitSimulation
 
         private void UpdatePin(int gpio, Driver driver, DigitalSignal level)
         {
+            if (!Powered)
+            {
+                driver.Release();
+                return;
+            }
             uint pad = Pad(gpio);
             var state = (Gpio.DrivenLevel(gpio), 0 != (pad & (1u << 8)), 0 != (pad & (1u << 7)), DriveMilliamps(gpio));
             if (applied[gpio] == state)
@@ -270,17 +346,17 @@ public sealed partial class CircuitSimulation
                 {
                     Gpio.ReleaseInput(gpio);
                 }
-                driver.Drive(high ? Xiao3V3Volts : 0, Esp32C3OutputOhms(milliamps) + SeriesOhms(gpio));
+                driver.Drive(high ? ioVolts : 0, Esp32C3OutputOhms(milliamps) + SeriesOhms(gpio));
                 return;
             }
             if (pullUp && pullDown)
             {
                 // Both pulls on: a divider at half the supply.
-                driver.Drive(Xiao3V3Volts / 2, Esp32C3PullOhms / 2);
+                driver.Drive(ioVolts / 2, Esp32C3PullOhms / 2);
             }
             else if (pullUp)
             {
-                driver.Drive(Xiao3V3Volts, Esp32C3PullOhms);
+                driver.Drive(ioVolts, Esp32C3PullOhms);
             }
             else if (pullDown)
             {
@@ -300,58 +376,61 @@ public sealed partial class CircuitSimulation
         }
     }
 
-    /// <summary>A XIAO in the design.</summary>
-    private abstract class XiaoInCircuit(string id) : EspInCircuit(id)
+    /// <summary>The BOOT button of a XIAO.</summary>
+    /// <param name="setPin">Holds the button's pin low, or lets it go.</param>
+    private sealed class BootButton(Action<bool> setPin)
     {
-        /// <summary>The GPIO of each header pin D0 to D10.</summary>
-        public abstract int[] HeaderPins { get; }
+        /// <summary>The button's contact to ground, when something is wired to its pin; null when the pin has only the button.</summary>
+        public Driver? Contact { get; set; }
 
-        public abstract EspChip Kind { get; }
+        /// <summary>Whether the button is down.</summary>
+        public bool Held { get; private set; }
 
-        public abstract void LoadFlash(uint offset, byte[] image);
-
-        public abstract void SetVoltage(int gpio, double volts);
-
-        public abstract void SendUsbSerial(byte[] data);
-
-        /// <summary>The BOOT button's contact to ground, when something is wired to its pin; null when the pin has only the button.
-        /// </summary>
-        public Driver? BootButton { get; set; }
-
-        /// <summary>Whether the BOOT button is down.</summary>
-        public bool BootHeld { get; private set; }
-
-        public void HoldBootButton(bool down)
+        public void Hold(bool down)
         {
-            BootHeld = down;
-            if (null == BootButton) SetBoot(down);
-            else if (down) BootButton.Drive(0, ClosedOhms);
-            else BootButton.Release();
+            Held = down;
+            if (null == Contact) setPin(down);
+            else if (down) Contact.Drive(0, ClosedOhms);
+            else Contact.Release();
         }
-
-        /// <summary>Holds the BOOT button's pin low, or lets it go.</summary>
-        protected abstract void SetBoot(bool down);
 
         /// <summary>The chip's pins are new after a reset.</summary>
-        protected void Restarted()
+        public void Restarted()
         {
-            Reconnect();
-            if (BootHeld && null == BootButton) SetBoot(true);
+            if (Held && null == Contact) setPin(true);
         }
+    }
+
+    /// <summary>A XIAO in the design.</summary>
+    private interface IXiaoInCircuit
+    {
+        /// <summary>The GPIO of each header pin D0 to D10.</summary>
+        int[] HeaderPins { get; }
+
+        EspChip Kind { get; }
+
+        /// <summary>The board, for the app.</summary>
+        object Behavior { get; }
+
+        BootButton Boot { get; }
+
+        void LoadFlash(uint offset, byte[] image);
+
+        void SetVoltage(int gpio, double volts);
+
+        void SendUsbSerial(byte[] data);
 
         /// <summary>Calls <paramref name="sent"/> with what the board sends over USB, and has the board take its pins' levels again
         /// after each reset.</summary>
-        public abstract void Connect(Action<byte[]> sent);
+        void Connect(Action<byte[]> sent);
     }
 
-    /// <summary>A XIAO ESP32C3 in the design.</summary>
-    private sealed class XiaoC3InCircuit(string id, XiaoEsp32C3 board) : XiaoInCircuit(id)
+    /// <summary>An ESP32-C3 in the design.</summary>
+    private abstract class C3InCircuit(string id, Esp32C3 chip) : EspInCircuit(id)
     {
-        public XiaoEsp32C3 Board { get; } = board;
+        protected Esp32C3 Chip { get; } = chip;
 
         private ulong origin;
-
-        private Esp32C3 Chip => Board.Chip;
 
         public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32C3Peripherals.ReferenceHz - EdgeAge + HeldSeconds;
 
@@ -365,34 +444,50 @@ public sealed partial class CircuitSimulation
 
         protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
 
+        protected override byte[] FlashInReach => Chip.Bus.Flash;
+
+        protected override void ForgetCode() => Chip.Core.InvalidateCode();
+
+        public override IGdbStub NewGdbStub() => new RiscVGdbStub(Chip, RiscVGdbStub.Esp32C3CsrNames);
+
+        public override event Action? Rebooted
+        {
+            add => Chip.Rebooted += value;
+            remove => Chip.Rebooted -= value;
+        }
+
+        public override event Action<byte>? UartWritten
+        {
+            add => Chip.ConsoleWritten += value;
+            remove => Chip.ConsoleWritten -= value;
+        }
+
+        public override event Action<byte[]>? UsbWritten
+        {
+            add => Chip.UsbConsoleWritten += value;
+            remove => Chip.UsbConsoleWritten -= value;
+        }
+
+        public override void SetAdcSource(Func<int, double> volts) => Chip.Bus.Peripherals.Adc.PinVolts = volts;
+
+        public override void SendUart(byte[] data)
+        {
+            Chip.Bus.Peripherals.Uart[0].HostInput(data);
+            Chip.Bus.InterruptsDirty = true;
+        }
+
+        public override void SendUsb(byte[] data)
+        {
+            Chip.Bus.Peripherals.UsbSerialJtag.HostInput(data);
+            Chip.Bus.InterruptsDirty = true;
+        }
+
+        public override void PressReset() => Chip.Reset();
+
         protected override void RunRound()
         {
             if (!StandsInReset()) Chip.RunRound();
         }
-
-        protected override void SetBoot(bool down) => Board.SetBootButton(down);
-
-        public override BoardRadio Radio => Board.Radio;
-
-        public override byte[] Flash => Chip.Bus.Flash;
-
-        public override int[] HeaderPins => XiaoEsp32C3.HeaderPins;
-
-        public override EspChip Kind => EspChip.Esp32C3;
-
-        public override void LoadFlash(uint offset, byte[] image) => Board.LoadFlash(offset, image);
-
-        public override void SetVoltage(int gpio, double volts) => Board.SetVoltage(gpio, volts);
-
-        public override void SendUsbSerial(byte[] data) => Board.SendUsbSerial(data);
-
-        public override void Connect(Action<byte[]> sent)
-        {
-            Chip.Rebooted += Restarted;
-            Chip.UsbConsoleWritten += sent;
-        }
-
-        public override void PressReset() => Board.PressReset();
 
         public override void PowerOn()
         {
@@ -403,14 +498,12 @@ public sealed partial class CircuitSimulation
         }
     }
 
-    /// <summary>A XIAO ESP32C6 in the design, whose radios are not modeled.</summary>
-    private sealed class XiaoC6InCircuit(string id, XiaoEsp32C6 board) : XiaoInCircuit(id)
+    /// <summary>An ESP32-C6 in the design.</summary>
+    private abstract class C6InCircuit(string id, Esp32C6 chip) : EspInCircuit(id)
     {
-        public XiaoEsp32C6 Board { get; } = board;
+        protected Esp32C6 Chip { get; } = chip;
 
         private ulong origin;
-
-        private Esp32C6 Chip => Board.Chip;
 
         public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32C6Peripherals.ReferenceHz - EdgeAge + HeldSeconds;
 
@@ -424,34 +517,50 @@ public sealed partial class CircuitSimulation
 
         protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
 
+        protected override byte[] FlashInReach => Chip.Bus.Flash;
+
+        protected override void ForgetCode() => Chip.Core.InvalidateCode();
+
+        public override IGdbStub NewGdbStub() => new RiscVGdbStub(Chip, RiscVGdbStub.Esp32C6CsrNames);
+
+        public override event Action? Rebooted
+        {
+            add => Chip.Rebooted += value;
+            remove => Chip.Rebooted -= value;
+        }
+
+        public override event Action<byte>? UartWritten
+        {
+            add => Chip.ConsoleWritten += value;
+            remove => Chip.ConsoleWritten -= value;
+        }
+
+        public override event Action<byte[]>? UsbWritten
+        {
+            add => Chip.UsbConsoleWritten += value;
+            remove => Chip.UsbConsoleWritten -= value;
+        }
+
+        public override void SetAdcSource(Func<int, double> volts) => Chip.Bus.Peripherals.Adc.PinVolts = volts;
+
+        public override void SendUart(byte[] data)
+        {
+            Chip.Bus.Peripherals.Uart[0].HostInput(data);
+            Chip.Bus.InterruptsDirty = true;
+        }
+
+        public override void SendUsb(byte[] data)
+        {
+            Chip.Bus.Peripherals.UsbSerialJtag.HostInput(data);
+            Chip.Bus.InterruptsDirty = true;
+        }
+
+        public override void PressReset() => Chip.Reset();
+
         protected override void RunRound()
         {
             if (!StandsInReset()) Chip.RunRound();
         }
-
-        protected override void SetBoot(bool down) => Board.SetBootButton(down);
-
-        public override BoardRadio? Radio => null;
-
-        public override byte[] Flash => Chip.Bus.Flash;
-
-        public override int[] HeaderPins => XiaoEsp32C6.HeaderPins;
-
-        public override EspChip Kind => EspChip.Esp32C6;
-
-        public override void LoadFlash(uint offset, byte[] image) => Board.LoadFlash(offset, image);
-
-        public override void SetVoltage(int gpio, double volts) => Board.SetVoltage(gpio, volts);
-
-        public override void SendUsbSerial(byte[] data) => Board.SendUsbSerial(data);
-
-        public override void Connect(Action<byte[]> sent)
-        {
-            Chip.Rebooted += Restarted;
-            Chip.UsbConsoleWritten += sent;
-        }
-
-        public override void PressReset() => Board.PressReset();
 
         public override void PowerOn()
         {
@@ -462,7 +571,83 @@ public sealed partial class CircuitSimulation
         }
     }
 
-    /// <summary>An ESP32-S3 board in the design.</summary>
+    /// <summary>A XIAO ESP32C3 in the design.</summary>
+    private sealed class XiaoC3InCircuit : C3InCircuit, IXiaoInCircuit
+    {
+        public XiaoC3InCircuit(string id, XiaoEsp32C3 board) : base(id, board.Chip)
+        {
+            Board = board;
+            Boot = new BootButton(board.SetBootButton);
+        }
+
+        public XiaoEsp32C3 Board { get; }
+
+        public BootButton Boot { get; }
+
+        public override BoardRadio Radio => Board.Radio;
+
+        public int[] HeaderPins => XiaoEsp32C3.HeaderPins;
+
+        public EspChip Kind => EspChip.Esp32C3;
+
+        public object Behavior => Board;
+
+        public void LoadFlash(uint offset, byte[] image) => Board.LoadFlash(offset, image);
+
+        public void SetVoltage(int gpio, double volts) => Board.SetVoltage(gpio, volts);
+
+        public void SendUsbSerial(byte[] data) => Board.SendUsbSerial(data);
+
+        public void Connect(Action<byte[]> sent)
+        {
+            Chip.Rebooted += () =>
+            {
+                Reconnect();
+                Boot.Restarted();
+            };
+            Chip.UsbConsoleWritten += sent;
+        }
+    }
+
+    /// <summary>A XIAO ESP32C6 in the design, whose radios are not modeled.</summary>
+    private sealed class XiaoC6InCircuit : C6InCircuit, IXiaoInCircuit
+    {
+        public XiaoC6InCircuit(string id, XiaoEsp32C6 board) : base(id, board.Chip)
+        {
+            Board = board;
+            Boot = new BootButton(board.SetBootButton);
+        }
+
+        public XiaoEsp32C6 Board { get; }
+
+        public BootButton Boot { get; }
+
+        public override BoardRadio? Radio => null;
+
+        public int[] HeaderPins => XiaoEsp32C6.HeaderPins;
+
+        public EspChip Kind => EspChip.Esp32C6;
+
+        public object Behavior => Board;
+
+        public void LoadFlash(uint offset, byte[] image) => Board.LoadFlash(offset, image);
+
+        public void SetVoltage(int gpio, double volts) => Board.SetVoltage(gpio, volts);
+
+        public void SendUsbSerial(byte[] data) => Board.SendUsbSerial(data);
+
+        public void Connect(Action<byte[]> sent)
+        {
+            Chip.Rebooted += () =>
+            {
+                Reconnect();
+                Boot.Restarted();
+            };
+            Chip.UsbConsoleWritten += sent;
+        }
+    }
+
+    /// <summary>An ESP32-S3 in the design.</summary>
     private abstract class S3InCircuit(string id, Esp32S3 chip) : EspInCircuit(id)
     {
         protected Esp32S3 Chip { get; } = chip;
@@ -507,7 +692,46 @@ public sealed partial class CircuitSimulation
         /// <summary>Whether something besides the chip works after each of its rounds.</summary>
         protected virtual bool LooksAtEachRound => false;
 
-        public override byte[] Flash => Chip.Bus.Flash;
+        protected override byte[] FlashInReach => Chip.Bus.Flash;
+
+        protected override void ForgetCode()
+        {
+            foreach (var core in Chip.Cores) core.InvalidateCode();
+        }
+
+        public override IGdbStub NewGdbStub() => new XtensaGdbStub(Chip, XtensaGdbRegisters.Esp32S3);
+
+        public override event Action? Rebooted
+        {
+            add => Chip.Rebooted += value;
+            remove => Chip.Rebooted -= value;
+        }
+
+        public override event Action<byte>? UartWritten
+        {
+            add => Chip.ConsoleWritten += value;
+            remove => Chip.ConsoleWritten -= value;
+        }
+
+        public override event Action<byte[]>? UsbWritten
+        {
+            add => Chip.UsbConsoleWritten += value;
+            remove => Chip.UsbConsoleWritten -= value;
+        }
+
+        public override void SetAdcSource(Func<int, double> volts) => Chip.Bus.Peripherals.Rtc.PinVolts = volts;
+
+        public override void SendUart(byte[] data)
+        {
+            Chip.Bus.Peripherals.Uart[0].HostInput(data);
+            Chip.Bus.InterruptsDirty = true;
+        }
+
+        public override void SendUsb(byte[] data)
+        {
+            Chip.Bus.Peripherals.UsbSerialJtag.HostInput(data);
+            Chip.Bus.InterruptsDirty = true;
+        }
 
         protected override void RunRound()
         {
@@ -558,6 +782,11 @@ public sealed partial class CircuitSimulation
             AddNanoEsp32(part);
             return;
         }
+        if (BareEspChip.Of(part.Type) is { } bare)
+        {
+            AddBareEsp(part, bare);
+            return;
+        }
         bool c6 = EspParts.XiaoEsp32C6 == part.Type;
         string name = c6 ? "XIAO ESP32C6" : "XIAO ESP32C3";
         if (espFirmware?.Invoke(EspParts.Rom(part.Type)) is not { } rom)
@@ -565,7 +794,8 @@ public sealed partial class CircuitSimulation
             Warnings.Add($"{part.Id}: the mask ROM of the {name}'s chip is not available, so the board does nothing. Run downloads it.");
             return;
         }
-        XiaoInCircuit esp = c6 ? new XiaoC6InCircuit(part.Id, new XiaoEsp32C6(rom, NextMac())) : new XiaoC3InCircuit(part.Id, new XiaoEsp32C3(rom, NextMac()));
+        EspInCircuit esp = c6 ? new XiaoC6InCircuit(part.Id, new XiaoEsp32C6(rom, NextMac())) : new XiaoC3InCircuit(part.Id, new XiaoEsp32C3(rom, NextMac()));
+        var xiao = (IXiaoInCircuit)esp;
         if (null == part.Program)
         {
             Warnings.Add($"{part.Id} has no program. Program > Load program gives it one compiled for the {name} " +
@@ -579,10 +809,10 @@ public sealed partial class CircuitSimulation
         {
             try
             {
-                var plan = FlashLoader.FromFile(ProgramPath(part.Program), esp.Kind, esp.Flash.Length);
+                var plan = FlashLoader.FromFile(ProgramPath(part.Program), xiao.Kind, esp.Flash.Length);
                 foreach (var flash in plan.Parts)
                 {
-                    esp.LoadFlash(flash.Offset, flash.Data);
+                    xiao.LoadFlash(flash.Offset, flash.Data);
                 }
                 if (esp.Radio is { } radio && FirmwareSymbols.Beside(ProgramPath(part.Program)) is { } symbols)
                 {
@@ -597,28 +827,28 @@ public sealed partial class CircuitSimulation
         esps[part.Id] = esp;
         RememberEspFlash(part, esp.Flash);
         roundBoards.Add(esp);
-        behaviors[part.Id] = esp is XiaoC6InCircuit withC6 ? withC6.Board : ((XiaoC3InCircuit)esp).Board;
-        for (int index = 0; esp.HeaderPins.Length > index; ++index)
+        behaviors[part.Id] = xiao.Behavior;
+        for (int index = 0; xiao.HeaderPins.Length > index; ++index)
         {
             var partPin = new PinRef(part.Id, $"D{index}");
             if (!IsWired(partPin))
             {
                 continue; // nothing on the net to drive or to read
             }
-            int gpio = esp.HeaderPins[index];
+            int gpio = xiao.HeaderPins[index];
             var node = NodeOf(partPin);
             var level = Esp32C3Gpio.Input(node);
             esp.WiredPins.Add((gpio, Network.Add(new Driver(node)), level));
-            if (XiaoEsp32C3.BootButton == gpio && !c6) esp.BootButton = Network.Add(new Driver(node));
+            if (XiaoEsp32C3.BootButton == gpio && !c6) xiao.Boot.Contact = Network.Add(new Driver(node));
             level.Changed += signal => esp.Apply(gpio, signal.Level, Time);
             // The ADC reads the net's voltage (A0 to A2 are D0 to D2; on the ESP32-C3, GPIO5, D3, is ADC2's channel 0).
-            node.Changed += changed => esp.SetVoltage(gpio, changed.Volts);
-            analogUpdates.Add(() => esp.SetVoltage(gpio, node.Volts));
+            node.Changed += changed => xiao.SetVoltage(gpio, changed.Volts);
+            analogUpdates.Add(() => xiao.SetVoltage(gpio, node.Volts));
         }
         // The Serial Monitor: the board's USB serial port, the computer's only link to the chip (UART0 goes to D6 and
         // D7, not to the USB connector).
-        var serial = new ByteSerialConnection(text => esp.SendUsbSerial(System.Text.Encoding.Latin1.GetBytes(text)));
-        esp.Connect(data =>
+        var serial = new ByteSerialConnection(text => xiao.SendUsbSerial(System.Text.Encoding.Latin1.GetBytes(text)));
+        xiao.Connect(data =>
         {
             foreach (byte value in data)
             {

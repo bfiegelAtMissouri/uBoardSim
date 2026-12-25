@@ -19,18 +19,7 @@ public static class PicoParts
     /// <summary>A bare RP2350A on a breakout for the breadboard, its 60 pins in two rows (a virtual DIP).</summary>
     public const string Rp2350 = "rp2350-virtual-dip";
 
-    /// <summary>The number on the package of the pin at <paramref name="index"/> among a bare chip's virtual DIP's: the ground pad under the
-    /// chip, whose number follows the last pin's, has a leg at the end of each side.</summary>
-    public static int PackagePinNumber(string type, int index)
-    {
-        int pins = PackagePins(type), side = pins / 2;
-        return side > index ? index + 1 : side + 2 <= index ? index - 1 : pins + 1;
-    }
-
-    /// <summary>The number of pins of a bare chip's package, a QFN, without the ground pad.</summary>
-    public static int PackagePins(string type) => Rp2040 == type ? 56 : 60;
-
-    /// <summary>Whether <paramref name="type"/> is a bare chip.</summary>
+    /// <summary>Whether <paramref name="type"/> is a bare RP2040 or RP2350.</summary>
     public static bool IsBareChip(string type) => Rp2040 == type || Rp2350 == type;
 
     /// <summary>Whether <paramref name="type"/> is a Raspberry Pi board or a bare chip, which runs a UF2 file.</summary>

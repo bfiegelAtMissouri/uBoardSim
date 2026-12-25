@@ -287,6 +287,7 @@ public partial class MainView : UserControl
         ("feather-i2c-sensors", "_Feather: six Adafruit I2C boards on STEMMA QT cables, in CircuitPython"),
         ("rp2040-chip", "_RP2040 chip: the circuit it needs around it, for a Pico's program"),
         ("rp2350-chip", "RP23_50 chip: the circuit it needs around it, for a Pico 2's program"),
+        ("esp32s3-chip", "_ESP32-S3 chip: the circuit it needs around it, for an Arduino program"),
         ("rp2040-feather-shaped-board", "_A board of your own: an RP2040 board made into a part"),
         ("lab1-555-clock", "Lab 1: 555 clock, too fast to see blink"),
         ("lab2-binary-counter", "Lab 2: Slow 555 clock counting in binary on four LEDs"),
@@ -835,6 +836,11 @@ public partial class MainView : UserControl
                 }
                 FlashLoader.FromFile(localPath, EspChip.Esp32S3, ArduinoNanoEsp32.FlashSize);
             }
+            else if (BareEspChip.Of(ProgramType(board)) is { } bare)
+            {
+                // Whether it fits in the design's flash chip is seen as the design runs.
+                FlashLoader.FromFile(localPath, bare.Kind, LargestFlashBytes);
+            }
             else
             {
                 bool c6 = EspParts.XiaoEsp32C6 == ProgramType(board);
@@ -980,6 +986,18 @@ public partial class MainView : UserControl
         }
         Message($"{board.Id}: the program {board.Program} was not found on this computer; load it with Program > Load.");
         return null;
+    }
+
+    /// <summary>The name of a microcontroller's program, with a button to load one.</summary>
+    private void ProgramField(PartInstance part)
+    {
+        Field("Program", new TextBlock
+        {
+            Text = programNames.TryGetValue(part.Id, out string? name) ? name : "No program", TextWrapping = TextWrapping.Wrap,
+        });
+        var load = new Button { Content = "Load program..." };
+        load.Click += OnLoadProgram;
+        PropertiesPanel.Children.Add(load);
     }
 
     /// <summary>The properties' button that opens a board's program, if it is text.</summary>
@@ -1186,22 +1204,30 @@ public partial class MainView : UserControl
         {
             pico.Reset();
         }
-        else if (simulation.EspBoards.Values.FirstOrDefault() is { } esp)
+        else
         {
-            esp.PressReset();
+            simulation.ResetFirstEsp();
         }
-        else if (simulation.C6Boards.Values.FirstOrDefault() is { } c6)
-        {
-            c6.PressReset();
-        }
-        else if (simulation.Feathers.Values.FirstOrDefault() is { } feather)
-        {
-            feather.Board.PressReset();
-        }
-        else if (simulation.Nanos.Values.FirstOrDefault() is { } nano)
-        {
-            nano.PressReset();
-        }
+    }
+
+    /// <summary>The largest flash an ESP32's own flash pins address with 24-bit commands.</summary>
+    private const int LargestFlashBytes = 16 << 20;
+
+    /// <summary>What a bare ESP32 needs around it, in its properties.</summary>
+    private void AddBareEspNotes(BareEspChip chip)
+    {
+        Note($"A virtual DIP: the {chip.Name} is made only in a QFN-{chip.Pins.Count}, {chip.Millimeters} by {chip.Millimeters} mm, which does not fit a breadboard. " +
+            $"The number at each leg is the pin's number on the real package; {chip.Pins.Count + 1} is the ground pad under the chip. On a circuit board, use the package's " +
+            "own drawing.");
+        Note("Pins named for another use are GPIOs too: " +
+            string.Join(", ", chip.NamedGpios.OrderBy(pin => pin.Value).Select(pin => $"{pin.Key} is GPIO{pin.Value}")) + ".");
+        Note($"The chip runs only with what its board gives it elsewhere: 3.3 V on {string.Join(", ", chip.Supplies)}; GND; {chip.Enable} pulled up to 3.3 V through 10 kΩ, " +
+            "with 1 µF to GND; a 40 MHz crystal between XTAL_N and XTAL_P; and a W25Q flash, which keeps the program, with /CS on SPICS0, CLK on SPICLK, DI on " +
+            "SPID, DO on SPIQ, /WP on SPIWP, and /HOLD on SPIHD. VDD_SPI is an output that supplies the flash. The Messages tab says what is missing.");
+        Note($"With a USB connector's D- on {chip.UsbMinus} and D+ on {chip.UsbPlus}, the Serial Monitor is the chip's USB port; without one, it is UART0, as a USB " +
+            $"serial adapter on U0TXD and U0RXD would show it. A button from {chip.Enable} to GND is reset; one from {chip.Boot} to GND is BOOT.");
+        Note($"A real one also needs a 100 nF capacitor beside each supply pin, 10 µF where the 3.3 V comes in, capacitors at the crystal, and on {chip.Pins[0]} an antenna with its " +
+            "matching parts. The simulator runs without them.");
     }
 
     /// <summary>The firmware the design's boards need that is not on this computer yet: their chips' boot ROMs, and CircuitPython
@@ -2032,16 +2058,14 @@ public partial class MainView : UserControl
                         "A voltage from 0 to 30 V.");
                     Note("Connect − to GND (or + to GND for a negative supply).");
                     break;
+                case var type when BareEspChip.Of(type) is { } espChip:
+                    ProgramField(part);
+                    AddBareEspNotes(espChip);
+                    break;
                 case var type when PicoParts.IsBareChip(type):
-                    Field("Program", new TextBlock
-                    {
-                        Text = programNames.TryGetValue(part.Id, out string? uf2Name) ? uf2Name : "No program", TextWrapping = TextWrapping.Wrap,
-                    });
-                    var loadUf2 = new Button { Content = "Load program..." };
-                    loadUf2.Click += OnLoadProgram;
-                    PropertiesPanel.Children.Add(loadUf2);
+                    ProgramField(part);
                     string bareName = PicoParts.ChipName(PicoParts.Model(type));
-                    int packagePins = PicoParts.PackagePins(type);
+                    int packagePins = VirtualDips.PackagePins(type);
                     Note($"A virtual DIP: the {bareName} is made only in a QFN-{packagePins}, 7 by 7 mm, which does not fit a breadboard. The number at each leg is the " +
                         $"pin's number on the real package; {packagePins + 1} is the ground pad under the chip. On a circuit board, use the package's own drawing.");
                     Note("The chip runs only with what its board gives it elsewhere: 3.3 V on every IOVDD pin and on " + (PicoParts.Rp2040 == type
@@ -2083,14 +2107,7 @@ public partial class MainView : UserControl
                     {
                         SerialFields(part, editing);
                     }
-                    Field("Program", new TextBlock
-                    {
-                        Text = programNames.TryGetValue(part.Id, out string? programName) ? programName : "No program",
-                        TextWrapping = TextWrapping.Wrap,
-                    });
-                    var load = new Button { Content = "Load program..." };
-                    load.Click += OnLoadProgram;
-                    PropertiesPanel.Children.Add(load);
+                    ProgramField(part);
                     EditButton(part);
                     break;
                 case "keypad-4x4":

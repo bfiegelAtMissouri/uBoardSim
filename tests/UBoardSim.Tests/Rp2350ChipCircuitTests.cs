@@ -104,7 +104,7 @@ public class Rp2350ChipCircuitTests
         Assert.Equal(PartLibrary.MicrocontrollerChips, definition.Category);
         Assert.Contains("virtual DIP", definition.Title, StringComparison.Ordinal);
         Assert.Equal(62, definition.Pins.Count);
-        int Number(string pin) => PicoParts.PackagePinNumber(PicoParts.Rp2350, definition.Pins.ToList().FindIndex(other => pin == other.Name));
+        int Number(string pin) => VirtualDips.PackagePinNumber(PicoParts.Rp2350, definition.Pins.ToList().FindIndex(other => pin == other.Name));
         foreach (var (pin, number) in new[]
                  {
                      ("IOVDD", 1), ("GPIO3", 5), ("DVDD", 6), ("IOVDD2", 11), ("GPIO15", 19), ("XIN", 21), ("DVDD2", 23), ("RUN", 26), ("IOVDD4", 30), ("GND", 61),

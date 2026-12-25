@@ -10,8 +10,8 @@ using ISpiDevice = UBoardSim.Components.ISpiDevice;
 
 namespace UBoardSim.Circuit.Simulation;
 
-/// <summary>A W25Q flash on any microcontroller's SPI pins. One on a bare RP2040's or RP2350's QSPI pins is that chip's program memory
-/// instead (WireBareRp).</summary>
+/// <summary>A W25Q flash on any microcontroller's SPI pins. One on a bare chip's own flash pins (a virtual DIP's) is that chip's program
+/// memory instead (WireBareRp, WireBareEsp).</summary>
 public sealed partial class CircuitSimulation
 {
     private const double FlashLowestVolts = 2.7, FlashHighestVolts = 4.6, PicosecondsPerSecond = 1e12;
@@ -20,7 +20,7 @@ public sealed partial class CircuitSimulation
 
     private void AddSpiFlash(PartInstance part)
     {
-        if (Project.Parts.Any(chip => PicoParts.IsBareChip(chip.Type) && part == FlashOf(chip))) return;
+        if (Project.Parts.Any(chip => VirtualDips.Is(chip.Type) && part == FlashOf(chip))) return;
         Node supply = NodeOf(new PinRef(part.Id, "VCC")), ground = NodeOf(new PinRef(part.Id, "GND"));
         var flash = new QspiFlash(FlashBytes(part)) { Connected = false, TimePicoseconds = () => (ulong)(Time * PicosecondsPerSecond) };
         Remembered(part, flash.Data.Length)?.CopyTo(flash.Data, 0);

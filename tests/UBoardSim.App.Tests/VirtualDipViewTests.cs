@@ -10,13 +10,14 @@ using UBoardSim.Circuit.Simulation;
 
 namespace UBoardSim.App.Tests;
 
-/// <summary>The bare RP2040 and RP2350 in the app: the example designs around them, and their properties.</summary>
+/// <summary>The bare chips in the app: the example designs around them, and their properties.</summary>
 public class VirtualDipViewTests
 {
     [Theory(DisplayName = "Bare chip example: every leg is in a hole, and the chip's properties say that it is a virtual DIP")]
-    [InlineData("rp2040-chip", "QFN-56")]
-    [InlineData("rp2350-chip", "QFN-60")]
-    public void Example(string name, string package) => Gui.Run(window =>
+    [InlineData("rp2040-chip", "QFN-56", "QSPI_SS", "IOVDD")]
+    [InlineData("rp2350-chip", "QFN-60", "QSPI_SS", "IOVDD")]
+    [InlineData("esp32s3-chip", "QFN-56", "SPICS0", "VDD3P3")]
+    public void Example(string name, string package, string select, string supply) => Gui.Run(window =>
     {
         window.Width = 2400;
         window.Height = 1300;
@@ -25,8 +26,8 @@ public class VirtualDipViewTests
         Gui.Settle();
         Assert.Empty(view.Board.Nets!.UnconnectedLegs);
         var nets = view.Board.Nets;
-        Assert.True(nets.Connected(new PinRef("u1", "QSPI_SS"), new PinRef("flash", "/CS")));
-        Assert.False(nets.Connected(new PinRef("u1", "IOVDD"), new PinRef("u1", "GND")));
+        Assert.True(nets.Connected(new PinRef("u1", select), new PinRef("flash", "/CS")));
+        Assert.False(nets.Connected(new PinRef("u1", supply), new PinRef("u1", "GND")));
         view.Board.Select(view.Board.Project.Part("u1"));
         Gui.Settle();
         var texts = view.FindControl<Panel>("PropertiesPanel")!.Children.OfType<TextBlock>().Select(text => text.Text ?? "").ToList();

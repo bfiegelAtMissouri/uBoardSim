@@ -18,9 +18,10 @@ Places that connect are marked in lime green.
 
 ### Chips that do not fit a breadboard
 
-Some microcontrollers, such as the RP2040 on a Raspberry Pi Pico, are not made in a package that fits a breadboard. The parts list has the RP2040 as a
-**virtual DIP**: the same chip with its pins spread out in two rows. You cannot buy it that way. Use it to learn what a chip needs around it before you design a
-circuit board: open **File > Examples > RP2040 chip** (or **RP2350 chip**), load a program built for the Pico (or the Pico 2), and run it. Take a wire away, and the Messages tab says what the
+Some microcontrollers, such as the RP2040 on a Raspberry Pi Pico, are not made in a package that fits a breadboard. The parts list has the RP2040, the
+RP2350, the ESP32-S3, the ESP32-C3, and the ESP32-C6 as **virtual DIPs**: the same chip with its pins spread out in two rows. You cannot buy it that way. Use it to learn what a chip needs around it before you design a
+circuit board: open **File > Examples > RP2040 chip** (or **RP2350 chip**, or **ESP32-S3 chip**), load a program built for the Pico (or the Pico 2, or the
+Arduino IDE's **ESP32S3 Dev Module**), and run it. Take a wire away, and the Messages tab says what the
 chip is missing. The number at each leg is the pin's number on the real chip.
 
 ## Wires

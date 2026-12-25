@@ -75,9 +75,9 @@ public sealed partial class CircuitSimulation
 
     private int FlashBytes(PartInstance flash) => (int)Param(flash, FlashMegabytesParam, DefaultFlashMegabytes) << 20;
 
-    /// <summary>The flash chip that shares a net with the chip's QSPI chip select, clock, or a data line; null for none.</summary>
+    /// <summary>The flash chip that shares a net with a bare chip's flash chip select, clock, or a data line; null for none.</summary>
     private PartInstance? FlashOf(PartInstance chip) => Project.Parts.FirstOrDefault(part => QspiFlashChip == part.Type
-        && QspiWires.Any(wire => Joined(part, wire.Flash, chip, wire.Chip)));
+        && (PicoParts.IsBareChip(chip.Type) ? QspiWires : EspFlashWires).Any(wire => Joined(part, wire.Flash, chip, wire.Chip)));
 
     private bool Joined(PartInstance a, string pinA, PartInstance b, string pinB) =>
         NodeOf(new PinRef(a.Id, pinA)) == NodeOf(new PinRef(b.Id, pinB));
@@ -114,10 +114,12 @@ public sealed partial class CircuitSimulation
         return true;
     }
 
-    /// <summary>The frequency of the crystal between XIN and XOUT, with or without a series resistor at XOUT; 0 for none.</summary>
-    private double CrystalOf(PartInstance chip)
+    /// <summary>The frequency of the crystal between a chip's oscillator pins, with or without a series resistor at the output; 0 for none.</summary>
+    private double CrystalOf(PartInstance chip) => CrystalOf(chip, "XIN", "XOUT");
+
+    private double CrystalOf(PartInstance chip, string inputPin, string outputPin)
     {
-        Node input = NodeOf(new PinRef(chip.Id, "XIN")), output = NodeOf(new PinRef(chip.Id, "XOUT"));
+        Node input = NodeOf(new PinRef(chip.Id, inputPin)), output = NodeOf(new PinRef(chip.Id, outputPin));
         foreach (var part in Project.Parts.Where(part => Crystal == part.Type))
         {
             Node one = NodeOf(new PinRef(part.Id, "1")), two = NodeOf(new PinRef(part.Id, "2"));
@@ -130,10 +132,16 @@ public sealed partial class CircuitSimulation
     }
 
     /// <summary>Whether USB_DP and USB_DM reach the D+ and D- of a USB connector with its cable in.</summary>
-    private bool UsbPluggedIn(PartInstance chip) => Project.Parts.Any(part => UsbConnector == part.Type
-        && UsbCableIn(part)
-        && Reaches(NodeOf(new PinRef(part.Id, "D+")), NodeOf(new PinRef(chip.Id, "USB_DP")), UsbSeriesOhms)
-        && Reaches(NodeOf(new PinRef(part.Id, "D-")), NodeOf(new PinRef(chip.Id, "USB_DM")), UsbSeriesOhms));
+    private bool UsbPluggedIn(PartInstance chip) => UsbPluggedIn(chip, "USB_DP", "USB_DM");
+
+    private bool UsbPluggedIn(PartInstance chip, string plusPin, string minusPin) => ConnectorOf(chip, plusPin, minusPin) is { } part && UsbCableIn(part);
+
+    /// <summary>Whether a USB connector is on the chip's USB pins, with its cable in or out.</summary>
+    private bool UsbWired(PartInstance chip, string plusPin, string minusPin) => null != ConnectorOf(chip, plusPin, minusPin);
+
+    private PartInstance? ConnectorOf(PartInstance chip, string plusPin, string minusPin) => Project.Parts.FirstOrDefault(part => UsbConnector == part.Type
+        && Reaches(NodeOf(new PinRef(part.Id, "D+")), NodeOf(new PinRef(chip.Id, plusPin)), UsbSeriesOhms)
+        && Reaches(NodeOf(new PinRef(part.Id, "D-")), NodeOf(new PinRef(chip.Id, minusPin)), UsbSeriesOhms));
 
     private void WireBareRp(PartInstance part, PicoInCircuit pico, PartInstance? flash, Driver runPullUp, DigitalSignal runLevel)
     {

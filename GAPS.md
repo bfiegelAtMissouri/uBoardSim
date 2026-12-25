@@ -1646,15 +1646,20 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     camera mode (I2S0) is missing (ESP32-15).
   - The computer's camera, microphone, and speakers are to be tried on a Windows PC and in a browser, and the first two on a Mac. Linux has none of them.
   - A PDM or I2S microphone at 16 kHz takes most of real time on a fast computer (0.75 to 1.05 s a second on an M1).
-- **P8. Bare chips that are not DIPs.** The RP2040 and the RP2350A are there as virtual DIPs (docs/reference/breadboard.md), which run only from the
+- **P8. Bare chips that are not DIPs.** The RP2040, the RP2350A, the ESP32-S3, the ESP32-C3, and the ESP32-C6 are there as virtual DIPs (docs/reference/breadboard.md), which run only from the
   supplies, crystal, flash, and USB wired to them. Open:
-  - The other chips: the RP2350B (QFN-80, 48 GPIOs), the RP2354 (flash inside), ESP32-S3, ESP32-C3, ESP32-C6, and ATmega4809.
+  - The other chips: the RP2350B (QFN-80, 48 GPIOs), the RP2354 (flash inside), and the ESP32s with flash or PSRAM inside. The ATmega4809 needs no virtual DIP:
+    Microchip makes it in a 40-pin DIP, which is not in the parts list yet.
   - The RP2040's own circuit: capacitors are not missed, the chip draws no current from its supplies, its inputs' thresholds are those at 3.3 V at any
     IOVDD, and its flash, crystal, and USB signals stay out of the circuit, so a logic analyzer sees none of them. Two exchanged QSPI wires make the flash
     silent; a real one could answer wrongly instead.
   - The RP2350's: the same, but that its core draws 14 mA, whatever it does (table 1693's USB boot mode). The regulator's square wave is its average, its soft start,
     current limit, and thermal shutdown are missing, and VREG_STS does not follow the circuit. QSPI_SD1 high in BOOTSEL does not start the UART boot. From the
     data sheet, not compared with a board.
+  - The ESP32s': from the data sheets and hardware design guidelines, not compared with a bare chip. Capacitors are not missed, the chips draw no current, their inputs'
+    thresholds are those at 3.3 V, and the signals of the flash, crystal, and USB stay out of the circuit. A program that uses the flash pins as GPIOs does not reach them.
+    A QIO program runs without /WP and /HOLD wired. A crystal that is not 40 MHz stops the chip, where a real one would run at a wrong speed. The order in which the
+    supplies and the enable pin must rise is not checked, and no brown-out detector follows the supply between 3.0 V and nothing. The Serial Monitor on UART0 needs no wire.
   - The W25Q flash on SPI: its dual and quad reads, block protection, SFDP table, status register 3's write, and erase suspend are missing, it draws no current,
     and its times are those fitted to a Pico's W25Q16JV, whatever its size.
 - **P9. A development board as a packaged part.** Built (docs/manual/own-board.md): packaged parts have pins in two rows or at any place, and
@@ -1835,7 +1840,7 @@ accuracy or appearance.
 What the simulator's own code still needs, first to last. Items 1 to 5 need no board that is not at hand; items 6 to 8 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. The other bare chips (P8).
+1. The ATmega4809 in its 40-pin DIP (P8).
 2. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
    The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
 3. The ESP32-S3: the other S3 entries.

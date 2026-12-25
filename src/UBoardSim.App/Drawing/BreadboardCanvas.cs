@@ -597,7 +597,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "raspberry-pi-pico" or "raspberry-pi-pico-2" => "pico",
             "seeed-xiao-esp32c3" => "xiao",
             CircuitSimulation.Inductor => "l",
-            _ when PicoParts.IsBareChip(type) => "u",
+            _ when VirtualDips.Is(type) => "u",
             CircuitSimulation.Crystal => "y",
             CircuitSimulation.QspiFlashChip => "flash",
             CircuitSimulation.UsbConnector => "usb",

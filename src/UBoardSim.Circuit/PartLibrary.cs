@@ -86,6 +86,7 @@ public sealed class PartLibrary
         }
         library.Add(Rp2040());
         library.Add(Rp2350());
+        foreach (var chip in Boards.BareEspChip.All) library.Add(BareEsp(chip));
         // The ATtiny25, ATtiny45, and ATtiny85 in their 8-pin DIP, pin 1 first (datasheet "Pin Configurations"): pin 1
         // is RESET (PB5, ADC0).
         foreach (var (type, name) in new[] { ("attiny85", "ATtiny85"), ("attiny45", "ATtiny45"), ("attiny25", "ATtiny25") })
@@ -406,6 +407,20 @@ public sealed class PartLibrary
             "ADC_AVDD", "IOVDD6", "VREG_AVDD", "VREG_PGND", "VREG_LX", "VREG_VIN", "VREG_FB", "USB_DM", "USB_DP", "USB_OTP_VDD", "QSPI_IOVDD",
             "QSPI_SD3", "QSPI_SCLK", "QSPI_SD0", "QSPI_SD2", "QSPI_SD1", "QSPI_SS",
         ], MicrocontrollerChips, "RP2350");
+        return new PartDefinition
+        {
+            Type = dip.Type, Title = dip.Title, Pins = dip.Pins, Category = dip.Category, Marking = dip.Marking,
+            InternalConnections = [["GND", "GND2"]],
+        };
+    }
+
+    /// <summary>A bare ESP32 as a virtual DIP, as the RP2040 is: the first half of its QFN's pins along one side, the second along the other, and the
+    /// ground pad under the chip at the end of both.</summary>
+    private static PartDefinition BareEsp(Boards.BareEspChip chip)
+    {
+        int side = chip.Pins.Count / 2;
+        var dip = Dip(chip.Type, $"{chip.Name} microcontroller (QFN-{chip.Pins.Count}, virtual DIP)", 6,
+            [.. chip.Pins.Take(side), "GND", "GND2", .. chip.Pins.Skip(side)], MicrocontrollerChips, chip.Name);
         return new PartDefinition
         {
             Type = dip.Type, Title = dip.Title, Pins = dip.Pins, Category = dip.Category, Marking = dip.Marking,
