@@ -519,7 +519,7 @@ public class LabExampleTests
     }
 
     [Theory(DisplayName = "Feather's sound and camera examples: they run in the window, with a tone and the drawn scene in place of the computer's microphone and camera")]
-    [InlineData("feather-sound", "mic", "tone", "Loudness: ")]
+    [InlineData("feather-sound", "mic", "tone", "Heard ")]
     [InlineData("feather-camera", "camera", "scene", "pictures a second")]
     public void FeatherMediaRun(string name, string id, string source, string says)
     {

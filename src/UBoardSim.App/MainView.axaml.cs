@@ -286,7 +286,7 @@ public partial class MainView : UserControl
     [
         ("tic-tac-toe", "_Tic-Tac-Toe"),
         ("feather-i2c-sensors", "_Feather: six Adafruit I2C boards on STEMMA QT cables, in CircuitPython"),
-        ("feather-sound", "Feather: _sound, a tune on a speaker and a loudness meter with a microphone, in CircuitPython"),
+        ("feather-sound", "Feather: _sound, a tune on a speaker, and a microphone's recording played back, in CircuitPython"),
         ("feather-camera", "Feather: a _camera's pictures on the screen, in CircuitPython"),
         ("rp2040-chip", "_RP2040 chip: the circuit it needs around it, for a Pico's program"),
         ("rp2350-chip", "RP23_50 chip: the circuit it needs around it, for a Pico 2's program"),

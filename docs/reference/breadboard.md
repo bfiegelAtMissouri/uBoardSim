@@ -164,8 +164,8 @@ and the Program menu, opens it in VS Code, or in the computer's text editor with
 
 ### The Feather's sound and camera examples
 
-**Feather: sound** (`feather-sound`) has a MAX98357A amplifier with a speaker, and an MP34DT01-M PDM microphone. Its program plays a tune with `audiobusio.I2SOut`, then
-measures each tenth of a second that `audiobusio.PDMIn` records and shows the loudness as a number and a bar on the TFT, and once a second in the Serial Monitor.
+**Feather: sound** (`feather-sound`) has a MAX98357A amplifier with a speaker, and an MP34DT01-M PDM microphone. Its program plays a tune with `audiobusio.I2SOut`, then,
+again and again, records three seconds with `audiobusio.PDMIn`, shows their loudness as a number and a bar on the TFT, and plays them back, a quiet recording louder.
 **Feather: a camera's pictures on the screen** (`feather-camera`) has the OV5640; `espcamera` takes pictures of 240 by 176 pixels, of which the TFT shows the middle 135 rows,
 six or seven a second. The camera's lines go to the pins that keep its 14 wires from crossing, which the ESP32-S3's GPIO matrix allows. Both need only modules inside
 CircuitPython, so they have no `lib` folder. The microphone and the camera are the computer's own unless their properties choose something else.

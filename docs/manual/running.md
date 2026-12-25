@@ -33,8 +33,8 @@ Buzzers and speakers play through your computer's own speakers. Untick **Play th
 - A **speaker** needs an amplifier between it and the board. The PAM8302 amplifies an analog or PWM signal; the MAX98357A takes digital sound from I2S
   pins, such as CircuitPython's `audiobusio.I2SOut`.
 
-**File > Examples > Feather: sound** has a Feather with an amplifier, a speaker, and a microphone. It plays a tune, then shows on its screen how loud it is
-around you.
+**File > Examples > Feather: sound** has a Feather with an amplifier, a speaker, and a microphone. It plays a tune. After that, whenever its
+screen says "Speak now", it records three seconds and plays them back.
 
 If the design cannot keep up with real time, the sound has gaps, but its pitch is right.
 

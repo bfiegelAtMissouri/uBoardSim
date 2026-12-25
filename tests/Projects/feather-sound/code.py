@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brian Fiegel.
 
-# Plays a tune on a speaker, then shows on the Feather's screen how loud it is around the microphone. The amplifier (MAX98357A)
-# takes digital sound over I2S; the microphone (MP34DT01-M) sends one bit for each clock pulse (PDM). In uBoardSim, the
-# computer's own speakers and microphone do the playing and the hearing. Clap, talk, or whistle once the tune is over.
+# Plays a tune on a speaker, then records three seconds at a time from a microphone and plays them back. The Feather's screen
+# says when to speak, and how loud it was. The amplifier (MAX98357A) takes digital sound over I2S; the microphone (MP34DT01-M)
+# sends one bit for each clock pulse (PDM). In uBoardSim, the computer's own speakers and microphone do the playing and the hearing.
 import array
 import math
 import time
@@ -25,7 +25,11 @@ SOUND_DATA = board.D11  # DIN
 MICROPHONE_CLOCK = board.A5  # CLK
 MICROPHONE_DATA = board.A4  # DAT
 
-VOLUME = 0.3  # from 0 to 1
+VOLUME = 0.3  # of the tune, from 0 to 1
+
+SAMPLE_RATE = 16000  # sound samples a second
+SECONDS = 3  # the length of a recording
+MOST_GAIN = 50  # a quiet recording is played back up to this many times louder
 
 # Ode to Joy: each note's frequency in hertz, and its length in beats.
 C, D, E, F, G = 523, 587, 659, 698, 784
@@ -78,25 +82,45 @@ def show(message):
         text[place] = terminalio.FONT.get_glyph(ord(letter)).tile_index
 
 
-print("Playing")
-show("Playing")
-board.DISPLAY.root_group = screen
-play_tune()
+def record():
+    """Fills samples from the microphone."""
+    with audiobusio.PDMIn(MICROPHONE_CLOCK, MICROPHONE_DATA, sample_rate=SAMPLE_RATE, bit_depth=16) as microphone:
+        microphone.record(samples, len(samples))
 
-print("Listening")
-microphone = audiobusio.PDMIn(MICROPHONE_CLOCK, MICROPHONE_DATA, sample_rate=16000, bit_depth=16)
-samples = array.array("H", [0] * 1600)  # a tenth of a second
-readings = 0
 
-while True:
-    microphone.record(samples, len(samples))
+def show_loudness(sound):
     # The size of the sound is how far the samples stray from their mean. By the microphone's data sheet, 94 dB, a loud
     # shout, is 1/20 of the most it can send.
-    size = np.std(np.frombuffer(samples, dtype=np.int16))
-    decibels = 33 + 20 * math.log(max(size, 1), 10)
+    decibels = 33 + 20 * math.log(max(np.std(sound), 1), 10)
     share = min(max((decibels - QUIET) / (LOUD - QUIET), 0), 1)
     bar.width = max(int(share * frame.width), 1)
-    show("%d dB" % decibels)
-    readings += 1
-    if readings % 10 == 0:
-        print("Loudness: %d dB" % decibels)
+    show("Heard %d dB" % decibels)
+    print("Heard %d dB, playing it back" % decibels)
+
+
+def play_back(sound):
+    # Made floating point first: CircuitPython 10.3's ulab takes negative whole numbers for large positive ones in a subtraction.
+    sound = sound * 1.0
+    sound = sound - np.mean(sound)
+    loudest = max(np.max(sound), -np.min(sound), 1)
+    louder = np.array(sound * min(30000 / loudest, MOST_GAIN), dtype=np.int16)
+    with audiobusio.I2SOut(BIT_CLOCK, WORD_SELECT, SOUND_DATA) as speaker:
+        speaker.play(audiocore.RawSample(array.array("h", louder), sample_rate=SAMPLE_RATE))
+        while speaker.playing:
+            time.sleep(0.01)
+
+
+board.DISPLAY.root_group = screen
+print("Playing a tune")
+show("A tune")
+play_tune()
+
+samples = array.array("H", [0] * (SECONDS * SAMPLE_RATE))
+while True:
+    time.sleep(1)  # so that the microphone does not hear the speaker's last sound
+    print("Speak now")
+    show("Speak now")
+    record()
+    heard = np.frombuffer(samples, dtype=np.int16)
+    show_loudness(heard)
+    play_back(heard)

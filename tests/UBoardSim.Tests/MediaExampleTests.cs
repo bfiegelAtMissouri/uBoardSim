@@ -52,7 +52,7 @@ public class MediaExampleTests
         return bench;
     }
 
-    [Fact(DisplayName = "Sound example: its program plays the first notes of its tune on the speaker, then shows a tone's loudness as a number and a bar")]
+    [Fact(DisplayName = "Sound example: its program plays the first notes of its tune on the speaker, then records a tone, shows its loudness as a number and a bar, and plays it back")]
     public void Sound()
     {
         var bench = Start("feather-sound", "mic", ("source", "tone"), ("tone", 1000.0), ("loudness", 90.0));
@@ -74,17 +74,30 @@ public class MediaExampleTests
         Assert.InRange(third, 0.5 * first, 2 * first);
         Assert.InRange(SoundTests.Amplitude(note, 659), 0, third / 3);
 
-        bench.Until("Loudness: ", 12);
+        bench.Until("Speak now", 12);
+        speaker.Sound.Take();
+        bench.Simulation.RunMilliseconds(2500);
+        Assert.InRange(speaker.Amplitude, 0, 0.001); // it does not play while it records
+        bench.Until("Heard ", 4);
         bench.Simulation.RunMilliseconds(300);
         TestContext.Current.TestOutputHelper?.WriteLine(bench.Said.ToString());
-        double decibels = double.Parse(Regex.Match(bench.Said.ToString(), @"Loudness: (\d+) dB").Groups[1].Value, CultureInfo.InvariantCulture);
+        double decibels = double.Parse(Regex.Match(bench.Said.ToString(), @"Heard (\d+) dB").Groups[1].Value, CultureInfo.InvariantCulture);
         Assert.InRange(decibels, 88, 91);
         // The bar is green up to its share of 40 to 110 dB, and dark after that.
         int green = Enumerable.Range(0, FeatherEsp32S3Tft.ScreenWidth).Count(x => 0x80 < (bench.Board.GetScreenPixel(x, 95) >> 8 & 0xFF));
         Assert.InRange(green, 220 * (decibels - 40) / 70 - 6, 220 * (decibels - 40) / 70 + 10);
+        for (int i = 0; 3000 > i && 0.02 > speaker.Amplitude; ++i) bench.Simulation.RunMilliseconds(1);
         speaker.Sound.Take();
         bench.Simulation.RunMilliseconds(100);
-        Assert.InRange(speaker.Amplitude, 0, 0.001);
+        note = speaker.Sound.Take();
+        double back = SoundTests.Amplitude(note, 1000);
+        TestContext.Current.TestOutputHelper?.WriteLine($"played back {back}, tune {first}");
+        Assert.InRange(back, 2.5 * first, 3.5 * first); // made louder, as a quiet recording is
+        Assert.InRange(SoundTests.Amplitude(note, 1500), 0, back / 20);
+        // And again.
+        bench.Said.Clear();
+        bench.Until("Speak now", 6);
+        bench.Until("Heard ", 5);
     }
 
     [Fact(DisplayName = "Camera example: its program shows what the camera sees on the Feather's screen, the right way around and in its colors, and follows a change")]
