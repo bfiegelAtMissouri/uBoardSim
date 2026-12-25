@@ -164,6 +164,8 @@ public class CircuitPythonWifiTests
             print("listening")
             c, sender = s.accept()
             print("from", sender)
+            for joined in wifi.radio.stations_ap:
+                print("station", joined.mac_address.hex(), joined.rssi, joined.ipv4_address)
             c.send(b"hello from the feather")
             c.close()
             print("done")
@@ -184,6 +186,7 @@ public class CircuitPythonWifiTests
         connection.Received += bytes => reply.Append(Encoding.ASCII.GetString(bytes));
         Assert.True(RunUntil(feather, () => serial.ToString().Contains("done"), 30), "No end: " + serial);
         Assert.Contains("from ('192.168.4.2',", serial.ToString());
+        Assert.Contains("station 027542530001 -45 192.168.4.2", serial.ToString());
         RunUntil(feather, () => 0 < reply.Length, 5);
         Assert.Equal("hello from the feather", reply.ToString());
     }

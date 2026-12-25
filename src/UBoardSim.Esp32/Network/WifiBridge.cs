@@ -24,7 +24,8 @@ namespace UBoardSim.Esp32.Network;
 /// <c>esp_wifi_sta_get_ap_info</c> describes the access point; and a scan (<c>esp_wifi_scan_start</c>) finds it on
 /// its channel, reported through <c>esp_wifi_scan_get_ap_num</c> and <c>esp_wifi_scan_get_ap_records</c>.</para>
 /// <para>Boards that share a <see cref="WirelessNetwork"/> also reach one another, through the router or on an access
-/// point one of them runs, whose program gets the events for the boards that join and leave it. What the radio takes
+/// point one of them runs, whose program gets the events for the boards and the computer that join and leave it, and finds them in
+/// <c>esp_wifi_ap_get_sta_list</c>. What the radio takes
 /// time for takes it here too, as three boards measured (tools/measurements/wifi_boards): joining
 /// (<see cref="JoinSeconds"/>), not finding a name (<see cref="NotFoundSeconds"/>), being refused a password
 /// (<see cref="RefusedSeconds"/>), scanning a channel (<see cref="ScanChannelSeconds"/>), and noticing that the access
@@ -206,6 +207,8 @@ public sealed class WifiBridge
             if (!network.FromAccessPoint(this, frame)) DeliverToAccessPoint(frame);
         };
         if (null != station) station.Log += Tell;
+        uint stationList = Optional("esp_wifi_ap_get_sta_list");
+        if (0 != stationList && null != station) hooks.Hook(stationList, ListStations);
         setMode = Optional("esp_wifi_set_mode");
         if (0 != setMode && null != accessPointLink) hooks.Hook(setMode, SetMode);
         hooks.Hook(register, Register);
@@ -475,17 +478,42 @@ public sealed class WifiBridge
 
     private byte OwnAuthentication => 0 == accessPointPassword.Length ? (byte)0 : (byte)3;
 
-    // The boards on this one's access point, by association number (from 1).
-    private readonly SortedDictionary<byte, WifiBridge> stations = [];
+    // The boards on this one's access point, by association number (from 1); null is the VirtualStation.
+    private readonly SortedDictionary<byte, WifiBridge?> stations = [];
+
+    private const int StationRecordSize = 12;
 
     // wifi_event_ap_staconnected_t: mac[6], aid, is_mesh_child.
-    private byte Admit(WifiBridge station)
+    private byte Admit(WifiBridge? station)
     {
         byte number = 1;
         while (stations.ContainsKey(number)) ++number;
         stations[number] = station;
-        TellLater(0, false, next => Post(next, AccessPointStationJoined, [.. station.StationMac, number, 0]));
+        // Without a network for the program's station, the bridge does not know how to post events.
+        if (0 != post) TellLater(0, false, next => Post(next, AccessPointStationJoined, [.. MacOf(station), number, 0]));
         return number;
+    }
+
+    private byte[] MacOf(WifiBridge? station) => station?.StationMac ?? accessPointLink!.Host.Mac;
+
+    // esp_wifi_ap_get_sta_list(wifi_sta_list_t *list): for each of ESP_WIFI_MAX_CONN_NUM stations (15; 10 on an ESP32-C3 before ESP-IDF 5) mac[6], rssi, and at 8 the
+    // phy_11b, 11g, and 11n bits; then their number. While the access point is down, the driver's own runs, and refuses.
+    private IEnumerable<FirmwareRequest> ListStations(HookContext context)
+    {
+        if (!AccessPointUp || 0 == context.Arguments[0]) yield break;
+        int room = chip.Cores[0] is RiscVHookedCore && IdfVersion.TrimStart('v').StartsWith('4') ? 10 : 15;
+        var list = new byte[room * StationRecordSize + 4];
+        int count = 0;
+        foreach (var station in stations.Values.Take(room))
+        {
+            int at = StationRecordSize * count++;
+            MacOf(station).CopyTo(list, at);
+            list[at + 6] = unchecked((byte)VirtualAccessPoint.Rssi);
+            list[at + 8] = 0x07;
+        }
+        list[^4] = (byte)count;
+        chip.Write(context.Arguments[0], list);
+        yield return HookContext.Return(0);
     }
 
     // wifi_event_ap_stadisconnected_t: as when joined, and since ESP-IDF 5 the reason (16 bits, at 8).
@@ -524,9 +552,11 @@ public sealed class WifiBridge
     /// <summary>This board's access point stops.</summary>
     private void LoseStations()
     {
-        foreach (var station in stations.Values.ToArray()) station.LoseAccessPoint(LostSeconds);
+        foreach (var station in stations.Values.ToArray()) station?.LoseAccessPoint(LostSeconds);
         stations.Clear();
-        if (null != accessPointLink) accessPointLink.Receive = 0;
+        if (null == accessPointLink) return;
+        accessPointLink.Receive = 0;
+        accessPointLink.Host.Reset();
     }
 
     // esp_wifi_set_mode(wifi_mode_t mode): bit 1 is the access point. Without it, the access point stops; then the
@@ -780,6 +810,7 @@ public sealed class WifiBridge
     public void Poll()
     {
         stationLink?.Host.Poll(Now);
+        if (accessPointLink?.Host is VirtualStation { Joins: true } && AccessPointUp && !stations.ContainsValue(null)) Admit(null);
         accessPointLink?.Host.Poll(Now);
     }
 }

@@ -139,7 +139,8 @@ repository.
   in the table begins with the same bytes in both images (compared up to 24 bytes; `tools/gen_circuitpython_symbols.py`
   writes the table from such a build). `CircuitPythonFeather.EnableWifi`
   uses it only for that image, which it recognizes by its SHA-256, and for the Reverse TFT's image a table made from
-  this one by finding each function's bytes in that image (`tools/match_circuitpython_symbols.py`).
+  this one by finding each function's bytes in that image (`tools/match_circuitpython_symbols.py`). `tools/add_station_list_symbol.py` added
+  `esp_wifi_ap_get_sta_list` to both, through which a program asks its access point for the boards and the computer on it.
 - Pins inside the chip: a pin that carries a peripheral's output (LEDC, a UART's TX, I2C, SPI, or the RMT's transmitters) feeds
   the chip's own inputs, as a pad's input does whether its output is on or not. While something listens to such a pin (its
   interrupt, or a PCNT, RMT receive, or MCPWM capture input routed to it) or a design's net follows it, the peripheral

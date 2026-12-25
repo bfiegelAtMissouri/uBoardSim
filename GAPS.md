@@ -1577,8 +1577,7 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     does not. What the program writes comes back to the folder when the design stops, not before, and a file it deletes stays in the folder.
   - Wi-Fi joins at the driver's edge (S3-24). Three ESP32 boards and the simulator gave the same events and reasons at
     about the same times (tools/measurements/wifi_boards). Not simulated: ESP-NOW, promiscuous mode, a signal that
-    weakens, and frames on the air (a beacon is not sent). A program asks its access point's driver, not
-    the bridge, which stations it has (`esp_wifi_ap_get_sta_list`, Arduino's `softAPgetStationNum`), so it reads none.
+    weakens, and frames on the air (a beacon is not sent).
   - A phone on this computer's network reaches a board's TCP servers when the user allows it, but not its UDP ports, and
     it does not find the board by name (mDNS, as in http://feather.local).
   - The TFT's pads at setup() start were measured; the Reverse TFT's are taken to be the same (same chip and module).

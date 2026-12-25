@@ -35,6 +35,9 @@ public sealed class VirtualStation : NetworkHost
 
     private bool asked;
 
+    /// <summary>Whether the computer is on the board's access point when there is one.</summary>
+    internal bool Joins => asked || !JoinsWhenAsked;
+
     private uint BoardIp => 0 != router ? router : server;
 
     /// <summary>Opens a TCP connection to the board's <paramref name="port"/>. It connects once the station has an
@@ -47,7 +50,7 @@ public sealed class VirtualStation : NetworkHost
 
     private protected override void PollHost(double now)
     {
-        if ((asked || !JoinsWhenAsked) && 0 == address && DhcpRetrySeconds <= now - dhcpSentAt)
+        if (Joins && 0 == address && DhcpRetrySeconds <= now - dhcpSentAt)
         {
             dhcpSentAt = now;
             if (0 == offered || !requested) SendDhcp(1, 0, 0);
