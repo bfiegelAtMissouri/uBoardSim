@@ -28,6 +28,13 @@ public sealed record CableSocket(string Name, int X, int Y, IReadOnlyList<string
     /// <summary>The names of the sockets on STEMMA QT boards, whose cable has ground, power, SDA, and SCL.</summary>
     public const string Stemma = "QT", SecondStemma = "QT2";
 
+    /// <summary>The name of the socket for a battery's plug, a JST PH with two contacts, + and -.</summary>
+    public const string Battery = "JST";
+
+    /// <summary>Whether it takes a battery's plug and not a STEMMA QT cable. The sockets of a packaged board have the names of its parts' sockets,
+    /// with a number after them where there are several.</summary>
+    public static bool IsBattery(string name) => name.StartsWith(Battery, StringComparison.Ordinal);
+
     /// <summary>The power contact of a STEMMA QT socket whose supply the board switches.</summary>
     public const string SwitchedSupply = "QT_3V";
 

@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Media;
 using UBoardSim.Circuit;
 using UBoardSim.Circuit.Boards;
+using UBoardSim.Circuit.Simulation;
 using UBoardSim.Esp32.Boards;
 
 namespace UBoardSim.App.Drawing;
@@ -25,6 +26,9 @@ public static partial class PartArt
 
     private static readonly IBrush FeatherBrush = new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x28));
 
+    /// <summary>The USB connector at the left edge.</summary>
+    public static readonly Rect FeatherUsb = new(-2.9, 2.8, 2.0, 2.4);
+
     /// <summary>The Reset button.</summary>
     public static Rect FeatherReset(string type) => EspParts.FeatherS3ReverseTft == type
         ? new Rect(1.2, 6.9, 1.5, 1.0)
@@ -40,6 +44,13 @@ public static partial class PartArt
     {
         foreach (var socket in definition.Sockets)
         {
+            if (CableSocket.IsBattery(socket.Name))
+            {
+                context.DrawRectangle(Brushes.Ivory, Outline, new Rect(socket.X - 0.9, socket.Y - 0.85, 1.8, 1.7), 0.1, 0.1);
+                context.DrawRectangle(Brushes.Firebrick, null, new Rect(socket.X - 0.55, socket.Y - 0.5, 0.3, 1.0));
+                context.DrawRectangle(Brushes.Black, null, new Rect(socket.X + 0.25, socket.Y - 0.5, 0.3, 1.0));
+                continue;
+            }
             context.DrawRectangle(Brushes.Black, new Pen(Brushes.LightGray, 0.06), new Rect(socket.X - 0.35, socket.Y - 0.85, 0.7, 1.7), 0.1, 0.1);
             for (int i = 0; socket.Conductors.Count > i; ++i)
             {
@@ -53,11 +64,16 @@ public static partial class PartArt
         var layout = EspParts.FeatherLayout(definition.Type)!;
         var session = run?.Part<FeatherSession>(part.Id);
         context.DrawRectangle(FeatherBrush, Outline, FeatherBody, 0.5, 0.5);
-        // The USB-C connector at the left edge.
-        context.DrawRectangle(Brushes.Silver, Outline, new Rect(-2.9, 2.8, 2.0, 2.4), 0.3, 0.3);
+        context.DrawRectangle(Brushes.Silver, Outline, FeatherUsb, 0.3, 0.3);
+        if (null != run && run.Simulation.BoardCables.TryGetValue(part.Id, out var cable) ? cable.PluggedIn : 0.5 <= Parameter(part, CircuitSimulation.PluggedInParam, 1))
+        {
+            context.DrawRectangle(ModuleBlack, Outline, new Rect(-4.6, 3.1, 2.3, 1.8), 0.2, 0.2);
+            Label(context, "USB", new Point(-4.3, 3.65), 0.6, Brushes.White);
+        }
+        bool powered = null == run || run.Simulation.HasPower(part.Id);
         // The TFT: its picture while running, else a dark glass.
         context.DrawRectangle(Brushes.Black, null, FeatherGlass.Inflate(0.25), 0.15, 0.15);
-        if (run?.ScreenImage(part.Id) is { } image)
+        if (powered && run?.ScreenImage(part.Id) is { } image)
         {
             context.DrawImage(image, new Rect(image.Size), FeatherGlass);
         }
@@ -66,7 +82,7 @@ public static partial class PartArt
             context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x10, 0x14, 0x18)), null, FeatherGlass);
         }
         // The NeoPixel and the red LED on GPIO13.
-        int pixel = session?.Board.NeoPixel ?? 0;
+        int pixel = powered ? session?.Board.NeoPixel ?? 0 : 0;
         var pixelColor = 0 == pixel ? Color.FromRgb(0xE8, 0xE8, 0xE0)
             : Color.FromRgb((byte)Math.Min(255, 64 + (pixel >> 16 & 0xFF)), (byte)Math.Min(255, 64 + (pixel >> 8 & 0xFF)),
                 (byte)Math.Min(255, 64 + (pixel & 0xFF)));

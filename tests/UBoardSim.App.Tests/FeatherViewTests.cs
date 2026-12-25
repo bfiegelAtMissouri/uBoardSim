@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using System.Text;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.VisualTree;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Firmware;
@@ -281,4 +283,61 @@ public class FeatherViewTests
             Assert.Contains("edited program", view.SerialOutput);
         });
     }
+
+    [Fact(DisplayName = "App: batteries cabled to both Feathers' JST sockets, whose USB cables a click pulls out and plugs in; without a battery the board goes dark")]
+    public void Batteries() => Gui.Run(window =>
+    {
+        string? rom = Environment.GetEnvironmentVariable(RomVariable), image = Environment.GetEnvironmentVariable(CircuitPythonVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the mask ROM.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonVariable} does not name CircuitPython.");
+        string folder = NewFolder();
+        File.Copy(rom!, Path.Combine(folder, FirmwareStore.Esp32S3Rom.Name));
+        File.Copy(image!, Path.Combine(folder, FirmwareStore.CircuitPythonFeatherS3Tft.Name));
+        File.Copy(image!, Path.Combine(folder, FirmwareStore.CircuitPythonFeatherS3ReverseTft.Name));
+        try
+        {
+            var view = window.View;
+            view.Firmware = new FirmwareStore(folder, "");
+            var project = view.Board.Project;
+            UBoardSim.Circuit.PartInstance Add(string id, string type, int x, int y)
+            {
+                var part = new UBoardSim.Circuit.PartInstance { Id = id, Type = type, X = x, Y = y };
+                project.Parts.Add(part);
+                return part;
+            }
+            var feather = Add("feather", UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft, 20, 0);
+            var reverse = Add("reverse", UBoardSim.Circuit.Boards.EspParts.FeatherS3ReverseTft, 60, 0);
+            Add("bat", "lipo-battery", 5, 20);
+            Add("connector", "jst-ph-connector", 40, 20);
+            project.Wires.Add(new UBoardSim.Circuit.Wire { From = "bat.JST", To = "feather.JST" });
+            view.Board.FitToView();
+            Gui.Settle();
+            Gui.Screenshot(window, "feather-batteries");
+            view.Run();
+            view.Runner!.Advance(20);
+            var run = view.Board.Run!;
+            void ClickUsb(UBoardSim.Circuit.PartInstance board)
+            {
+                var middle = Drawing.PartArt.FeatherUsb.Center;
+                var at = view.Board.TranslatePoint(view.Board.ToScreen(new Avalonia.Point(board.X + middle.X, board.Y + middle.Y)), window)!.Value;
+                window.MouseMove(at);
+                window.MouseDown(at, Avalonia.Input.MouseButton.Left);
+                window.MouseUp(at, Avalonia.Input.MouseButton.Left);
+                view.Runner!.Advance(20);
+            }
+            ClickUsb(feather);
+            ClickUsb(reverse);
+            Assert.True(run.Simulation.HasPower("feather"));
+            Assert.False(run.Simulation.HasPower("reverse"));
+            Gui.Settle();
+            Gui.Screenshot(window, "feather-batteries-running");
+            ClickUsb(reverse);
+            Assert.True(run.Simulation.HasPower("reverse"));
+            view.Stop();
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    });
 }

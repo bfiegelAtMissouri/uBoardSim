@@ -67,8 +67,8 @@ public class VirtualDipViewTests
         Gui.Settle();
         Assert.Empty(view.Board.Nets!.UnconnectedLegs);
         Assert.True(view.Board.Nets.Connected(new PinRef("board", "D4"), new PinRef("r1", "1")));
-        Assert.True(view.Board.Nets.Connected(new PinRef("board", "VBAT"), new PinRef("bat", "+")));
-        Assert.True(view.Board.Nets.Connected(new PinRef("board", "GND"), new PinRef("bat", "-")));
+        Assert.True(view.Board.Nets.Connected(new PinRef("board", "JST_+"), new PinRef("bat", "+")));
+        Assert.True(view.Board.Nets.Connected(new PinRef("board", "JST_-"), new PinRef("bat", "-")));
         view.Board.Select(view.Board.Project.Part("board"));
         view.Board.FitToView();
         Gui.Settle();
@@ -114,6 +114,7 @@ public class VirtualDipViewTests
             var run = view.Board.Run!;
             Assert.True(run.Led("board/power")!.IsOn);
             Assert.True(run.Led("board/charge")!.IsOn);
+            Assert.InRange(run.Volts(new PinRef("board", "VBAT")), 3.8, 4.2);
             Point At(double x, double y) => view.Board.TranslatePoint(view.Board.ToScreen(new Point(board.X + x, board.Y + y)), window)!.Value;
             void Down(Point at)
             {
@@ -121,7 +122,7 @@ public class VirtualDipViewTests
                 window.MouseDown(at, MouseButton.Left);
                 view.Runner!.Advance(20);
             }
-            var cable = At(1.5, 3);
+            var cable = At(0.5, 4.5);
             Down(cable);
             window.MouseUp(cable, MouseButton.Left);
             Assert.False(run.Led("board/charge")!.IsOn);

@@ -406,6 +406,9 @@ public sealed class FeatherEsp32S3Tft
 
     public void PlugIn(UsbHostPort host) => Chip.Bus.Peripherals.UsbOtg.Attach(host);
 
+    /// <summary>Pulls the USB cable out.</summary>
+    public void Unplug() => Chip.Bus.Peripherals.UsbOtg.Detach();
+
     public void RunSeconds(double seconds) => Chip.RunSeconds(seconds);
 
     void RmtFrameSent(int channel, bool[] bits)

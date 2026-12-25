@@ -47,7 +47,36 @@ public static class PartPackages
         {
             Type = info.Type, Title = info.Title, Category = Category,
             Pins = info.Pins.Select((pin, i) => new PinDefinition(pin.Name, pin.At?.X ?? i, pin.At?.Y ?? 0, PinContact.Leg)).ToList(),
+            Sockets = Sockets(design).Select(found => found.Socket).ToList(),
         };
+    }
+
+    private static readonly Lazy<PartLibrary> Builtin = new(PartLibrary.Builtin);
+
+    /// <summary>The cable sockets on a board whose pins have places: those of its front panel's parts, each with the part and the socket
+    /// inside that it is.</summary>
+    private static List<(CableSocket Socket, PinRef Inside)> Sockets(Project design)
+    {
+        var info = design.Package!;
+        var found = new List<(CableSocket, PinRef)>();
+        foreach (string id in info.Panel ?? [])
+        {
+            if (design.TryPart(id) is not { } part || !Builtin.Value.Definitions.Any(known => part.Type == known.Type) || null == info.PanelPlaces || !info.PanelPlaces.TryGetValue(id, out var at)) continue;
+            var placed = new PartInstance
+            {
+                Id = id, Type = part.Type, X = at.X, Y = at.Y,
+                Rotation = null != info.PanelTurns && info.PanelTurns.TryGetValue(id, out int turn) ? turn : part.Rotation,
+            };
+            foreach (var socket in Builtin.Value.Definition(part.Type).Sockets)
+            {
+                string kind = CableSocket.IsBattery(socket.Name) ? CableSocket.Battery : CableSocket.Stemma;
+                int number = 1 + found.Count(other => other.Item1.Name.StartsWith(kind, StringComparison.Ordinal));
+                string name = 1 == number ? kind : $"{kind}{number}";
+                var place = Netlist.PinPosition(placed, socket.Place);
+                found.Add((new CableSocket(name, place.X, place.Y, socket.Conductors.Select(conductor => $"{name}_{conductor}").ToList()), new PinRef(id, socket.Name)));
+            }
+        }
+        return found;
     }
 
     /// <summary>Adds the packaged parts a design places (and those they place) to <paramref name="library"/>.</summary>
@@ -228,6 +257,12 @@ public static class PartPackages
             foreach (var pin in design.Package.Pins)
             {
                 flat.Wires.Add(new Wire { From = $"{outer.Id}.{pin.Name}", To = prefix + pin.Net });
+            }
+            foreach (var (socket, inside) in Sockets(design))
+            {
+                string outside = $"{outer.Id}.{socket.Name}";
+                foreach (var wire in flat.Wires.Where(wire => outside == wire.From)) wire.From = prefix + inside;
+                foreach (var wire in flat.Wires.Where(wire => outside == wire.To)) wire.To = prefix + inside;
             }
             foreach (var (id, hex) in innerPrograms)
             {

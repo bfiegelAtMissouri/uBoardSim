@@ -328,7 +328,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         points.Add(to);
         if (IsCable(wire))
         {
-            DrawCable(context, points, selected);
+            DrawCable(context, CableSocket.IsBattery(SafeParse(wire.From).Pin) ? BatteryCableColors : CableColors, points, selected);
         }
         else
         {
@@ -345,25 +345,25 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         Project.TryPart(pin.Part) is { } part ? Library.Definition(part.Type).Socket(pin.Pin) : null;
 
     // A STEMMA QT cable's strands: ground black, power red, SDA blue, SCL yellow.
-    private static readonly string[] CableColors = ["black", "red", "blue", "yellow"];
+    private static readonly string[] CableColors = ["black", "red", "blue", "yellow"], BatteryCableColors = ["red", "black"];
 
-    private static void DrawCable(DrawingContext context, IReadOnlyList<Point> points, bool selected)
+    private static void DrawCable(DrawingContext context, string[] colors, IReadOnlyList<Point> points, bool selected)
     {
         if (selected)
         {
             DrawLine(context, points, new Pen(Brushes.DodgerBlue, 1.0, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round));
         }
-        for (int strand = 0; CableColors.Length > strand; ++strand)
+        for (int strand = 0; colors.Length > strand; ++strand)
         {
             // Side by side, straight across each segment's direction.
-            double side = 0.19 * (strand - 1.5);
+            double side = 0.19 * (strand - 0.5 * (colors.Length - 1));
             var shifted = points.Select((point, i) =>
             {
                 Vector along = points[Math.Min(i + 1, points.Count - 1)] - points[Math.Max(i - 1, 0)];
                 double length = Math.Max(1e-6, along.Length);
                 return point + new Vector(-along.Y, along.X) / length * side;
             }).ToList();
-            DrawLine(context, shifted, new Pen(new SolidColorBrush(WireColors[CableColors[strand]]), 0.17, lineJoin: PenLineJoin.Round));
+            DrawLine(context, shifted, new Pen(new SolidColorBrush(WireColors[colors[strand]]), 0.17, lineJoin: PenLineJoin.Round));
         }
     }
 
@@ -448,6 +448,11 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private string? WhyNotWire(PinRef from, PinRef to, Wire? moving = null)
     {
         bool cable = IsSocket(from);
+        bool battery = (cable && CableSocket.IsBattery(from.Pin)) || (IsSocket(to) && CableSocket.IsBattery(to.Pin));
+        if (battery && (cable != IsSocket(to) || CableSocket.IsBattery(from.Pin) != CableSocket.IsBattery(to.Pin)))
+        {
+            return "A battery's cable goes from its JST plug to a board's JST socket. To wire a battery by hand, use its + and - pins.";
+        }
         if (cable != IsSocket(to))
         {
             return "A STEMMA QT cable goes from one QT socket to another. To reach a breadboard, use a STEMMA QT breakout or the board's header pins.";
@@ -462,7 +467,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         }
         string[] ends = [from.ToString(), to.ToString()];
         return Project.Wires.Find(wire => moving != wire && (ends.Contains(wire.From) || ends.Contains(wire.To))) is null
-            ? null : "That QT socket has a cable in it already.";
+            ? null : battery ? "A JST cable is in it already." : "That QT socket has a cable in it already.";
     }
 
     private bool HitsBody(PartInstance part, Point grid)
@@ -602,6 +607,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             CircuitSimulation.QspiFlashChip => "flash",
             CircuitSimulation.UsbConnector => "usb",
             CircuitSimulation.LithiumBattery => "bat",
+            CircuitSimulation.JstConnector => "jst",
             CircuitSimulation.Lsm6dsr => "sensor",
             "keypad-4x4" => "keypad",
             "potentiometer" => "pot",
@@ -1175,6 +1181,13 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             {
                 return HoldReset(part);
             }
+            if (PartArt.FeatherUsb.Contains(local) && Run.Simulation.BoardCables.TryGetValue(part.Id, out var usb))
+            {
+                usb.Set(0, usb.PluggedIn ? 0 : 1);
+                CableMoved?.Invoke(part, usb.PluggedIn);
+                InvalidateVisual();
+                return true;
+            }
             var buttons = feather.Board.Layout.Buttons;
             for (int index = 0; buttons.Count > index; ++index)
             {
@@ -1329,6 +1342,9 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     /// index and new value, so the project keeps it.</summary>
     public event Action<PartInstance, int, double>? ControlChanged;
 
+    /// <summary>Raised when a click plugs a running board's USB cable in (true) or pulls it out.</summary>
+    public event Action<PartInstance, bool>? CableMoved;
+
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -1394,6 +1410,11 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         string text = pin.Value.ToString();
         if (SocketAt(pin.Value) is { } socket)
         {
+            if (CableSocket.IsBattery(pin.Value.Pin))
+            {
+                Status?.Invoke($"{text}: a JST battery connector. Drag from a battery's to a board's.");
+                return;
+            }
             Status?.Invoke($"{text}: a STEMMA QT socket ({string.Join(", ", socket.Conductors)}). Drag from it to another board's for a cable.");
             return;
         }

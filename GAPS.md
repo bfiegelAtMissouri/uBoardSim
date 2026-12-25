@@ -1710,6 +1710,12 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     behind a diode or an AP2112K.
   - A design cannot check a circuit board: missing decoupling capacitors do nothing, and the example has none. Wires have no capacitance, so a signal behind a
     weak pull-up rises at once: a bus that would be too slow on a real board works here.
+- **P10. Boards on a battery.** Built for the Feathers (CircuitSimulation.FeatherPower.cs) and for packaged boards. Open:
+  - A Feather's own current is not drawn from its battery or from USB, and nothing limits what its 3V pin gives.
+  - The Picos, XIAOs, and Nanos, and the Arduinos, always act as on USB: their cables cannot be pulled out, and the XIAOs' BAT pads and the Pico's VSYS on a battery are missing.
+  - The Feathers' charge light is missing, and their charger's current (200 mA) is from the schematic, not measured. The suspend that a pulled cable causes is from the
+    controller's 3 ms, not measured on a real Feather.
+  - A packaged part shows its sockets only when they have a place on its front panel.
 - **P5. DC motor.** Built, narrowed to what it leaves out: the `dc-motor` part (docs/reference, "DC motor") is the Mabuchi
   RF-300FA-12350 "solar motor" that the Lab 8 H-bridge drives, and the `lab8-h-bridge` example builds that H-bridge.
   Its figures are the datasheet's, at the nominal 3 V: no load, 3500 r/min at 0.022 A; stall, 2.51 mN·m at 0.39 A

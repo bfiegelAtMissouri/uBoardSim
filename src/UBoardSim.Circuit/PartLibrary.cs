@@ -485,7 +485,8 @@ public sealed class PartLibrary
         {
             Type = type, Title = title, Pins = pins, Category = MicrocontrollerBoards, InternalConnections = [["3V", "3V_2"]],
             // At the USB end. (The Reverse TFT's is farther in, behind the display.)
-            Sockets = [new CableSocket(CableSocket.Stemma, Boards.EspParts.FeatherS3ReverseTft == type ? 3 : 2, 4, ["GND", CableSocket.SwitchedSupply, "SDA", "SCL"])],
+            Sockets = [new CableSocket(CableSocket.Stemma, Boards.EspParts.FeatherS3ReverseTft == type ? 3 : 2, 4, ["GND", CableSocket.SwitchedSupply, "SDA", "SCL"]),
+                Boards.EspParts.FeatherS3ReverseTft == type ? new CableSocket(CableSocket.Battery, -1, 8, ["BAT", "GND"]) : new CableSocket(CableSocket.Battery, 2, 7, ["BAT", "GND"])],
         };
     }
 

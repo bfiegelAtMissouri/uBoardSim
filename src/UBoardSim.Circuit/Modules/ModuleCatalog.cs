@@ -71,6 +71,13 @@ public static class ModuleCatalog
         };
     }
 
+    /// <summary>A part with + and - on a header, and a JST socket (or a battery's plug) joined to them.</summary>
+    private static PartDefinition WithBatterySocket(string type, string title, int x, int y) => new()
+    {
+        Type = type, Title = title, Category = "Power", Pins = PartLibrary.Header(type, title, ["+", "-"]).Pins,
+        Sockets = [new CableSocket(CableSocket.Battery, x, y, ["+", "-"])],
+    };
+
     private static PartDefinition DipPart(string type, string title, string category, int width, string?[] pins,
         string? marking = null)
     {
@@ -319,12 +326,17 @@ public static class ModuleCatalog
                 "A USB cable from the computer: 5 V on VBUS, and the data lines for a bare chip. On an RP2040 or RP2350, wire D+ to USB_DP and D- to USB_DM, each " +
                 "through a 27 Ω resistor; on an ESP32, to its two USB GPIOs, which its properties name. Those chips need 3.3 V, so put a regulator (an LD1117V33) after VBUS. The Serial Monitor is then the " +
                 "chip's USB serial port. With the cable out, VBUS is 0 V."),
-            new(Row(Simulation.CircuitSimulation.LithiumBattery, "Lithium polymer battery, 3.7 V", "Power", "+", "-"),
+            new(WithBatterySocket(Simulation.CircuitSimulation.LithiumBattery, "Lithium polymer battery, 3.7 V", 4, -3),
                 [
                     new ControlSpec(Simulation.CircuitSimulation.BatteryChargeParam, "Charge", ControlKind.Slider, 60) { Minimum = 0, Maximum = 100, Unit = "%" },
                 ],
                 "One cell: 4.2 V full, about 3.7 V for most of its charge, and 3.3 V empty, behind 0.15 Ω. The charge stays where you set it: a run is " +
                 "too short to change it. A real one must never be shorted, and needs a charger made for one lithium cell, such as the MCP73831."),
+            new(WithBatterySocket(Simulation.CircuitSimulation.JstConnector, "JST PH battery connector", 0, -2),
+                [],
+                "The two-pin connector that most boards with a battery have. Drag from a battery's JST plug to it; + and - are then on its pins. " +
+                "On a board of your own, put it on the front panel, and the board has the connector. A real one can be wired the other way " +
+                "around: check + and - before you plug a battery in."),
             new(DipPart(Simulation.CircuitSimulation.Ap2112, "AP2112K-3.3 3.3 V low-dropout regulator (SOT-25, virtual DIP)", "Power", 3,
                     ["VIN", "GND", "EN", "NC", null, "VOUT"], "AP2112K"),
                 [],

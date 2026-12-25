@@ -16,8 +16,8 @@
     {
       "id": "bat",
       "type": "lipo-battery",
-      "x": 36,
-      "y": 2,
+      "x": -12,
+      "y": 8,
       "params": {
         "charge": 60
       }
@@ -63,34 +63,6 @@
   ],
   "wires": [
     {
-      "from": "bb.e37",
-      "to": "bb.a11",
-      "color": "red",
-      "bends": [
-        {
-          "x": 36,
-          "y": 5
-        },
-        {
-          "x": 25,
-          "y": 5
-        },
-        {
-          "x": 25,
-          "y": -5
-        },
-        {
-          "x": 10,
-          "y": -5
-        }
-      ]
-    },
-    {
-      "from": "bb.e38",
-      "to": "bb.bn31",
-      "color": "black"
-    },
-    {
       "from": "bb.j10",
       "to": "bb.bn6",
       "color": "black"
@@ -104,6 +76,10 @@
       "from": "bb.j22",
       "to": "bb.j25",
       "color": "yellow"
+    },
+    {
+      "from": "bat.JST",
+      "to": "board.JST"
     }
   ],
   "packages": [
@@ -686,6 +662,12 @@
             "text": "CHG",
             "size": 0.4
           }
+        },
+        {
+          "id": "jst",
+          "type": "jst-ph-connector",
+          "x": 57,
+          "y": 72
         }
       ],
       "wires": [
@@ -1768,6 +1750,26 @@
               "y": 79
             }
           ]
+        },
+        {
+          "from": "bb3.j58",
+          "to": "bb3.i45",
+          "color": "red",
+          "bends": [
+            {
+              "x": 57,
+              "y": 92
+            },
+            {
+              "x": 44,
+              "y": 92
+            }
+          ]
+        },
+        {
+          "from": "bb3.j59",
+          "to": "bb3.bn48",
+          "color": "black"
         }
       ],
       "package": {
@@ -2005,6 +2007,7 @@
           "t3",
           "t4",
           "t5",
+          "jst",
           "usb",
           "reset",
           "bootsel",
@@ -2015,12 +2018,13 @@
           "t2"
         ],
         "panelTurns": {
-          "usb": 270
+          "usb": 270,
+          "jst": 270
         },
         "panelPlaces": {
           "usb": {
             "x": 3,
-            "y": 5
+            "y": 6
           },
           "reset": {
             "x": 5,
@@ -2061,6 +2065,10 @@
           "t5": {
             "x": 12,
             "y": 6
+          },
+          "jst": {
+            "x": 3,
+            "y": 1
           }
         },
         "programmable": "u1"

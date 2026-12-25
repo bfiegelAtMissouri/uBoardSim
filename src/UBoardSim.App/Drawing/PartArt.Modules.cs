@@ -39,7 +39,8 @@ public static partial class PartArt
             "slide-switch" => new Rect(new Point(-0.8, -2.4), new Point(2.8, 0.4)),
             CircuitSimulation.QspiFlashChip or CircuitSimulation.Ap2112 or CircuitSimulation.Mcp73831 or CircuitSimulation.Lsm6dsr => DipBody(definition),
             CircuitSimulation.UsbConnector => new Rect(new Point(-0.6, -4.4), new Point(3.6, 0.4)),
-            CircuitSimulation.LithiumBattery => new Rect(new Point(-3.5, -6.4), new Point(4.5, 0.4)),
+            CircuitSimulation.LithiumBattery => new Rect(new Point(-3.5, -6.4), new Point(5, 0.4)),
+            CircuitSimulation.JstConnector => new Rect(new Point(-1.1, -3.2), new Point(1.7, 0.4)),
             CircuitSimulation.Crystal => new Rect(new Point(-1.25, -1.9), new Point(3.25, 0.4)),
             "dip-switch-8" => new Rect(new Point(-0.45, 0.45), new Point(7.45, 2.55)),
             "led-bar-graph" => new Rect(new Point(-0.45, 0.45), new Point(9.45, 2.55)),
@@ -138,6 +139,11 @@ public static partial class PartArt
                     context.DrawRectangle(ModuleBlack, Outline, new Rect(new Point(0.3, -4.4), new Point(2.7, -2.6)), 0.2, 0.2);
                     Label(context, "USB", new Point(0.75, -3.9), 0.65, Brushes.White);
                 }
+                return;
+            case CircuitSimulation.JstConnector:
+                DrawLegs(context, definition);
+                context.DrawRectangle(ModuleBlue, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.2, 0.2);
+                PinNames(context, definition, Brushes.White);
                 return;
             case CircuitSimulation.LithiumBattery:
                 DrawLegs(context, definition);

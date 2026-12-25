@@ -19,8 +19,20 @@ public abstract class UsbHostPort
     IEnumerator<Wait>? routine;
     Wait current;
 
-    /// <summary>The cable, set when the host is plugged in.</summary>
-    public UsbLink? Link { get; set; }
+    /// <summary>The cable the host is plugged into, or null.</summary>
+    public UsbLink? Link { get; private set; }
+
+    /// <summary>Plugs the host into a cable, where its routine starts from its beginning.</summary>
+    public void PlugInto(UsbLink link)
+    {
+        Link = link;
+        Last = null;
+        routine = null;
+        current = default;
+    }
+
+    /// <summary>The cable was pulled out, in the middle of whatever the host was doing.</summary>
+    public virtual void Unplugged() => Link = null;
 
     /// <summary>The completion that resumed the routine.</summary>
     protected UsbCompletion? Last { get; private set; }

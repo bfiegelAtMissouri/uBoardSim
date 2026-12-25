@@ -15,6 +15,7 @@ not rewire them. **Reset** presses the board's reset button. You can also press 
 | PIR motion sensor, joystick press | Hold the mouse button down on it |
 | Touch pin of a Feather or Nano ESP32 (`touchio`, `touchRead`) | Hold the mouse button down on the pin, or on a hole wired to it |
 | Touch screen | Hold the mouse button down where you want to touch |
+| USB connector of a Feather, or of a board of your own | Click it to pull the cable out, and again to plug it in |
 | RFID reader | Click it to hold its card near, and again to take the card away |
 
 A pressed button is bright orange with a ring around it.
@@ -24,6 +25,15 @@ A pressed button is bright orange with a ring around it.
 > [!TIP]
 > Real switches bounce: one press can read as several. Switches here are clean unless you check **Contacts bounce** in their
 > settings. Turn it on to find out whether your program copes.
+
+## Running a Feather from a battery
+
+Cable a battery to the Feather's JST socket ([Building a design](building.md#wires)), run the design, and click the USB connector. The program goes on, but the Serial
+Monitor has nothing to show until you plug the cable back in. With no battery, pulling the cable turns the board off. To start a run
+without the cable, clear **USB cable plugged in** in the board's settings.
+
+The battery's charge is a setting and stays where you put it, so a run never empties it. Set it to 0 to see what your program does with an empty one.
+CircuitPython can read the charge from the MAX17048 on the board. While the cable is in, the board charges the battery.
 
 ## Sound
 

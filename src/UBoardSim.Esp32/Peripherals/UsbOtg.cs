@@ -93,14 +93,21 @@ public sealed partial class UsbOtg : EspDevice, IUsbFunction
     public void Attach(UsbHostPort host)
     {
         Host = host;
-        host.Link = new UsbLink(Esp32S3Peripherals.CpuHz, now);
+        host.PlugInto(new UsbLink(Esp32S3Peripherals.CpuHz, now));
         pullupSeen = false;
         NotifyPullup();
         Pending = true;
     }
 
-    /// <summary>Pulls the cable out.</summary>
-    public void Detach() => Host = null;
+    /// <summary>Pulls the cable out: the bus falls idle, which the controller reports as a suspend after 3 ms.</summary>
+    public void Detach()
+    {
+        if (Host is not { Link: { } link } host || host is PulledCable) return;
+        host.Unplugged();
+        Host = new PulledCable();
+        Host.PlugInto(link);
+        Pending = true;
+    }
 
     void ResetRegisters()
     {

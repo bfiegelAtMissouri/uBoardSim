@@ -60,7 +60,7 @@ public sealed partial class CircuitSimulation
             {
                 return;
             }
-            bool on = true == Session.Board.OutputLevel(Session.Board.Layout.TftI2cPower);
+            bool on = Powered && true == Session.Board.OutputLevel(Session.Board.Layout.TftI2cPower);
             if (on == regulatorOn)
             {
                 return;
@@ -206,6 +206,7 @@ public sealed partial class CircuitSimulation
         }
         var socketSupply = new PinRef(part.Id, CableSocket.SwitchedSupply);
         if (IsWired(socketSupply)) esp.SocketSupply = Network.Add(new Driver(NodeOf(socketSupply)));
+        PowerFeather(part, esp, session);
         board.Chip.Rebooted += esp.Reconnect;
         // The Serial Monitor: the board's USB port, where CircuitPython's REPL and an Arduino sketch's Serial are.
         var serial = new ByteSerialConnection(text => session.Type(text));

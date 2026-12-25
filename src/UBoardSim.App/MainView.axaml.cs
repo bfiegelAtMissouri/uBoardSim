@@ -149,6 +149,11 @@ public partial class MainView : UserControl
                 ShowProperties();
             }
         };
+        Canvas.CableMoved += (part, pluggedIn) =>
+        {
+            SetControlParam(part, CircuitSimulation.PluggedInParam, pluggedIn ? 1 : 0);
+            if (part == Canvas.SelectedPart) ShowProperties();
+        };
         Canvas.ControlChanged += (part, index, value) =>
         {
             if (ModuleCatalog.Find(part.Type) is { } module && ControlKind.Momentary != module.Controls[index].Kind)
@@ -2008,6 +2013,7 @@ public partial class MainView : UserControl
             if (EspParts.IsEsp(part.Type))
             {
                 EditButton(part);
+                if (null != EspParts.FeatherLayout(part.Type)) UsbCableField(part);
                 WifiFields(editing);
             }
             switch (part.Type)
@@ -2176,7 +2182,8 @@ public partial class MainView : UserControl
         else if (Canvas.SelectedWire is { } wire)
         {
             bool cable = Canvas.IsCable(wire);
-            Heading(cable ? "STEMMA QT cable" : "Wire");
+            bool battery = cable && CableSocket.IsBattery(PinRef.Parse(wire.From).Pin);
+            Heading(battery ? "Battery cable (JST)" : cable ? "STEMMA QT cable" : "Wire");
             Field("From", new TextBlock { Text = wire.From });
             Field("To", new TextBlock { Text = wire.To });
             var colors = new ComboBox { ItemsSource = BreadboardCanvas.WireColorNames, SelectedItem = wire.Color,
@@ -2192,7 +2199,7 @@ public partial class MainView : UserControl
             };
             if (cable)
             {
-                Note("It joins the two boards' GND, power, SDA, and SCL.");
+                Note(battery ? "It joins the battery's + and - to the board." : "It joins the two boards' GND, power, SDA, and SCL.");
             }
             else
             {
@@ -2307,6 +2314,25 @@ public partial class MainView : UserControl
         part.Params[name] = Project.Value(value);
         unsaved = true;
         Canvas.InvalidateVisual();
+    }
+
+    /// <summary>The checkbox for a board's USB cable, which can be pulled out at any time: the board then runs from its battery.</summary>
+    private void UsbCableField(PartInstance part)
+    {
+        UsbCable? cable = null;
+        runner?.Simulation.BoardCables.TryGetValue(part.Id, out cable);
+        var check = new CheckBox
+        {
+            Name = "UsbCable", Content = "USB cable plugged in", IsChecked = cable?.PluggedIn ?? 0.5 <= PartArt.Parameter(part, CircuitSimulation.PluggedInParam, 1),
+        };
+        check.IsCheckedChanged += (_, _) =>
+        {
+            double value = true == check.IsChecked ? 1 : 0;
+            cable?.Set(0, value);
+            SetControlParam(part, CircuitSimulation.PluggedInParam, value);
+        };
+        PropertiesPanel.Children.Add(check);
+        Note("Without the cable, the board runs from a battery on its JST socket or its BAT pin. Drag from a battery's JST plug to the socket.");
     }
 
     /// <summary>The checkbox for contacts that bounce, which can be changed at any time.</summary>

@@ -76,6 +76,16 @@ public sealed class UsbComputer : UsbHostPort
         public int BlockSize;
     }
 
+    /// <summary>The serial port and the drive are gone, and with them what was typed but not sent; requests for the drive wait for the next
+    /// cable.</summary>
+    public override void Unplugged()
+    {
+        base.Unplugged();
+        Open = false;
+        DriveMounted = false;
+        typed.Clear();
+    }
+
     protected override IEnumerable<Wait> Routine()
     {
         yield return Submit(new UsbRequest(UsbRequestKind.Attach));

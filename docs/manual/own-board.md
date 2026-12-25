@@ -6,8 +6,8 @@ example.
 
 ## Try it
 
-1. Choose **File > Examples > A board of your own: an RP2040 board made into a part**. The purple board is the part. A battery feeds it,
-   and an LED is on its pin D4.
+1. Choose **File > Examples > A board of your own: an RP2040 board made into a part**. The purple board is the part. A battery is cabled to its
+   JST socket, and an LED is on its pin D4.
 2. Click the board, then **Load program**, and choose a `.uf2` file built for a Raspberry Pi Pico. The LED on the board is on GPIO13, so
    Arduino's Blink needs `LED_BUILTIN` changed to 13. For the LED on the breadboard, use 6: D4 is the chip's GPIO6.
 3. **Run**. The white ON light comes on, and the CHG light shows that USB is charging the battery.
@@ -46,7 +46,8 @@ MOSFET turns on and joins the battery to the regulator. The resistor from the ch
    side and 12 on the other. A place is a distance across and down, in holes.
 4. Under **Programs loaded for the part go to**, choose the microcontroller.
 5. Under **Front panel**, check the buttons, lights, and connectors that belong on the front, and give each its place on the board. Text
-   labels can go there too. A third number turns a part: `3, 5, 270` has the example's USB port face the board's left edge.
+   labels can go there too. A third number turns a part: `3, 6, 270` has the example's USB port face the board's left edge. A **JST PH battery connector** or a
+   **STEMMA QT / Qwiic breakout** with a place there gives the finished board a socket that takes a cable.
 6. Choose **File > Add this part to My parts**, start a new design, and place your board from the parts list.
 
 Messages says what is missing if the part cannot be added yet. To pass the board on, see [Sharing and teaching](sharing.md).

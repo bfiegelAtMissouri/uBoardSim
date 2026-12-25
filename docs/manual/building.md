@@ -36,6 +36,9 @@ SCL at once. Each socket takes one cable.
 To take a cable to the breadboard, place a **STEMMA QT / Qwiic breakout**, push its pins into the holes, and drag the cable to its socket. VIN, GND, SCL,
 and SDA are then on the breadboard, for a part that has no socket. The same four signals are also on the header pins of the board with the socket.
 
+A **lithium polymer battery** has a JST plug, and both Feathers have a JST socket for it. Drag from the plug to the socket. The cable joins
++ and −, so it cannot be backwards.
+
 ## Checking the wiring
 
 Point at any pin or hole, and the status bar names everything on its net. The **Nets** tab lists them all.

@@ -181,6 +181,13 @@ power, SDA, and SCL; each socket takes one cable. The header pins work too, on t
 switches the power of the Feather's socket and of its display, as on the board: CircuitPython and the Arduino core turn it on at the start, and a program that turns
 it off and on again starts the cabled sensors and the display over. The header's 3V pin has power whatever that pin does.
 
+A Feather runs from its USB cable or from a battery, on the JST socket or the BAT pin (`CircuitSimulation.FeatherPower.cs`). A click on the USB
+connector pulls the cable out or plugs it in; **USB cable plugged in** in the settings says how a run starts. The USB pin has 5 V with the cable in and none without it. The 3V
+pin has 3.3 V, or 0.05 V under the input when that is lower, from an input of 2.5 V up, and EN under 0.4 V turns it off. USB charges the battery with 200 mA, as an
+MCP73831 does. The MAX17048 reports the battery's voltage and charge. Without power the chip is off and its pins are free, and it starts anew when
+the power returns. Pulling the cable stops the USB frames, which the chip's controller reports as a suspend after 3 ms, and the
+computer looks for the device anew when it is plugged back in.
+
 ### Wi-Fi
 
 A Feather, a XIAO ESP32C3 or ESP32C6, a Nano ESP32, or a bare ESP32-S3, C3, or C6 on the breadboard has Wi-Fi. The design's boards share one room: a router that leads to this computer's
@@ -514,10 +521,11 @@ potentiometer's first slider.
 | Quartz crystal | For a bare RP2040's or RP2350's XIN and XOUT, 1 to 50 MHz (12 MHz at first). It does nothing on another chip. |
 | W25Q SPI flash memory | Winbond's 8-pin flash of 1 to 16 MB (W25QxxJV-IQ: QE is set, so /WP and /HOLD do nothing). On a bare RP2040's or RP2350's QSPI pins it holds that chip's program. On any other pins it answers SPI: read (03h, 0Bh), page program, sector, block, and chip erase, the status registers, the IDs, power-down, and reset. Programs and erases take their time, BUSY showing it, and the data stays from one run to the next. It answers with 2.7 V or more on VCC; more than 4.6 V is reported. 5 V signals work here but would damage a real one. |
 | USB connector breakout | 5 V on VBUS, and D+ and D- for a bare RP2040's or RP2350's USB. A click on it pulls the cable out (VBUS is then 0 V) or plugs it in, also while the design runs. |
-| Lithium polymer battery | One cell behind 0.15 Ω: 3.27 V empty, 3.82 V half full, and 4.2 V full. The charge is a setting, which a run does not change. In a design with no other ground, the first battery's − terminal is ground. |
+| Lithium polymer battery | A JST plug, for a cable to a JST socket, and the pins + and −, which are the same two contacts. One cell behind 0.15 Ω: 3.27 V empty, 3.82 V half full, and 4.2 V full. The charge is a setting, which a run does not change. In a design with no other ground, the first battery's − terminal is ground. |
 | AP2112K-3.3 regulator (virtual DIP) | 3.3 V to 600 mA, 0.42 Ω from VIN to VOUT when VIN is too low, and 50 mA into a short. EN turns it on at 1.5 V and off at 0.4 V, with 3 MΩ to GND. Off, or with VIN below 2.5 V, it discharges VOUT through 60 Ω. |
 | MCP73831 battery charger (virtual DIP) | The -2ACI: 1000 times PROG's current (1 V across its resistor) into VBAT until it is at 4.2 V, then that voltage until the current is 7.5 % of the set one. A cell under 2.79 V gets a tenth of the current. It charges again under 4.05 V. STAT is low while charging, high when done, and open with no battery, or no supply. |
 | CAN Pal (Adafruit 5708, TJA1051T/3) | A CAN transceiver, for the ESP32s' CAN controllers (TWAI). With 3 V or more on VCC, TX low drives CANH and CANL to 3.5 V and 1.5 V on a bus terminated at both ends, and TX high leaves them at 2.5 V. RX goes low when CANH is 0.9 V above CANL and high again under 0.5 V. SLNT high turns the transmitter off, and so does TX low for 1 ms, until TX is high again. The termination, 120 Ω between CANH and CANL, is a checkbox. A warning says when a bus has none; the simulated bus passes frames all the same. |
+| JST PH battery connector | A socket for a battery's cable, with + and − on two pins, for a board of your own. On the front panel of a packaged part, with a place of its own, it is a socket of the finished board, as a STEMMA QT breakout's is. |
 | STEMMA QT / Qwiic breakout (Adafruit 5961) | One QT socket and a header with VIN, GND, SCL, and SDA, in the order of Adafruit's board file. 10 kΩ from SDA and SCL to VIN, and a green power light behind 22 kΩ. The jumpers on its back, which turn off the light and the pull-ups, are not modeled. |
 | Clock generator | 0 V and 5 V behind 10 Ω, starting high, at the frequency set. |
 | Logic gates, multiplexer, D flip-flops | Ideal parts with no supply pins: an input reads low at 1.5 V or less and high at 3.5 V or more (an open input reads low), and an output is 0 V or 5 V behind 10 Ω. |

@@ -13,7 +13,7 @@ namespace UBoardSim.Circuit.Simulation;
 /// <summary>The parts that power a board from USB or a battery.</summary>
 public sealed partial class CircuitSimulation
 {
-    public const string LithiumBattery = "lipo-battery", Ap2112 = "ap2112k-3.3", Mcp73831 = "mcp73831", Lsm6dsr = "lsm6dsr";
+    public const string LithiumBattery = "lipo-battery", JstConnector = "jst-ph-connector", Ap2112 = "ap2112k-3.3", Mcp73831 = "mcp73831", Lsm6dsr = "lsm6dsr";
 
     public const string PluggedInParam = "pluggedIn", BatteryChargeParam = "charge";
 
