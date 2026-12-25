@@ -5,12 +5,14 @@ using System.Buffers.Binary;
 using UBoardSim.Core.Boards;
 using UBoardSim.Core.Peripherals;
 using UBoardSim.Circuit.Boards;
+using UBoardSim.Components;
+using UBoardSim.Components.Storage;
 using UBoardSim.Esp32.Firmware;
 
 namespace UBoardSim.Circuit.Simulation;
 
 /// <summary>What a board remembers with its power off: an AVR's EEPROM, the flash of a Raspberry Pi or ESP32 board, or the picture on
-/// an e-paper glass.
+/// an e-paper glass, or a microSD card.
 /// </summary>
 /// <param name="PartType">The board's part type; the bytes go only to a board of the same type.</param>
 public sealed record BoardMemory(string PartType, byte[] Bytes);
@@ -22,7 +24,17 @@ public sealed partial class CircuitSimulation
 {
     private readonly IReadOnlyDictionary<string, BoardMemory>? memories;
 
-    private const int FlashSector = 0x1000;
+    private const int FlashSector = 0x1000, CardBytes = 16 << 20;
+
+    private readonly Dictionary<string, SdCard> cards = [];
+
+    /// <summary>A new microSD card: 16 MB, formatted and empty.</summary>
+    public static byte[] NewCard()
+    {
+        var image = new byte[CardBytes];
+        new FatVolume(image, 0, image.Length).Format("SDCARD", 0x00);
+        return image;
+    }
 
     /// <summary>Each board's memory as it is now, by part id, for the next run.</summary>
     public IReadOnlyDictionary<string, BoardMemory> Memories()
@@ -40,6 +52,7 @@ public sealed partial class CircuitSimulation
         foreach (var (id, pico) in picos) Add(id, pico.Board.Flash);
         foreach (var (id, esp) in esps) Add(id, esp.Flash);
         foreach (var (id, epaper) in epapers) Add(id, epaper.Glass.Save());
+        foreach (var (id, card) in cards) Add(id, card.Image);
         return now;
     }
 

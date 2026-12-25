@@ -1040,7 +1040,7 @@ measurement; the others follow from the manual and the headers.
   digital controller's filters, monitors, and interrupt follow a XIAO ESP32C3's and an ESP32-C6's (E1), unmeasured on the S3.
   The touch sensor's scan times and filters are a Feather's (`tools/measurements/s3_touch`), scan by scan, and so is the
   reading of all ones before a pad's first measurement, by which CircuitPython 10.3.2's first `TouchIn` after power-on always
-  reads True. On the Feather a `TouchIn` on D9 made while one on D6 was in use stayed at 65535; not tried here. Of the active
+  reads True. One, two, and three `TouchIn`s at once, made one after another, read and time the same on both. Of the active
   threshold's hysteresis only a range was found (1.02 to 1.18 times the threshold with config3 at 2; 1.06 here). What a
   finger adds to a reading was not measured (5,000 here), the readings do not vary from scan to scan, and GPIO13's on
   the Feather is read, where the board's red LED kept the measurement from ending and stopped every scan it was in. The
@@ -1112,8 +1112,8 @@ measurement; the others follow from the manual and the headers.
   apart.
   Unmeasured: the clock accuracy a peripheral is told, and when a peripheral's own data goes in the first event.
 - **S3-29. What boards keep between runs.** The boards of a design keep their EEPROM or flash from one run to the next
-  (`CircuitSimulation.Memories`), but not once the design or the app is closed. Left: files a CircuitPython program writes to its
-  drive, which starts each run as the program's folder has it; a microSD card's; and a phone that remembers a board whose memory was
+  (`CircuitSimulation.Memories`), but not once the design or the app is closed. A CircuitPython program's drive starts
+  each run as the program's folder has it, with the files that the last run wrote. Left: a phone that remembers a board whose memory was
   erased must forget it first, as with a real board (an ESP32-C6 waits 30 s and gives up, with a real XIAO as with a simulated one).
 - **S3-27. Instruction and cache times.** The cores follow a Feather ESP32-S3 TFT's cycles (`tools/measurements/s3_cycles`).
   Approximate: which line a full cache set gives up (the oldest here); a miss's time, which is that of a flash and a PSRAM
@@ -1817,17 +1817,17 @@ accuracy or appearance.
 ## Order of work
 
 What the simulator's own code still needs, first to last. Items 1 to 7 need no board that is not at hand; items 8 to 10 wait for one,
-and move up when it comes.
+and move up when it comes. What a student sees comes before small differences in timing.
 
-1. Small leftovers on the boards at hand, the Feathers first: what is left of B1 for the Feathers and the XIAOs, D4 and D6 on the Feather,
-   the component limits, G24, M4, and the circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
-2. The ESP32-S3: the other S3 entries.
-3. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
+1. A camera module, microphones, and small speakers with their amplifiers (P7), from their data sheets, linked to the computer's own.
+2. Bare chips on breakout boards (P8), the RP2040 first.
+3. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
+4. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
    The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-5. Bare chips on breakout boards (P8), the RP2040 first.
-6. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
-7. A camera module, microphones, and small speakers with their amplifiers (P7), from their data sheets.
+5. The ESP32-S3: the other S3 entries.
+6. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+7. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
+   circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
 8. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries, and D6 and B1 for that board.
 9. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.

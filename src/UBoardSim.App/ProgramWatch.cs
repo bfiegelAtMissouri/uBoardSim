@@ -117,7 +117,7 @@ public sealed class ProgramWatch
         List<string> copied = [], kept = [];
         foreach (var (path, entry) in drive.ListAll())
         {
-            if (entry.IsDirectory || "boot_out.txt" == path || "settings.toml" == path || path.StartsWith("lib/", StringComparison.OrdinalIgnoreCase)
+            if (entry.IsDirectory || "boot_out.txt" == path || "settings.toml" == path || CircuitPythonFeather.CardFolderNote == path || path.StartsWith("lib/", StringComparison.OrdinalIgnoreCase)
                 || path.EndsWith(".py", StringComparison.OrdinalIgnoreCase) || path.Split('/').Any(part => part.StartsWith('.'))) continue;
             byte[] written = drive.ReadAllBytes(path);
             var before = program.Others.GetValueOrDefault(path).Bytes;

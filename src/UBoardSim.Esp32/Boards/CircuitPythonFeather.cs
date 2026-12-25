@@ -79,6 +79,9 @@ public sealed class CircuitPythonFeather : FeatherSession
     /// <summary>Gives CircuitPython a Bluetooth LE controller of its own.</summary>
     public bool EnableBluetooth(Bluetooth.IHciController controller) => null != symbols && 0 == Radio.EnableBluetooth(symbols(), controller).Count;
 
+    /// <summary>The file that CircuitPython keeps in a new drive's folder for a microSD card.</summary>
+    public const string CardFolderNote = "sd/placeholder.txt";
+
     static void Prepare(FeatherEsp32S3Tft board, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files, byte[]? drive)
     {
         board.LoadFlash(0, firmware);
@@ -92,8 +95,11 @@ public sealed class CircuitPythonFeather : FeatherSession
         else
         {
             volume.Format();
-            // A new drive has a lib folder for libraries, as CircuitPython makes on a board it formats.
+            // A new drive has a lib folder for libraries, as CircuitPython makes on a board it formats, and the folder that a program
+            // mounts a microSD card at, which CircuitPython requires.
             volume.CreateDirectory("lib");
+            volume.CreateDirectory("sd");
+            volume.WriteAllText(CardFolderNote, "SD cards mounted at /sd will hide this file from Python.\n");
             files ??= new Dictionary<string, byte[]> { ["code.py"] = Encoding.UTF8.GetBytes(StarterCode) };
         }
         foreach (var (path, bytes) in files ?? new Dictionary<string, byte[]>())

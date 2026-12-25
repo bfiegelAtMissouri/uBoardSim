@@ -130,7 +130,8 @@ the pin under the mouse.
 
 A board remembers from one run to the next what a real one keeps with its power off: an AVR its
 EEPROM, a Pico the flash its program's UF2 file does not write, and an ESP32 board its data partitions (Arduino's
-Preferences and EEPROM libraries, Bluetooth bonds, a file system). An e-paper display keeps its picture too. Loading
+Preferences and EEPROM libraries, Bluetooth bonds, a file system). An e-paper display keeps its picture too, and a microSD card its files, which the card's properties
+list and copy to and from the computer while the design is stopped (`MainView.Card.cs`). Loading
 another program leaves them, as an upload does. **Program > Erase what the boards saved** starts them anew, and so does
 opening a design; they are not saved in the design's file. A phone that paired with a board before its memory was erased
 has to forget it first, as with a real board.

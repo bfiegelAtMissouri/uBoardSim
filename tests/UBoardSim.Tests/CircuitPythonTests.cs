@@ -882,7 +882,7 @@ public class CircuitPythonProgramFileTests
         var second = new CircuitPythonFeather(romBytes, firmware, drive: drive);
         IReadOnlyList<string>? files = null;
         second.UseDrive(volume => files = volume.ListAll().Select(entry => entry.Path).ToArray(), false);
-        Assert.Equal(new[] { "lib", "lib/greeting.py", "code.py" }, files);
+        Assert.Equal(new[] { "lib", "lib/greeting.py", "sd", "sd/placeholder.txt", "code.py" }, files);
         var serial = new StringBuilder();
         second.SerialReceived += text => serial.Append(text);
         for (double t = 0; 15 > t && !serial.ToString().Contains("hello from lib"); t += 0.05) second.Run(0.05);

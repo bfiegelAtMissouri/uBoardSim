@@ -189,7 +189,7 @@ public class FeatherViewTests
             Assert.Equal(CircuitPythonFeather.StarterCode, view.Code);
             Assert.Null(drives.Load());
             view.RefreshDrive();
-            Assert.Equal(new[] { "lib", "code.py" }, view.DriveFiles);
+            Assert.Equal(new[] { "lib", "sd", "sd/placeholder.txt", "code.py" }, view.DriveFiles);
         }, drives);
     }
 

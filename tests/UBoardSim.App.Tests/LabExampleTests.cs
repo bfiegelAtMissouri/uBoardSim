@@ -570,6 +570,72 @@ public class LabExampleTests
         }
     }
 
+    [Fact(DisplayName = "microSD card: a file put on it reaches a Feather's CircuitPython program, whose own file stays on the card and can be copied to the computer")]
+    public void CardOnFeather()
+    {
+        string? romPath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF"), imagePath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_CIRCUITPYTHON");
+        Assert.SkipUnless(File.Exists(romPath) && File.Exists(imagePath), "UBOARDSIM_ESP32S3_ROM_ELF and UBOARDSIM_ESP32S3_CIRCUITPYTHON do not name the mask ROM and CircuitPython.");
+        string folder = Directory.CreateTempSubdirectory("uboardsim-card").FullName;
+        try
+        {
+            var layout = UBoardSim.Circuit.Boards.EspParts.FeatherLayout(UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft)!;
+            File.Copy(romPath!, Path.Combine(folder, UBoardSim.Esp32.Firmware.FirmwareStore.Esp32S3Rom.Name));
+            File.Copy(imagePath!, Path.Combine(folder, CircuitSimulation.CircuitPythonFor(layout).Name));
+            string code = Path.Combine(folder, "code.py");
+            File.WriteAllText(code, """
+                import board, sdcardio, storage, time
+                card = sdcardio.SDCard(board.SPI(), board.D10)
+                storage.mount(storage.VfsFat(card), "/sd")
+                with open("/sd/name.txt") as file:
+                    name = file.read()
+                with open("/sd/log.csv", "a") as log:
+                    log.write(name + "\n")
+                with open("/sd/log.csv") as log:
+                    lines = len(log.readlines())
+                storage.umount("/sd")
+                while True:
+                    print("logged", lines)
+                    time.sleep(0.5)
+                """);
+            Gui.Run(window =>
+            {
+                var view = window.View;
+                view.Firmware = new(folder);
+                var project = new Project();
+                project.Parts.Add(new PartInstance { Id = "feather", Type = UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft, X = 0, Y = 0 });
+                var card = new PartInstance { Id = "sd", Type = "microsd", X = 40, Y = 0 };
+                project.Parts.Add(card);
+                foreach (var (from, to) in new[] { ("3V", "VCC"), ("GND", "GND"), ("SCK", "SCK"), ("MOSI", "DI"), ("MISO", "DO"), ("D10", "CS") })
+                    project.Wires.Add(new Wire { From = "feather." + from, To = "sd." + to });
+                view.Show(project, "card.ubsim", null);
+                Assert.True(view.SetEspProgram(project.Part("feather"), "code.py", code));
+                view.AddToCard(card, "name.txt", "bench 4"u8.ToArray());
+                for (int run = 1; 2 >= run; ++run)
+                {
+                    view.Run();
+                    Assert.NotNull(view.Runner);
+                    for (int i = 0; 100 > i && !view.SerialText.Contains($"logged {run}") && !view.SerialText.Contains("Error"); ++i)
+                    {
+                        view.Runner!.Advance(100);
+                        Gui.Settle();
+                    }
+                    Assert.Contains($"logged {run}", view.SerialText);
+                    view.Stop();
+                }
+                Assert.Equal(["name.txt", "log.csv"], view.CardFiles(card));
+                string copy = view.CopyCard(card, folder);
+                Assert.Equal("bench 4\nbench 4\n", File.ReadAllText(Path.Combine(copy, "log.csv")));
+                Assert.NotEqual(copy, view.CopyCard(card, folder));
+                view.EraseMemories();
+                Assert.Empty(view.CardFiles(card));
+            });
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
     [Fact(DisplayName = "Feather: saving code.py while the design runs has CircuitPython start it anew, once for each change, as does saving a module it imports or one in lib, or deleting one")]
     public void ReloadOnSave()
     {

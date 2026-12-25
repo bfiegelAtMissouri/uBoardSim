@@ -57,6 +57,21 @@ of yours alone when the program wrote another one of the same name.
 
 While your program may write to the drive, the computer may not, so press Run again after you change `code.py`.
 
+A microSD card has no such limits. Wire the **microSD card module** to 3V, GND, SCK, MOSI (its DI), MISO (its DO), and D10 (its CS), and mount it:
+
+```python
+import board
+import sdcardio
+import storage
+
+card = sdcardio.SDCard(board.SPI(), board.D10)
+storage.mount(storage.VfsFat(card), "/sd")
+with open("/sd/log.csv", "a") as log:
+    log.write("21.5\n")
+```
+
+[What a board remembers](running.md#what-a-board-remembers) tells how to get its files.
+
 ## Libraries
 
 Adafruit's libraries go in `lib`, as on the board. The Feather example's folder, `uBoardSim examples/feather-i2c-sensors` in your

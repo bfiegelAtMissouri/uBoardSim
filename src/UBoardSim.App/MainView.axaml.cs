@@ -2231,6 +2231,7 @@ public partial class MainView : UserControl
     /// <summary>A module's settings (fixed while running) and controls (changed at any time), and its note.</summary>
     private void ModuleProperties(PartInstance part, ModuleSpec module, bool editing)
     {
+        if ("microsd" == part.Type) CardProperties(part, editing);
         foreach (var (name, fallback) in module.Settings)
         {
             switch (name)

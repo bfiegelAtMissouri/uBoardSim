@@ -38,8 +38,11 @@ longer to watch. [Troubleshooting](troubleshooting.md#the-design-runs-slowly) ha
 
 ## What a board remembers
 
-As on your desk, a board keeps its EEPROM, its saved settings, and its Bluetooth pairings from one run to the next.
+As on your desk, a board keeps its EEPROM, its saved settings, and its Bluetooth pairings from one run to the next, and a microSD card keeps its files.
 **Program > Erase what the boards saved** makes them new again, and so does opening a design.
+
+To put files on a microSD card or take them off, stop the design and select the card's module: **Add files** and **Copy its files to the computer**
+do what your computer's card reader does.
 
 ## Messages
 

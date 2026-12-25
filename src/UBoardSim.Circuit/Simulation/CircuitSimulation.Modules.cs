@@ -375,13 +375,13 @@ public sealed partial class CircuitSimulation
                 break;
             case "microsd":
             {
-                var image = new byte[16 << 20];
-                new FatVolume(image, 0, image.Length).Format("SDCARD", 0x00);
+                byte[] image = Remembered(part, CardBytes) is { } kept ? [.. kept] : NewCard();
                 // The socket's card-detect switch, closed with a card in.
                 Network.Add(new Conductance(N("CD"), N("GND"), ContactOhms));
                 var card = new SdCard(image, null, InputPin(part, "CS"));
                 AddSpi(part, card, "DI", "SCK", "CS", "DO");
                 behaviors[part.Id] = card;
+                cards[part.Id] = card;
                 break;
             }
             case "rfid-rc522":
