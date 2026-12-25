@@ -12,6 +12,8 @@ namespace UBoardSim.Esp32.Bluetooth;
 /// something and leaves when the phone does, so the program sees a phone's coming and going. A program that does not
 /// advertise again after the first look is started again, since it would wait for ever.
 /// </summary>
+/// <remarks>Everything but what <see cref="IPhoneRequests"/> takes happens on the thread that runs the design. So the waits here and in
+/// <see cref="BleConnection"/> do not use ConfigureAwait(false), which, on a window's thread, would go on beside the design.</remarks>
 public sealed class BluetoothGateway : IPhoneRequests, IDisposable
 {
     // How long a board may take to advertise again, and to take a connection, in its own time.
@@ -98,13 +100,13 @@ public sealed class BluetoothGateway : IPhoneRequests, IDisposable
         learning = true;
         try
         {
-            var link = await Connect(device.Address).ConfigureAwait(false);
-            await link.ExchangeMtu().ConfigureAwait(false);
-            var found = await link.Discover().ConfigureAwait(false);
+            var link = await Connect(device.Address);
+            await link.ExchangeMtu();
+            var found = await link.Discover();
             string name = offered?.Name ?? device.Name ?? "";
             if (0 == name.Length && found.SelectMany(service => service.Characteristics).FirstOrDefault(entry => DeviceName == entry.Uuid) is { } entry)
             {
-                name = System.Text.Encoding.UTF8.GetString(await link.Read(entry.Handle).ConfigureAwait(false));
+                name = System.Text.Encoding.UTF8.GetString(await link.Read(entry.Handle));
             }
             services = [.. found.Where(service => GenericAccess != service.Uuid && GenericAttribute != service.Uuid)];
             advertisesAgain = false;
@@ -122,6 +124,11 @@ public sealed class BluetoothGateway : IPhoneRequests, IDisposable
         {
             Say($"The board's Bluetooth services could not be read: {problem.Message}");
             offered = null; // the next advertisement tries again
+        }
+        catch (Exception problem)
+        {
+            // It would fail the same way again.
+            Say($"The board's Bluetooth services could not be offered: {problem.GetType().Name}: {problem.Message}");
         }
         finally
         {
@@ -142,7 +149,7 @@ public sealed class BluetoothGateway : IPhoneRequests, IDisposable
         }
         try
         {
-            var link = await connecting.ConfigureAwait(false);
+            var link = await connecting;
             if (connection != link)
             {
                 connection = link;
@@ -184,12 +191,12 @@ public sealed class BluetoothGateway : IPhoneRequests, IDisposable
                     throw new IOException("No board is offered.");
                 }
                 bool came = null == connection;
-                var link = await Connect(board.Address).ConfigureAwait(false);
+                var link = await Connect(board.Address);
                 if (came && 23 == link.Mtu)
                 {
-                    await link.ExchangeMtu().ConfigureAwait(false);
+                    await link.ExchangeMtu();
                 }
-                answer.TrySetResult(await use(link).ConfigureAwait(false));
+                answer.TrySetResult(await use(link));
             }
             catch (Exception problem)
             {
@@ -205,7 +212,7 @@ public sealed class BluetoothGateway : IPhoneRequests, IDisposable
     {
         if (withResponse || 0 == (characteristic.Properties & BleProperties.WriteWithoutResponse))
         {
-            await link.Write(characteristic.Handle, value).ConfigureAwait(false);
+            await link.Write(characteristic.Handle, value);
         }
         else
         {
@@ -222,12 +229,12 @@ public sealed class BluetoothGateway : IPhoneRequests, IDisposable
             {
                 if (on ? subscribed.Add(characteristic.Handle) : subscribed.Remove(characteristic.Handle))
                 {
-                    await link.Subscribe(characteristic, on).ConfigureAwait(false);
+                    await link.Subscribe(characteristic, on);
                 }
                 return true;
-            }).ConfigureAwait(false);
+            });
         }
-        catch (Exception problem) when (problem is IOException or AttributeException)
+        catch (Exception problem)
         {
             Say($"The board did not take a phone's request for notifications: {problem.Message}");
         }

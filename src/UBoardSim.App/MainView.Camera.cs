@@ -29,6 +29,9 @@ public partial class MainView
     private QuestionPanel? cameraQuestion;
     private Task<IComputerCamera>? camera;
 
+    /// <summary>The closing of the last run's camera, which the next one waits for: a computer's camera opens once at a time.</summary>
+    private Task cameraClosing = Task.CompletedTask;
+
     /// <summary>The question whether a design may see through the computer's camera, while it is shown.</summary>
     public QuestionPanel? CameraQuestion => cameraQuestion;
 
@@ -69,7 +72,7 @@ public partial class MainView
             return;
         }
         var cameras = ComputerCameras;
-        camera = OperatingSystem.IsBrowser() ? OpenHere(cameras.Open) : Task.Run(cameras.Open);
+        camera = OperatingSystem.IsBrowser() ? OpenHere(cameras.Open) : OpenAfter(cameraClosing, cameras.Open);
     }
 
     /// <summary>Shows the design's cameras what the computer's camera sees now.</summary>
@@ -90,9 +93,21 @@ public partial class MainView
         }
     }
 
+    private static Task<IComputerCamera> OpenAfter(Task closing, Func<IComputerCamera> open) => Task.Run(async () =>
+    {
+        await closing.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        return open();
+    });
+
     private void CloseCamera()
     {
-        camera?.ContinueWith(opened => opened.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
+        if (null != camera)
+        {
+            cameraClosing = camera.ContinueWith(opened =>
+            {
+                if (opened.IsCompletedSuccessfully) opened.Result.Dispose();
+            }, TaskScheduler.Default);
+        }
         camera = null;
         foreach (var part in runner?.Simulation.Cameras ?? []) part.Computer = null;
     }

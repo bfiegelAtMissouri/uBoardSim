@@ -3,6 +3,7 @@
 
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
+using System.Text.Json;
 using System.Web;
 using Avalonia;
 using Avalonia.Browser;
@@ -39,7 +40,7 @@ internal static class Program
         {
             await OpenFromAddress();
         }
-        catch (Exception exception) when (exception is HttpRequestException or FormatException or IOException)
+        catch (Exception exception) when (exception is HttpRequestException or FormatException or JsonException or IOException)
         {
             Console.WriteLine($"uBoardSim: could not open the design in the address: {exception.Message}");
         }

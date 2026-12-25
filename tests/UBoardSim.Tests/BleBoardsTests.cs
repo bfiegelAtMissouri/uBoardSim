@@ -163,11 +163,13 @@ public class BleBoardsTests
         public IReadOnlyList<BleService> Services = [];
         public IReadOnlyList<Guid> Advertised = [];
         public IPhoneRequests? Board;
+        public int OfferedOn;
         public readonly List<string> Sent = [];
 
         public void Offer(string name, IReadOnlyList<BleService> services, IReadOnlyList<Guid> advertised, IPhoneRequests board)
         {
             (Name, Services, Advertised, Board) = (name, services, advertised, board);
+            OfferedOn = Environment.CurrentManagedThreadId;
             Said?.Invoke("offered");
         }
 
@@ -176,6 +178,51 @@ public class BleBoardsTests
         public void Notify(BleCharacteristic characteristic, byte[] value) => Sent.Add($"{characteristic.Uuid.ToString()[7]} {Encoding.ASCII.GetString(value)}");
 
         public void Dispose() => Board = null;
+    }
+
+    /// <summary>A window's thread: what is posted to it waits until <see cref="Turn"/>.</summary>
+    private sealed class Window : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback Call, object? State)> posted = new();
+
+        public override void Post(SendOrPostCallback call, object? state) => posted.Enqueue((call, state));
+
+        public void Turn()
+        {
+            while (posted.TryDequeue(out var next)) next.Call(next.State);
+        }
+    }
+
+    [Fact(DisplayName = "Bluetooth in a design: on a window's thread, the gateway learns a board's services on that thread alone, never beside the running design")]
+    public void GatewayStaysOnTheWindowsThread()
+    {
+        string? rom = CircuitPythonFirmware.RomPath, sketch = Environment.GetEnvironmentVariable("UBOARDSIM_BLE_BOARDS_SKETCH");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "The ESP32-S3 mask ROM is not available.");
+        Assert.SkipUnless(null != sketch && File.Exists(sketch), "UBOARDSIM_BLE_BOARDS_SKETCH does not name a built sketch.");
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "feather", Type = EspParts.FeatherS3Tft, X = 0, Y = 0, Program = sketch });
+        var simulation = new CircuitSimulation(project, PartLibrary.Builtin(), espFirmware: _ => File.ReadAllBytes(rom!));
+        var computer = new PretendComputer();
+        var (before, window) = (SynchronizationContext.Current, new Window());
+        SynchronizationContext.SetSynchronizationContext(window);
+        try
+        {
+            using var gateway = simulation.OfferBluetooth(computer);
+            simulation.PowerOn();
+            simulation.RunMilliseconds(1500);
+            simulation.Feathers["feather"].Type("serve uB one\n");
+            for (int t = 0; 2000 > t && null == computer.Board; ++t)
+            {
+                simulation.RunMilliseconds(5);
+                window.Turn();
+            }
+            Assert.NotEmpty(computer.Services);
+            Assert.Equal(Environment.CurrentManagedThreadId, computer.OfferedOn);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
     }
 
     [Fact(DisplayName = "Bluetooth in a design: through the computer's Bluetooth a phone gets a board's services, reads 300 bytes, writes, is notified, reads what needs encryption, and leaves; the program sees it come and go")]

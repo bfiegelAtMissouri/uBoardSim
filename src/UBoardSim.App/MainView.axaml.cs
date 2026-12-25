@@ -241,6 +241,7 @@ public partial class MainView : UserControl
     {
         CrashLog.Note($"open design {name}, {project.Parts.Count} parts and {project.Wires.Count} wires");
         Stop();
+        ++designsShown;
         projectFile = file;
         projectName = name;
         versionNotes = project.Notes ?? [];
@@ -1283,9 +1284,13 @@ public partial class MainView : UserControl
 
     private bool downloadingFirmware;
 
-    /// <summary>Downloads the firmware files the design's boards need, then runs the design.</summary>
+    /// <summary>The number of designs opened, and the one that Run was last pressed for while its firmware was missing.</summary>
+    private int designsShown, designToRun;
+
+    /// <summary>Downloads the firmware files the design's boards need, then runs the design, unless another was opened meanwhile.</summary>
     private async void DownloadFirmware(IReadOnlyList<FirmwareFile> missing)
     {
+        designToRun = designsShown;
         if (downloadingFirmware)
         {
             return;
@@ -1312,7 +1317,10 @@ public partial class MainView : UserControl
         {
             downloadingFirmware = false;
         }
-        Run();
+        if (designToRun == designsShown && null == runner)
+        {
+            Run();
+        }
     }
 
     /// <summary>Builds the design's circuit from its nets, powers the board on, and runs it at real time.</summary>

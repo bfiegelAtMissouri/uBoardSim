@@ -334,6 +334,8 @@ public sealed class MacBluetooth : IComputerBluetooth
             asked = board;
         }
         Here();
+        // Both are kept until the answer: the run may end before it.
+        Send(sender, "retain");
         Send(request, "retain");
         nint result = UnlikelyError;
         byte[] value = [];
@@ -349,13 +351,14 @@ public sealed class MacBluetooth : IComputerBluetooth
             {
                 result = refused.Code;
             }
-            catch (IOException problem)
+            catch (Exception problem)
             {
                 Say($"A phone's request did not reach the board: {problem.Message}");
             }
         }
         Answer(sender, request, result, AttributeSuccess == result ? value[offset..] : null);
         Send(request, "release");
+        Send(sender, "release");
     }
 
     private static void Answer(nint sender, nint request, nint result, byte[]? value)
@@ -395,6 +398,7 @@ public sealed class MacBluetooth : IComputerBluetooth
         {
             return;
         }
+        Send(sender, "retain");
         Send(first, "retain");
         nint result = null == asked || 0 == writes.Count ? UnlikelyError : AttributeSuccess;
         try
@@ -415,13 +419,14 @@ public sealed class MacBluetooth : IComputerBluetooth
         {
             result = refused.Code;
         }
-        catch (IOException problem)
+        catch (Exception problem)
         {
             result = UnlikelyError;
             Say($"A phone's request did not reach the board: {problem.Message}");
         }
         Answer(sender, first, result, null);
         Send(first, "release");
+        Send(sender, "release");
     }
 
     [UnmanagedCallersOnly]

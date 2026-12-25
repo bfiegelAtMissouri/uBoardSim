@@ -82,7 +82,9 @@ public sealed unsafe partial class MacSound : IComputerSound
         public Speaker()
         {
             self = GCHandle.Alloc(this);
-            Check(AudioQueueNewOutput(StreamDescription.Mono, &Done, GCHandle.ToIntPtr(self), 0, 0, 0, out queue), "the speakers");
+            int result = AudioQueueNewOutput(StreamDescription.Mono, &Done, GCHandle.ToIntPtr(self), 0, 0, 0, out queue);
+            if (0 != result) self.Free();
+            Check(result, "the speakers");
         }
 
         public double QueuedSeconds => (double)Interlocked.Read(ref queuedSamples) / IComputerSound.Rate;
@@ -135,13 +137,23 @@ public sealed unsafe partial class MacSound : IComputerSound
         public Microphone()
         {
             self = GCHandle.Alloc(this);
-            Check(AudioQueueNewInput(StreamDescription.Mono, &Heard, GCHandle.ToIntPtr(self), 0, 0, 0, out queue), "the microphone");
-            for (int i = 0; Buffers > i; ++i)
+            int result = AudioQueueNewInput(StreamDescription.Mono, &Heard, GCHandle.ToIntPtr(self), 0, 0, 0, out queue);
+            if (0 != result) self.Free();
+            Check(result, "the microphone");
+            try
             {
-                Check(AudioQueueAllocateBuffer(queue, BufferSamples * sizeof(float), out var buffer), "the microphone");
-                AudioQueueEnqueueBuffer(queue, buffer, 0, 0);
+                for (int i = 0; Buffers > i; ++i)
+                {
+                    Check(AudioQueueAllocateBuffer(queue, BufferSamples * sizeof(float), out var buffer), "the microphone");
+                    AudioQueueEnqueueBuffer(queue, buffer, 0, 0);
+                }
+                Check(AudioQueueStart(queue, 0), "the microphone");
             }
-            Check(AudioQueueStart(queue, 0), "the microphone");
+            catch (IOException)
+            {
+                Dispose();
+                throw;
+            }
         }
 
         // On the audio queue's own thread.

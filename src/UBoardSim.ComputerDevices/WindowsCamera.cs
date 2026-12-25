@@ -82,6 +82,7 @@ public sealed unsafe partial class WindowsCamera : IComputerCameras
     private sealed class Camera : IComputerCamera
     {
         private readonly TaskCompletionSource opened = new();
+        private readonly Thread thread;
         private volatile CameraPicture? latest;
         private volatile IOException? problem;
         private volatile bool closed;
@@ -90,13 +91,20 @@ public sealed unsafe partial class WindowsCamera : IComputerCameras
 
         public Camera()
         {
-            new Thread(Run) { IsBackground = true, Name = "Camera" }.Start();
+            thread = new Thread(Run) { IsBackground = true, Name = "Camera" };
+            thread.Start();
             opened.Task.GetAwaiter().GetResult();
         }
 
         public CameraPicture? Latest => null == problem ? latest : throw problem;
 
-        public void Dispose() => closed = true;
+        /// <summary>Waits until the camera is free for the next one that opens it, after the picture it is taking. A camera that gives no
+        /// more pictures is not waited for.</summary>
+        public void Dispose()
+        {
+            closed = true;
+            thread.Join(TimeSpan.FromSeconds(2));
+        }
 
         private void Run()
         {

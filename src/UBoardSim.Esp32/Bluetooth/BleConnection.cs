@@ -186,19 +186,19 @@ public sealed class BleConnection
     {
         try
         {
-            return await Ask(request).ConfigureAwait(false);
+            return await Ask(request);
         }
         catch (AttributeException refused) when (!Encrypted && refused.Code is NeedsAuthentication or NeedsEncryption)
         {
-            await Pair().ConfigureAwait(false);
-            return await Ask(request).ConfigureAwait(false);
+            await Pair();
+            return await Ask(request);
         }
     }
 
     /// <summary>Agrees on longer packets.</summary>
     public async Task ExchangeMtu()
     {
-        byte[] answer = await Ask(MtuRequest, (byte)PreferredMtu, 0).ConfigureAwait(false);
+        byte[] answer = await Ask(MtuRequest, (byte)PreferredMtu, 0);
         Mtu = Math.Max(23, Math.Min(PreferredMtu, answer[1] | answer[2] << 8));
     }
 
@@ -213,7 +213,7 @@ public sealed class BleConnection
             try
             {
                 byte[] ask = [request, (byte)at, (byte)(at >> 8), (byte)last, (byte)(last >> 8)];
-                answer = await Ask(type is { } wanted ? [.. ask, (byte)wanted, (byte)(wanted >> 8)] : ask).ConfigureAwait(false);
+                answer = await Ask(type is { } wanted ? [.. ask, (byte)wanted, (byte)(wanted >> 8)] : ask);
             }
             catch (AttributeException none) when (NotFound == none.Code)
             {
@@ -242,10 +242,10 @@ public sealed class BleConnection
     public async Task<IReadOnlyList<BleService>> Discover()
     {
         var services = new List<BleService>();
-        foreach (byte[] service in await List(ReadByGroupType, 1, 0xFFFF, 0x2800).ConfigureAwait(false))
+        foreach (byte[] service in await List(ReadByGroupType, 1, 0xFFFF, 0x2800))
         {
             ushort first = Word(service, 0), last = Word(service, 2);
-            var declarations = await List(ReadByType, first, last, 0x2803).ConfigureAwait(false);
+            var declarations = await List(ReadByType, first, last, 0x2803);
             var characteristics = new List<BleCharacteristic>();
             for (int i = 0; declarations.Count > i; ++i)
             {
@@ -256,7 +256,7 @@ public sealed class BleConnection
                 var descriptors = new List<BleDescriptor>();
                 if (end > value)
                 {
-                    foreach (byte[] descriptor in await List(FindInformation, (ushort)(value + 1), (ushort)end, null).ConfigureAwait(false))
+                    foreach (byte[] descriptor in await List(FindInformation, (ushort)(value + 1), (ushort)end, null))
                     {
                         descriptors.Add(new BleDescriptor(BleUuid.From(descriptor.AsSpan(2)), Word(descriptor, 0)));
                     }
@@ -271,13 +271,13 @@ public sealed class BleConnection
     /// <summary>Reads an attribute, however long.</summary>
     public async Task<byte[]> Read(ushort attribute)
     {
-        byte[] answer = await AskSecurely(ReadRequest, (byte)attribute, (byte)(attribute >> 8)).ConfigureAwait(false);
+        byte[] answer = await AskSecurely(ReadRequest, (byte)attribute, (byte)(attribute >> 8));
         var value = new List<byte>(answer[1..]);
         while (Mtu == answer.Length)
         {
             try
             {
-                answer = await Ask(ReadBlob, (byte)attribute, (byte)(attribute >> 8), (byte)value.Count, (byte)(value.Count >> 8)).ConfigureAwait(false);
+                answer = await Ask(ReadBlob, (byte)attribute, (byte)(attribute >> 8), (byte)value.Count, (byte)(value.Count >> 8));
             }
             catch (AttributeException whole) when (whole.Code is NotLong or 0x07) // or an offset at the end
             {
@@ -293,15 +293,15 @@ public sealed class BleConnection
     {
         if (Mtu - 3 >= value.Length)
         {
-            await AskSecurely([WriteRequest, (byte)attribute, (byte)(attribute >> 8), .. value]).ConfigureAwait(false);
+            await AskSecurely([WriteRequest, (byte)attribute, (byte)(attribute >> 8), .. value]);
             return;
         }
         for (int at = 0; value.Length > at; at += Mtu - 5)
         {
             byte[] part = value[at..Math.Min(value.Length, at + Mtu - 5)];
-            await AskSecurely([PrepareWrite, (byte)attribute, (byte)(attribute >> 8), (byte)at, (byte)(at >> 8), .. part]).ConfigureAwait(false);
+            await AskSecurely([PrepareWrite, (byte)attribute, (byte)(attribute >> 8), (byte)at, (byte)(at >> 8), .. part]);
         }
-        await Ask(ExecuteWrite, 1).ConfigureAwait(false);
+        await Ask(ExecuteWrite, 1);
     }
 
     /// <summary>Writes an attribute without an answer.</summary>

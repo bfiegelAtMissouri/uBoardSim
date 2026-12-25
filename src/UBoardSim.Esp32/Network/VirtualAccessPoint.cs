@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Threading.Channels;
 using System.Text;
 
 namespace UBoardSim.Esp32.Network;
@@ -37,7 +38,6 @@ public sealed class VirtualAccessPoint : NetworkHost, IDisposable
 
     private readonly Dictionary<string, uint> leases = [];
     private readonly ConcurrentDictionary<(uint, ushort, uint, ushort), UdpRelay> udpRelays = new();
-    private readonly ConcurrentDictionary<Socket, bool> sockets = new();
     private readonly CancellationTokenSource stopping = new();
     private uint boardAddress;
     private readonly Dictionary<string, uint> leased = [];
@@ -361,73 +361,67 @@ public sealed class VirtualAccessPoint : NetworkHost, IDisposable
     private protected override void Accepted(VirtualTcp connection)
     {
         var target = new IPEndPoint(Outside(connection.LocalAddress)!, connection.LocalPort);
-        var toSocket = new BlockingCollection<byte[]>();
-        connection.Received += bytes =>
-        {
-            try
-            {
-                toSocket.Add(bytes);
-            }
-            catch (InvalidOperationException)
-            {
-            }
-        };
-        connection.Closed += toSocket.CompleteAdding;
-        _ = Task.Run(() => Relay(connection, target, toSocket));
+        var fromBoard = System.Threading.Channels.Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+        connection.Received += bytes => fromBoard.Writer.TryWrite(bytes);
+        connection.Closed += () => fromBoard.Writer.TryComplete();
+        _ = Task.Run(() => Relay(connection, target, fromBoard.Reader));
     }
 
-    private void Relay(VirtualTcp connection, IPEndPoint target, BlockingCollection<byte[]> toSocket)
+    /// <summary>Carries a connection's bytes both ways until the board's side has ended, or this access point is disposed of.</summary>
+    private async Task Relay(VirtualTcp connection, IPEndPoint target, ChannelReader<byte[]> fromBoard)
     {
-        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
             limit.CancelAfter(TimeSpan.FromSeconds(10));
-            socket.ConnectAsync(target, limit.Token).AsTask().Wait();
+            await socket.ConnectAsync(target, limit.Token);
         }
         catch (Exception)
         {
-            socket.Dispose();
             connection.Abort();
             return;
         }
-        sockets[socket] = true;
-        _ = Task.Run(() =>
-        {
-            var buffer = new byte[16 * 1024];
-            try
-            {
-                while (true)
-                {
-                    while (MaximumQueued < connection.Queued && !stopping.IsCancellationRequested) Thread.Sleep(10);
-                    int count = socket.Receive(buffer);
-                    if (0 == count) break;
-                    connection.Send(buffer.AsSpan(0, count));
-                }
-                connection.Close();
-            }
-            catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
-            {
-                connection.Abort();
-            }
-        });
+        using var ended = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
+        var toBoard = RelayToBoard(connection, socket, ended.Token);
         try
         {
-            foreach (var chunk in toSocket.GetConsumingEnumerable()) socket.Send(chunk);
+            await foreach (byte[] chunk in fromBoard.ReadAllAsync(ended.Token))
+            {
+                for (int sent = 0; chunk.Length > sent;) sent += await socket.SendAsync(chunk.AsMemory(sent), ended.Token);
+            }
         }
-        catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
+        catch (Exception exception) when (exception is SocketException or OperationCanceledException)
         {
             connection.Abort();
         }
-        // The board's connection has ended.
-        sockets.TryRemove(socket, out _);
-        socket.Dispose();
+        ended.Cancel();
+        await toBoard;
+    }
+
+    private static async Task RelayToBoard(VirtualTcp connection, Socket socket, CancellationToken ended)
+    {
+        var buffer = new byte[16 * 1024];
+        try
+        {
+            while (true)
+            {
+                while (MaximumQueued < connection.Queued) await Task.Delay(10, ended);
+                int count = await socket.ReceiveAsync(buffer, ended);
+                if (0 == count) break;
+                connection.Send(buffer.AsSpan(0, count));
+            }
+            connection.Close();
+        }
+        catch (Exception exception) when (exception is SocketException or OperationCanceledException)
+        {
+            connection.Abort();
+        }
     }
 
     public void Dispose()
     {
         stopping.Cancel();
-        foreach (var socket in sockets.Keys) socket.Dispose();
         foreach (var relay in udpRelays.Values) relay.Dispose();
     }
 }
