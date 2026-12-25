@@ -83,6 +83,7 @@ public sealed class PartLibrary
                 Marking = atmega.Marking, InternalConnections = [["GND", "GND2"]],
             });
         }
+        library.Add(Rp2040());
         // The ATtiny25, ATtiny45, and ATtiny85 in their 8-pin DIP, pin 1 first (datasheet "Pin Configurations"): pin 1
         // is RESET (PB5, ADC0).
         foreach (var (type, name) in new[] { ("attiny85", "ATtiny85"), ("attiny45", "ATtiny45"), ("attiny25", "ATtiny25") })
@@ -363,6 +364,28 @@ public sealed class PartLibrary
             Title = dip.Title,
             Pins = dip.Pins,
             InternalConnections = [["GND", "GND2", "GND3", "GND4", "GND5", "GND6", "GND7", "AGND"]],
+        };
+    }
+
+    /// <summary>
+    /// A bare RP2040 as a virtual DIP: the 56 pins of its QFN-56 package in order around the chip (RP2040 datasheet, section 1.4.1), 1 to
+    /// 28 along one side and 29 to 56 along the other, 0.6 in apart, and the ground pad under the chip (pin 57) at the end of both sides.
+    /// </summary>
+    private static PartDefinition Rp2040()
+    {
+        var dip = Dip(Boards.PicoParts.Rp2040, "RP2040 microcontroller (QFN-56, virtual DIP)", 6,
+        [
+            "IOVDD", "GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "IOVDD2", "GPIO8", "GPIO9", "GPIO10", "GPIO11",
+            "GPIO12", "GPIO13", "GPIO14", "GPIO15", "TESTEN", "XIN", "XOUT", "IOVDD3", "DVDD", "SWCLK", "SWDIO", "RUN", "GPIO16", "GPIO17",
+            "GND", "GND2",
+            "GPIO18", "GPIO19", "GPIO20", "GPIO21", "IOVDD4", "GPIO22", "GPIO23", "GPIO24", "GPIO25", "GPIO26", "GPIO27", "GPIO28", "GPIO29",
+            "IOVDD5", "ADC_AVDD", "VREG_VIN", "VREG_VOUT", "USB_DM", "USB_DP", "USB_VDD", "IOVDD6", "DVDD2", "QSPI_SD3", "QSPI_SCLK", "QSPI_SD0",
+            "QSPI_SD2", "QSPI_SD1", "QSPI_SS",
+        ], MicrocontrollerChips, "RP2040");
+        return new PartDefinition
+        {
+            Type = dip.Type, Title = dip.Title, Pins = dip.Pins, Category = dip.Category, Marking = dip.Marking,
+            InternalConnections = [["GND", "GND2"]],
         };
     }
 

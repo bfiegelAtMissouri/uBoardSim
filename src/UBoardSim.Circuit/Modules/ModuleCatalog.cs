@@ -274,6 +274,33 @@ public static class ModuleCatalog
                 "The coil (178 Ω) pulls in at 3.75 V across it, either way round, and drops out below 0.5 V. Pulled in, " +
                 "each pole Pn joins NOn; released, NCn. A microcontroller pin cannot drive the coil: use a transistor " +
                 "and a flyback diode."),
+            new(new PartDefinition
+                {
+                    Type = Simulation.CircuitSimulation.Crystal, Title = "Quartz crystal (HC-49)", Category = Timing,
+                    Pins = [new PinDefinition("1", 0, 0, PinContact.Leg), new PinDefinition("2", 2, 0, PinContact.Leg)],
+                },
+                [],
+                "Between a bare RP2040's XIN and XOUT, with a capacitor of about 15 to 33 pF from each lead to GND and, on Raspberry Pi's " +
+                "own designs, 1 kΩ in series at XOUT. The RP2040's USB and most of its programs need 12 MHz. The capacitors are not " +
+                "simulated: without them a real crystal starts badly or runs off its frequency. An ATmega's or ATtiny's crystal is a " +
+                "setting of the chip; this part does nothing there.")
+            {
+                Settings = new Dictionary<string, object> { [Simulation.CircuitSimulation.CrystalHertzParam] = 12e6 },
+            },
+            new(DipPart(Simulation.CircuitSimulation.QspiFlashChip, "W25Q SPI flash memory", Timing, 3,
+                    ["/CS", "DO", "/WP", "GND", "DI", "CLK", "/HOLD", "VCC"], "W25Q"),
+                [],
+                "Winbond's serial flash, where a bare RP2040 keeps its program. Wire /CS to QSPI_SS, CLK to QSPI_SCLK, DI to QSPI_SD0, DO to " +
+                "QSPI_SD1, /WP to QSPI_SD2, and /HOLD to QSPI_SD3, VCC to 3.3 V, and GND to GND. The program you load for the RP2040 goes " +
+                "into this chip. It works on an RP2040's QSPI pins only, not yet on another microcontroller's SPI pins.")
+            {
+                Settings = new Dictionary<string, object> { [Simulation.CircuitSimulation.FlashMegabytesParam] = 4.0 },
+            },
+            new(Row(Simulation.CircuitSimulation.UsbConnector, "USB connector breakout, to this computer", "Power", "VBUS", "D-", "D+", "GND"),
+                [],
+                "A USB cable from the computer: 5 V on VBUS, and the data lines for a bare RP2040. Wire D+ to USB_DP and D- to USB_DM, each " +
+                "through a 27 Ω resistor. The RP2040 needs 3.3 V, so put a regulator (an LD1117V33) after VBUS. The Serial Monitor is then the " +
+                "RP2040's USB serial port."),
             new(Row("can-pal", "CAN bus transceiver (CAN Pal, TJA1051T/3)", Communication, "VCC", "GND", "RX", "TX", "SLNT", "CANH", "CANL"),
                 [new ControlSpec("termination", "120 Ω termination between CANH and CANL", ControlKind.Toggle, 1)],
                 "Adafruit's CAN Pal puts a microcontroller's CAN controller, such as an ESP32's, on a CAN bus. Give VCC the microcontroller's " +

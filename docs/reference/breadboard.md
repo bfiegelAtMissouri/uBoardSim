@@ -20,10 +20,14 @@ How each board, chip, and part of the parts list behaves in a design. [The app](
   - [ATtiny24, 44, and 84](#attiny24-44-and-84)
   - [ATtiny2313A and 4313](#attiny2313a-and-4313)
   - [The USI](#the-usi)
+  - [RP2040, a virtual DIP](#rp2040-a-virtual-dip)
 - [Parts catalog](#parts-catalog)
 - [Potentiometers and pushbuttons](#potentiometers-and-pushbuttons)
 - [Contact bounce](#contact-bounce)
 - [Modules](#modules)
+- [What microphones hear](#what-microphones-hear)
+- [The camera](#the-camera)
+- [Sound on the computer's speakers](#sound-on-the-computers-speakers)
 - [I2C modules](#i2c-modules)
 - [SPI modules](#spi-modules)
 - [Timed-protocol parts](#timed-protocol-parts)
@@ -342,6 +346,29 @@ cleared, mode 11 also holds SCL low after an overflow until USIOIF is cleared, a
 while USIDR bit 7 differs from SDA. The start detector needs no clock, so a start wakes the chip from any sleep mode;
 PRUSI stops the rest.
 
+### RP2040, a virtual DIP
+
+The RP2040 is made only in a QFN-56 of 7 by 7 mm. For the breadboard it is a "virtual DIP": its 56 pins in the package's order, 1 to 28 along one side and
+29 to 56 along the other, 0.6 in apart, with the ground pad under the chip (pin 57) at the end of both sides. The parts list, the drawing, and the
+properties say that no such DIP exists, and each leg shows its pin number on the real package. **File > Examples > RP2040 chip** has the whole circuit.
+
+The chip has none of what a Pico has around it (`CircuitSimulation.Rp2040.cs`):
+
+| Pins | What the chip needs there |
+|:--|:--|
+| IOVDD (six pins) | 1.62 to 3.63 V on each. The pads drive this voltage. |
+| VREG_VIN, VREG_VOUT, DVDD (two pins) | With 1.62 V or more on VREG_VIN, the chip's regulator puts the core supply on VREG_VOUT: 1.1 V, or what the program sets. Wire it to both DVDD pins. The chip starts above 0.957 V there and resets below 0.86 V. |
+| GND, TESTEN | 0 V. |
+| XIN, XOUT | A crystal between them, with or without a series resistor at XOUT. Its frequency sets the clocks. Without one the chip starts on its ring oscillator, and the crystal oscillator never reports that it is stable, for which most programs wait. |
+| QSPI_SS, QSPI_SCLK, QSPI_SD0 to QSPI_SD3 | A W25Q flash, all six wires in place, with 2.7 V or more. The program goes into it. Without an answer from it, the boot ROM goes on to its USB drive. |
+| USB_DP, USB_DM, USB_VDD | For USB, the USB connector's D+ and D- directly or through at most 100 Ω, and 3.135 V or more on USB_VDD. |
+| ADC_AVDD | The reference of the ADC, whose inputs are GPIO26 to GPIO29. |
+| RUN | Pulled up inside; low holds the chip in reset. |
+
+QSPI_SS held low at reset, as by a button through 1 kΩ, is BOOTSEL. Messages names each supply, crystal, and flash wire that is missing when the design
+starts. The signals between the chip and its flash, crystal, and USB connector do not go through the circuit: only their wiring counts. The capacitors that a real
+chip needs beside its supply pins and its crystal are not missed. SWCLK and SWDIO do nothing (a debugger connects without them).
+
 ## Parts catalog
 
 The parts list groups the parts (boards, microcontrollers, breadboards, basic parts, diodes,
@@ -420,6 +447,9 @@ potentiometer's first slider.
 | MP34DT01-M PDM microphone (Adafruit 3492) | A second-order sigma-delta modulator's bit for each clock, while CLK is low, or high with SEL high, with DAT open for the other half. 94 dB is 26 dB under full scale. It sleeps with CLK under 230 kHz and starts in 10 ms. |
 | Relay module | With 4 V or more on VCC, IN above 2.5 V (or below it, active low) joins COM to NO; otherwise COM joins NC. |
 | DPDT relay | A 178 Ω coil that pulls in at 3.75 V across it and drops out below 0.5 V. |
+| Quartz crystal | For a bare RP2040's XIN and XOUT, 1 to 50 MHz (12 MHz at first). It does nothing on another chip. |
+| W25Q SPI flash memory | Winbond's 8-pin flash of 1 to 16 MB, for a bare RP2040's QSPI pins. It does not answer on another chip's SPI pins. |
+| USB connector breakout | 5 V on VBUS, and D+ and D- for a bare RP2040's USB. |
 | CAN Pal (Adafruit 5708, TJA1051T/3) | A CAN transceiver, for the ESP32s' CAN controllers (TWAI). With 3 V or more on VCC, TX low drives CANH and CANL to 3.5 V and 1.5 V on a bus terminated at both ends, and TX high leaves them at 2.5 V. RX goes low when CANH is 0.9 V above CANL and high again under 0.5 V. SLNT high turns the transmitter off, and so does TX low for 1 ms, until TX is high again. The termination, 120 Ω between CANH and CANL, is a checkbox. A warning says when a bus has none; the simulated bus passes frames all the same. |
 | Clock generator | 0 V and 5 V behind 10 Ω, starting high, at the frequency set. |
 | Logic gates, multiplexer, D flip-flops | Ideal parts with no supply pins: an input reads low at 1.5 V or less and high at 3.5 V or more (an open input reads low), and an output is 0 V or 5 V behind 10 Ω. |
@@ -566,6 +596,7 @@ is ground. The linear ICs:
 | UA741, TL081, MC1458, LM358, LF353, TL072, TL082, NE5532, LM324, TL074, TL084 | A gain of 100,000 on the difference of the inputs, behind 50 Ω, the output limited to the datasheet's typical swing (1.5 V from each rail; the LM358 and LM324 down to 20 mV above V−, and the NE5532 2 V from each rail). The inputs draw no current; offset, bandwidth, and slew rate are not modeled. |
 | ULN2003A, ULN2803A | An input at least 2 V above E turns its output on: 0.9 V above E behind 20 Ω. Each output has its clamp diode to COM. |
 | 7805, 7806, 7808, 7812, 7815, 7824, 78L05, 78L12, 7905, 7912, 7915 | With IN and GND on supply nets, OUT is held at the regulator's voltage, or 2 V short of the input when the input is too low (reported). The output supplies any current. |
+| LD1117V33 | The same at 3.3 V, or 1.1 V short of its input: the low-dropout regulator for 3.3 V chips on a 5 V supply. Leads GND, OUT, IN. |
 | LM317T, LM317LZ, LM337T | With IN on a supply net, OUT holds the typical reference voltage from ADJ (1.25 V above it; 1.25 V below it for the LM337T), but no closer than 2 V to IN. The typical ADJ pin current (50 µA out of ADJ; 65 µA into ADJ for the LM337T) flows through the resistor from ADJ. Leads ADJ, OUT, IN (LM337T: ADJ, IN, OUT) left to right with the marking toward you, as TI and onsemi number them; ST's LM317LZ differs. The current limit is the typical 2.2 A up to 15 V from IN to OUT, falling to 0.4 A at 40 V (0.2 A for the LM317LZ). OUT always passes the typical minimum load current (3.5 mA; 1.5 mA for the LM317LZ and LM337T), so with a lighter load it drifts toward IN. Thermal shutdown is not modeled. |
 | LM386 | From the datasheet's schematic: 50 kΩ from each input to GND, VOUT at half the supply with no input, and a gain of 2 × 15 kΩ over the resistance between the input stage's emitters, 150 Ω plus the 1.35 kΩ from GAIN1 to GAIN8 with whatever is connected across it: 20 with nothing there, 200 with the pins joined, and with a capacitor there 200 at frequencies where the capacitor's impedance is small. VOUT is limited to the rails; the datasheet gives the swing only as a graph. BYPASS and the bandwidth are not modeled. |
 | MC1488 | Each unit inverts (units 2 to 4 are NANDs); its inputs switch at TTL levels (0.8 V and 1.9 V above GND). The output is 2 V inside each supply, the datasheet's typical level into 3 kΩ at ±9 V (±7 V), behind 20 Ω. The short-circuit current limit is not modeled, and an input left open reads low. |

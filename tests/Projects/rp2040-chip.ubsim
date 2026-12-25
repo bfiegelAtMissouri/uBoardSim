@@ -1,0 +1,593 @@
+{
+  "format": 1,
+  "parts": [
+    {
+      "id": "bb",
+      "type": "breadboard-830",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "flash",
+      "type": "w25q-flash",
+      "x": 0,
+      "y": 4,
+      "params": {
+        "megabytes": 4
+      }
+    },
+    {
+      "id": "u1",
+      "type": "rp2040-virtual-dip",
+      "x": 8,
+      "y": 3
+    },
+    {
+      "id": "reset",
+      "type": "pushbutton",
+      "x": 38,
+      "y": 4
+    },
+    {
+      "id": "bootsel",
+      "type": "pushbutton",
+      "x": 42,
+      "y": 4
+    },
+    {
+      "id": "y1",
+      "type": "crystal",
+      "x": 46,
+      "y": 7,
+      "params": {
+        "hertz": 12000000
+      }
+    },
+    {
+      "id": "reg",
+      "type": "reg-ld1117v33",
+      "x": 53,
+      "y": 7
+    },
+    {
+      "id": "usb",
+      "type": "usb-connector",
+      "x": 58,
+      "y": 7
+    },
+    {
+      "id": "r1",
+      "type": "resistor",
+      "x": 48,
+      "y": 9,
+      "legs": {
+        "1": {
+          "x": 48,
+          "y": 9
+        },
+        "2": {
+          "x": 51,
+          "y": 9
+        }
+      },
+      "params": {
+        "ohms": 1000
+      }
+    },
+    {
+      "id": "r2",
+      "type": "resistor",
+      "x": 59,
+      "y": 10,
+      "legs": {
+        "1": {
+          "x": 59,
+          "y": 10
+        },
+        "2": {
+          "x": 57,
+          "y": 10
+        }
+      },
+      "params": {
+        "ohms": 27
+      }
+    },
+    {
+      "id": "r3",
+      "type": "resistor",
+      "x": 60,
+      "y": 9,
+      "legs": {
+        "1": {
+          "x": 60,
+          "y": 9
+        },
+        "2": {
+          "x": 62,
+          "y": 9
+        }
+      },
+      "params": {
+        "ohms": 27
+      }
+    },
+    {
+      "id": "r4",
+      "type": "resistor",
+      "x": 46,
+      "y": 2,
+      "legs": {
+        "1": {
+          "x": 46,
+          "y": 2
+        },
+        "2": {
+          "x": 42,
+          "y": 2
+        }
+      },
+      "params": {
+        "ohms": 1000
+      }
+    },
+    {
+      "id": "r5",
+      "type": "resistor",
+      "x": 48,
+      "y": 1,
+      "legs": {
+        "1": {
+          "x": 48,
+          "y": 1
+        },
+        "2": {
+          "x": 52,
+          "y": 1
+        }
+      },
+      "params": {
+        "ohms": 330
+      }
+    },
+    {
+      "id": "led1",
+      "type": "led",
+      "x": 52,
+      "y": 2,
+      "legs": {
+        "A": {
+          "x": 52,
+          "y": 2
+        },
+        "K": {
+          "x": 53,
+          "y": 2
+        }
+      },
+      "params": {
+        "color": "green"
+      }
+    },
+    {
+      "id": "c1",
+      "type": "capacitor",
+      "x": 5,
+      "y": -3,
+      "legs": {
+        "1": {
+          "x": 5,
+          "y": -3
+        },
+        "2": {
+          "x": 5,
+          "y": -2
+        }
+      },
+      "params": {
+        "farads": 1e-07
+      }
+    },
+    {
+      "id": "c2",
+      "type": "capacitor",
+      "x": 24,
+      "y": -3,
+      "legs": {
+        "1": {
+          "x": 24,
+          "y": -3
+        },
+        "2": {
+          "x": 24,
+          "y": -2
+        }
+      },
+      "params": {
+        "farads": 1e-07
+      }
+    },
+    {
+      "id": "c3",
+      "type": "capacitor",
+      "x": 33,
+      "y": -3,
+      "legs": {
+        "1": {
+          "x": 33,
+          "y": -3
+        },
+        "2": {
+          "x": 33,
+          "y": -2
+        }
+      },
+      "params": {
+        "farads": 1e-07
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": "bb.j9",
+      "to": "bb.bp6",
+      "color": "red"
+    },
+    {
+      "from": "bb.j18",
+      "to": "bb.bp14",
+      "color": "red"
+    },
+    {
+      "from": "bb.j30",
+      "to": "bb.bp24",
+      "color": "red"
+    },
+    {
+      "from": "bb.a1",
+      "to": "bb.tp1",
+      "color": "red"
+    },
+    {
+      "from": "bb.a16",
+      "to": "bb.tp12",
+      "color": "red"
+    },
+    {
+      "from": "bb.a17",
+      "to": "bb.tp13",
+      "color": "red"
+    },
+    {
+      "from": "bb.a21",
+      "to": "bb.tp16",
+      "color": "red"
+    },
+    {
+      "from": "bb.a22",
+      "to": "bb.tp17",
+      "color": "red"
+    },
+    {
+      "from": "bb.a23",
+      "to": "bb.tp18",
+      "color": "red"
+    },
+    {
+      "from": "bb.a32",
+      "to": "bb.tp25",
+      "color": "red"
+    },
+    {
+      "from": "bb.j4",
+      "to": "bb.bn2",
+      "color": "black"
+    },
+    {
+      "from": "bb.j27",
+      "to": "bb.bn21",
+      "color": "black"
+    },
+    {
+      "from": "bb.j37",
+      "to": "bb.bn30",
+      "color": "black"
+    },
+    {
+      "from": "bb.j41",
+      "to": "bb.bn33",
+      "color": "black"
+    },
+    {
+      "from": "bb.j45",
+      "to": "bb.bn36",
+      "color": "black"
+    },
+    {
+      "from": "bb.j54",
+      "to": "bb.bn44",
+      "color": "black"
+    },
+    {
+      "from": "bb.j62",
+      "to": "bb.bn50",
+      "color": "black"
+    },
+    {
+      "from": "bb.a54",
+      "to": "bb.tn44",
+      "color": "black"
+    },
+    {
+      "from": "bb.j55",
+      "to": "bb.bp45",
+      "color": "red"
+    },
+    {
+      "from": "bb.j56",
+      "to": "bb.j59",
+      "color": "orange"
+    },
+    {
+      "from": "bb.g1",
+      "to": "bb.c9",
+      "color": "yellow",
+      "bends": [
+        {
+          "x": 7,
+          "y": 8
+        },
+        {
+          "x": 7,
+          "y": 2
+        }
+      ]
+    },
+    {
+      "from": "bb.h2",
+      "to": "bb.b10",
+      "color": "green",
+      "bends": [
+        {
+          "x": 6,
+          "y": 9
+        },
+        {
+          "x": 6,
+          "y": 1
+        }
+      ]
+    },
+    {
+      "from": "bb.i3",
+      "to": "bb.a11",
+      "color": "blue",
+      "bends": [
+        {
+          "x": 5,
+          "y": 10
+        },
+        {
+          "x": 5,
+          "y": 0
+        }
+      ]
+    },
+    {
+      "from": "bb.a4",
+      "to": "bb.a12",
+      "color": "white",
+      "bends": [
+        {
+          "x": 3,
+          "y": -5
+        },
+        {
+          "x": 11,
+          "y": -5
+        }
+      ]
+    },
+    {
+      "from": "bb.a3",
+      "to": "bb.a13",
+      "color": "yellow",
+      "bends": [
+        {
+          "x": 2,
+          "y": -6
+        },
+        {
+          "x": 12,
+          "y": -6
+        }
+      ]
+    },
+    {
+      "from": "bb.a2",
+      "to": "bb.a14",
+      "color": "green",
+      "bends": [
+        {
+          "x": 1,
+          "y": -7
+        },
+        {
+          "x": 13,
+          "y": -7
+        }
+      ]
+    },
+    {
+      "from": "bb.b15",
+      "to": "bb.b20",
+      "color": "orange"
+    },
+    {
+      "from": "bb.a20",
+      "to": "bb.j31",
+      "color": "orange",
+      "bends": [
+        {
+          "x": 19,
+          "y": -6
+        },
+        {
+          "x": 37,
+          "y": -6
+        },
+        {
+          "x": 37,
+          "y": 12
+        },
+        {
+          "x": 30,
+          "y": 12
+        }
+      ]
+    },
+    {
+      "from": "bb.j34",
+      "to": "bb.j39",
+      "color": "green",
+      "bends": [
+        {
+          "x": 33,
+          "y": 16
+        },
+        {
+          "x": 38,
+          "y": 16
+        }
+      ]
+    },
+    {
+      "from": "bb.j29",
+      "to": "bb.j52",
+      "color": "white",
+      "bends": [
+        {
+          "x": 28,
+          "y": 17
+        },
+        {
+          "x": 51,
+          "y": 17
+        }
+      ]
+    },
+    {
+      "from": "bb.j28",
+      "to": "bb.j47",
+      "color": "blue",
+      "bends": [
+        {
+          "x": 27,
+          "y": 18
+        },
+        {
+          "x": 46,
+          "y": 18
+        }
+      ]
+    },
+    {
+      "from": "bb.a9",
+      "to": "bb.a47",
+      "color": "yellow",
+      "bends": [
+        {
+          "x": 8,
+          "y": -8
+        },
+        {
+          "x": 46,
+          "y": -8
+        }
+      ]
+    },
+    {
+      "from": "bb.a28",
+      "to": "bb.a49",
+      "color": "green",
+      "bends": [
+        {
+          "x": 27,
+          "y": -5
+        },
+        {
+          "x": 48,
+          "y": -5
+        }
+      ]
+    },
+    {
+      "from": "bb.a18",
+      "to": "bb.j63",
+      "color": "white",
+      "bends": [
+        {
+          "x": 17,
+          "y": -9
+        },
+        {
+          "x": 63,
+          "y": -9
+        },
+        {
+          "x": 63,
+          "y": 11
+        }
+      ]
+    },
+    {
+      "from": "bb.a19",
+      "to": "bb.j58",
+      "color": "green",
+      "bends": [
+        {
+          "x": 18,
+          "y": -7
+        },
+        {
+          "x": 56,
+          "y": -7
+        },
+        {
+          "x": 56,
+          "y": 11
+        }
+      ]
+    },
+    {
+      "from": "bb.tp50",
+      "to": "bb.bp50",
+      "color": "red",
+      "bends": [
+        {
+          "x": 65,
+          "y": -3
+        },
+        {
+          "x": 65,
+          "y": 13
+        }
+      ]
+    },
+    {
+      "from": "bb.tn50",
+      "to": "bb.bn49",
+      "color": "black",
+      "bends": [
+        {
+          "x": 66,
+          "y": -2
+        },
+        {
+          "x": 66,
+          "y": 14
+        }
+      ]
+    }
+  ]
+}

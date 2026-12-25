@@ -285,6 +285,7 @@ public partial class MainView : UserControl
     [
         ("tic-tac-toe", "_Tic-Tac-Toe"),
         ("feather-i2c-sensors", "_Feather: six Adafruit I2C boards on STEMMA QT cables, in CircuitPython"),
+        ("rp2040-chip", "_RP2040 chip: the circuit it needs around it, for a Pico's program"),
         ("lab1-555-clock", "Lab 1: 555 clock, too fast to see blink"),
         ("lab2-binary-counter", "Lab 2: Slow 555 clock counting in binary on four LEDs"),
         ("lab3-priority-encoder", "Lab 3: Priority encoder from gates, with a NAND-only A0"),
@@ -2006,6 +2007,22 @@ public partial class MainView : UserControl
                         "A voltage from 0 to 30 V.");
                     Note("Connect − to GND (or + to GND for a negative supply).");
                     break;
+                case PicoParts.Rp2040:
+                    Field("Program", new TextBlock
+                    {
+                        Text = programNames.TryGetValue(part.Id, out string? uf2Name) ? uf2Name : "No program", TextWrapping = TextWrapping.Wrap,
+                    });
+                    var loadUf2 = new Button { Content = "Load program..." };
+                    loadUf2.Click += OnLoadProgram;
+                    PropertiesPanel.Children.Add(loadUf2);
+                    Note("A virtual DIP: the RP2040 is made only in a QFN-56, 7 by 7 mm, which does not fit a breadboard. The number at each leg is the " +
+                        "pin's number on the real package; 57 is the ground pad under the chip. On a circuit board, use the package's own drawing.");
+                    Note("The chip runs only with what its board gives it elsewhere: 3.3 V on every IOVDD pin and on VREG_VIN, USB_VDD, and ADC_AVDD; " +
+                        "VREG_VOUT, the chip's own 1.1 V, to both DVDD pins; GND and TESTEN to GND; a 12 MHz crystal between XIN and XOUT; and a W25Q " +
+                        "flash on the QSPI pins, which keeps the program. For the Serial Monitor over USB, add a USB connector. A button from QSPI_SS " +
+                        "to GND through 1 kΩ is BOOTSEL; one from RUN to GND is reset. The Messages tab says what is missing.");
+                    Note("A real one also needs a 100 nF capacitor beside each supply pin and 1 µF at VREG_VIN and VREG_VOUT. The simulator runs without them.");
+                    break;
                 case var type when BoardKinds.IsBoard(type):
                     if (BoardKinds.HasClockFuses(part.Type))
                     {
@@ -2264,6 +2281,17 @@ public partial class MainView : UserControl
                     NumberField(part, editing, "Delay after the last motion", name, (double)fallback,
                         value => $"{value:0.###} s", text => ParseNumber(text.Replace("s", "")) is { } value &&
                             0 < value ? value : null, "A time in seconds, such as 5.");
+                    break;
+                case CircuitSimulation.CrystalHertzParam:
+                    NumberField(part, editing, "Frequency", name, (double)fallback, PartArt.FormatHertz,
+                        text => ParseNumber(text.Replace("MHz", "", StringComparison.OrdinalIgnoreCase)) is >= 1 and <= 50 and { } megahertz ? megahertz * 1e6 : null,
+                        "A frequency in MHz from 1 to 50, such as 12.");
+                    break;
+                case CircuitSimulation.FlashMegabytesParam:
+                    NumberField(part, editing, "Size", name, (double)fallback, value => $"{value:0} MB",
+                        text => ParseNumber(text.Replace("MB", "", StringComparison.OrdinalIgnoreCase)) is 1 or 2 or 4 or 8 or 16
+                            ? ParseNumber(text.Replace("MB", "", StringComparison.OrdinalIgnoreCase)) : null,
+                        "1, 2, 4, 8, or 16 MB (W25Q80, 16, 32, 64, and 128).");
                     break;
                 case "frequency":
                     NumberField(part, editing, "Frequency", name, (double)fallback, PartArt.FormatHertz, ParseHertz,

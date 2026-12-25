@@ -37,6 +37,8 @@ public static partial class PartArt
         return definition.Type switch
         {
             "slide-switch" => new Rect(new Point(-0.8, -2.4), new Point(2.8, 0.4)),
+            CircuitSimulation.QspiFlashChip => DipBody(definition),
+            CircuitSimulation.Crystal => new Rect(new Point(-1.25, -1.9), new Point(3.25, 0.4)),
             "dip-switch-8" => new Rect(new Point(-0.45, 0.45), new Point(7.45, 2.55)),
             "led-bar-graph" => new Rect(new Point(-0.45, 0.45), new Point(9.45, 2.55)),
             "ov5640" => new Rect(new Point(-0.45, -5.4), new Point(8.45, 3.4)),
@@ -115,6 +117,14 @@ public static partial class PartArt
                 DrawRfid(context, part, spec, definition, run);
                 return;
             case var _ when DrawTimed(context, part, definition, run):
+                return;
+            case CircuitSimulation.QspiFlashChip:
+                DrawDip(context, definition, $"W25Q {Parameter(part, CircuitSimulation.FlashMegabytesParam, 4):0} MB");
+                return;
+            case CircuitSimulation.Crystal:
+                DrawLegs(context, definition);
+                context.DrawRectangle(Brushes.Silver, Outline, new Rect(new Point(-1.2, -1.8), new Point(3.2, -0.3)), 0.7, 0.7);
+                Label(context, FormatHertz(Parameter(part, CircuitSimulation.CrystalHertzParam, 12e6)), new Point(-0.4, -1.35), 0.55, Brushes.Black);
                 return;
             case "slide-switch":
             {
@@ -398,7 +408,7 @@ public static partial class PartArt
         ["mpu6050"] = "MPU-6050", ["bmp180"] = "BMP180", ["bme280"] = "BME280", ["lsm6dsox"] = "LSM6DSOX",
         ["vl53l1x"] = "VL53L1X", ["ds1307"] = "DS1307 RTC", ["microsd"] = "microSD",
         ["hx711"] = "HX711", ["pmsa003i"] = "PMSA003I", ["ltr390"] = "LTR-390UV", ["can-pal"] = "CAN Pal",
-        ["pam8302"] = "PAM8302", ["max98357"] = "MAX98357A",
+        [CircuitSimulation.UsbConnector] = "USB", ["pam8302"] = "PAM8302", ["max98357"] = "MAX98357A",
     };
 
     /// <summary>How far apart the matrices of a MAX7219 chain are: 32 mm.</summary>

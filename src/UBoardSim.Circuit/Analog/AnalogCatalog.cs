@@ -30,6 +30,9 @@ public sealed record AnalogSpec(string Type, string Marking, string Title, Analo
     /// from ADJ to OUT (negative for the LM337); a voltage reference's breakdown voltage.</summary>
     public double RegulatorVolts { get; init; }
 
+    /// <summary>How far a fixed regulator's input must be above its output.</summary>
+    public double DropoutVolts { get; init; } = Simulation.CircuitSimulation.RegulatorDropoutVolts;
+
     /// <summary>An adjustable regulator's typical ADJ pin current, out of the pin for the LM317 and into it for the
     /// LM337.</summary>
     public double AdjustAmps { get; init; }
@@ -246,6 +249,13 @@ public static class AnalogCatalog
         Regulator("7812", 12, false), Regulator("7815", 15, false), Regulator("7824", 24, false),
         Regulator("78L05", 5, true), Regulator("78L12", 12, true),
         Regulator("7905", -5, false), Regulator("7912", -12, false), Regulator("7915", -15, false),
+
+        // A low-dropout regulator for 3.3 V chips on a 5 V supply: 1.1 V typical dropout at 800 mA (ST's data sheet). Leads left to
+        // right with the marking toward you.
+        new("reg-ld1117v33", "LD1117V33", "LD1117V33 3.3 V low-dropout regulator", AnalogKind.Regulator, ["GND", "OUT", "IN"])
+        {
+            RegulatorVolts = 3.3, DropoutVolts = 1.1, InLine = true, Supply = "IN",
+        },
 
         // Adjustable regulators: OUT held the typical reference voltage from ADJ, with the typical ADJ pin current.
         // The current limits and minimum load currents are TI's typical values: of the LM317LZ's chips, the one that has them at

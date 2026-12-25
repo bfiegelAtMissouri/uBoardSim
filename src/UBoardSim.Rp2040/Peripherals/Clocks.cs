@@ -5,10 +5,16 @@
 
 namespace UBoardSim.Rp2040.Peripherals;
 
-/// <summary>The crystal oscillator: stable as soon as it is enabled.</summary>
-public sealed class Xosc : IRpDevice
+/// <summary>The crystal oscillator: stable as soon as it is enabled, and never without a crystal.</summary>
+/// <param name="crystalHertz">The crystal's frequency; 0 for no crystal between XIN and XOUT.</param>
+public sealed class Xosc(ulong crystalHertz = Xosc.CrystalHz) : IRpDevice
 {
+    /// <summary>The frequency of a Raspberry Pi Pico's crystal, which the boot ROM's USB drive needs.</summary>
     public const ulong CrystalHz = 12_000_000;
+
+    /// <summary>The oscillator's output.</summary>
+    public ulong Hertz => Enabled ? crystalHertz : 0;
+
     readonly RegisterMemory registers = new((0x00, 0x88A), (0x0C, 0xC4));
 
     /// <summary>Off at power-up; a write to CTRL enables it unless its ENABLE field is DISABLE (0xD1E), since the header
@@ -18,7 +24,7 @@ public sealed class Xosc : IRpDevice
     public uint Read(uint offset) => offset switch
     {
         // STATUS: STABLE and ENABLED, FREQ_RANGE 1-15 MHz.
-        0x04 => Enabled ? 0x8000_1000u : 0,
+        0x04 => !Enabled ? 0 : 0 == crystalHertz ? 0x1000u : 0x8000_1000,
         _ => registers[offset],
     };
 
@@ -133,7 +139,7 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
         (0xA8, 0xFFFF_FFFF), (0xAC, 0x7FFF));
     uint frequencyResult;
 
-    ulong XoscHz => xosc.Enabled ? Xosc.CrystalHz : 0;
+    ulong XoscHz => xosc.Hertz;
 
     ulong PllSysHz => pllSys.OutputHz(XoscHz);
 

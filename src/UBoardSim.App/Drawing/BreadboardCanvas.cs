@@ -596,6 +596,10 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "arduino-nano" or "arduino-nano-every" or "arduino-nano-esp32" => "nano",
             "raspberry-pi-pico" or "raspberry-pi-pico-2" => "pico",
             "seeed-xiao-esp32c3" => "xiao",
+            PicoParts.Rp2040 => "u",
+            CircuitSimulation.Crystal => "y",
+            CircuitSimulation.QspiFlashChip => "flash",
+            CircuitSimulation.UsbConnector => "usb",
             "keypad-4x4" => "keypad",
             "potentiometer" => "pot",
             "pushbutton" => "sw",
@@ -1174,7 +1178,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                 }
             }
         }
-        if (Run?.Part<PicoBoard>(part.Id) is { } pico && PartArt.PicoBootsel.Contains(local))
+        if (PicoParts.IsBoard(part.Type) && Run?.Part<PicoBoard>(part.Id) is { } pico && PartArt.PicoBootsel.Contains(local))
         {
             pico.Bootsel = true;
             heldBootsel = pico;

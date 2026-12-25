@@ -150,12 +150,12 @@ public sealed partial class CircuitSimulation
         }
         double target = spec.RegulatorVolts, available = inVolts - groundVolts;
         double output = 0 < target
-            ? Math.Min(target, Math.Max(0, available - RegulatorDropoutVolts))
-            : Math.Max(target, Math.Min(0, available + RegulatorDropoutVolts));
+            ? Math.Min(target, Math.Max(0, available - spec.DropoutVolts))
+            : Math.Max(target, Math.Min(0, available + spec.DropoutVolts));
         if (output != target)
         {
             Warnings.Add($"{part.Id}: the input is {available:0.##} V; the {spec.Marking} needs at least " +
-                $"{Math.Abs(target) + RegulatorDropoutVolts:0.##} V to regulate, so its output is {output:0.##} V.");
+                $"{Math.Abs(target) + spec.DropoutVolts:0.##} V to regulate, so its output is {output:0.##} V.");
         }
         FixOrWarn(part, NodeOf(new PinRef(part.Id, "OUT")), groundVolts + output, "OUT");
         return true;

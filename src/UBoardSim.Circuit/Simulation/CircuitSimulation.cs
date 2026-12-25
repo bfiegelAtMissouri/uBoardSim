@@ -583,12 +583,12 @@ public sealed partial class CircuitSimulation
     /// <summary>The supply nets: a board's 5V, 3V3, and GND pins fix their nets' voltages.</summary>
     private void FixSupplies()
     {
-        foreach (var part in Project.Parts.Where(part => BoardKinds.PowersDesign(part.Type)))
+        foreach (var part in Project.Parts.Where(part => BoardKinds.PowersDesign(part.Type) || UsbConnector == part.Type))
         {
             foreach (var definition in library.Definition(part.Type).Pins)
             {
                 string pin = definition.Name;
-                double? supply = pin.StartsWith("5V", StringComparison.Ordinal) ? 5.0
+                double? supply = pin.StartsWith("5V", StringComparison.Ordinal) || "VBUS" == pin ? 5.0
                     : pin.StartsWith("3V3", StringComparison.Ordinal) ? 3.3
                     : pin.StartsWith("GND", StringComparison.Ordinal) ? 0
                     : null;

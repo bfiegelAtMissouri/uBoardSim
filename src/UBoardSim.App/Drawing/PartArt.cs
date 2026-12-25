@@ -90,6 +90,8 @@ public static partial class PartArt
         {
             case var type when Boards.ContainsKey(type):
                 return Boards[definition.Type].Body;
+            case PicoParts.Rp2040:
+                return VirtualDipBody(definition);
             case var type when PicoParts.IsPico(type):
                 return PicoBody;
             case var type when EspParts.IsXiao(type):
@@ -148,6 +150,9 @@ public static partial class PartArt
         {
             case var type when Boards.ContainsKey(type):
                 DrawBoard(context, part, definition, Boards[definition.Type], run);
+                return;
+            case PicoParts.Rp2040:
+                DrawVirtualDip(context, definition, "QFN-56", PicoParts.Rp2040PinNumber);
                 return;
             case var type when PicoParts.IsPico(type):
                 DrawPico(context, part, definition, run);
@@ -445,6 +450,36 @@ public static partial class PartArt
         // A long marking on a short body (an 8-pin DIP's) gets smaller type, about 0.6 em a character.
         double size = Math.Min(0.7, (body.Width - 0.9) / (0.6 * Math.Max(1, label.Length)));
         Label(context, label, new Point(body.X + 0.7, body.Center.Y - size / 2 - 0.05), size, Brushes.White);
+    }
+
+    private static readonly IBrush BreakoutBrush = new SolidColorBrush(Color.FromRgb(0x5A, 0x3A, 0x7A));
+
+    private static Rect VirtualDipBody(PartDefinition definition) => new(new Point(-0.6, -0.6),
+        new Point(definition.Pins.Max(pin => pin.X) + 0.6, definition.Pins.Max(pin => pin.Y) + 0.6));
+
+    /// <summary>A chip that is made in no DIP, on a plain breakout board, which says so: the chip in its real package's outline, and each
+    /// leg's name with its pin number on that package.</summary>
+    /// <param name="number">The package's pin number of the pin at an index among the definition's.</param>
+    private static void DrawVirtualDip(DrawingContext context, PartDefinition definition, string package, Func<int, int> number)
+    {
+        var body = VirtualDipBody(definition);
+        context.DrawRectangle(BreakoutBrush, Outline, body, 0.3, 0.3);
+        var chip = new Rect(body.Center.X - 0.8, body.Center.Y - 0.8, 1.6, 1.6);
+        context.DrawRectangle(ChipBrush, new Pen(Brushes.Silver, 0.12) { DashStyle = new DashStyle([0.8, 0.8], 0) }, chip);
+        context.DrawEllipse(Brushes.DimGray, null, new Point(chip.X + 0.25, chip.Bottom - 0.25), 0.1, 0.1);
+        Label(context, definition.Marking!, new Point(chip.X + 0.12, chip.Center.Y - 0.25), 0.4, Brushes.White);
+        Label(context, "VIRTUAL DIP", new Point(body.X + 5.5, body.Center.Y - 0.75), 0.75, Brushes.White);
+        Label(context, $"no such chip: a {package}", new Point(body.X + 5.5, body.Center.Y + 0.25), 0.42, Brushes.White);
+        for (int i = 0; definition.Pins.Count > i; ++i)
+        {
+            var pin = definition.Pins[i];
+            context.DrawEllipse(Brushes.Goldenrod, null, new Point(pin.X, pin.Y), 0.32, 0.32);
+            context.DrawEllipse(BreakoutBrush, null, new Point(pin.X, pin.Y), 0.14, 0.14);
+            string name = pin.Name.StartsWith("GND", StringComparison.Ordinal) ? "GND"
+                : pin.Name.StartsWith("IOVDD", StringComparison.Ordinal) ? "IOVDD" : pin.Name.StartsWith("DVDD", StringComparison.Ordinal) ? "DVDD" : pin.Name;
+            bool lower = 0 < pin.Y;
+            Vertical(context, $"{number(i)} {name}", new Point(pin.X - 0.2, lower ? pin.Y - 0.42 : pin.Y + 0.42), 0.28, !lower);
+        }
     }
 
     /// <summary>A TO-220 regulator (body and metal tab above its legs) or a TO-92 one (a smaller black half-round).</summary>

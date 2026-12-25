@@ -28,7 +28,7 @@ public static class DebugSetup
     /// <summary>For an AVR, avr-gdb, which no Arduino platform has, and which the Arduino IDE does not debug.</summary>
     private static Debugger DebuggerOf(string type) => type switch
     {
-        PicoParts.Pico => new("arm-none-eabi-gdb", "rp2040", "pqt-gcc", "rp2040:rp2040:rpipico"),
+        PicoParts.Pico or PicoParts.Rp2040 => new("arm-none-eabi-gdb", "rp2040", "pqt-gcc", "rp2040:rp2040:rpipico"),
         PicoParts.Pico2 => new("arm-none-eabi-gdb", "rp2040", "pqt-gcc", "rp2040:rp2040:rpipico2"),
         EspParts.XiaoEsp32C3 => new("riscv32-esp-elf-gdb", "esp32", "riscv32-esp-elf-gdb", "esp32:esp32:XIAO_ESP32C3"),
         EspParts.XiaoEsp32C6 => new("riscv32-esp-elf-gdb", "esp32", "riscv32-esp-elf-gdb", "esp32:esp32:XIAO_ESP32C6"),

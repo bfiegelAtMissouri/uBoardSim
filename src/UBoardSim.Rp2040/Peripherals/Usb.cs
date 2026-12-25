@@ -267,6 +267,9 @@ public sealed class UsbHost
     bool framing;
     readonly Queue<byte> serialOut = new();
 
+    /// <summary>Whether a cable joins the host to the device. A program on a chip without one sees no host.</summary>
+    public bool Cable { get; set; } = true;
+
     /// <summary>Called with the bytes each CDC ACM bulk IN packet carries.</summary>
     public Action<byte[]>? SerialReceived { get; set; }
 
@@ -299,7 +302,7 @@ public sealed class UsbHost
     }
 
     /// <summary>Whether the host has transfers under way, so the chip should not sleep long.</summary>
-    public bool Busy => null != device && device.Attached && (!IsConfigured || 0 != serialOut.Count);
+    public bool Busy => Cable && null != device && device.Attached && (!IsConfigured || 0 != serialOut.Count);
 
     /// <summary>Connects the host to the controller of a chip (or, after the chip rebuilt it, to the new one).
     /// </summary>
@@ -314,7 +317,7 @@ public sealed class UsbHost
     /// <summary>Advances the host by <paramref name="microseconds"/>.</summary>
     public void Tick(double microseconds)
     {
-        if (null == device) return;
+        if (null == device || !Cable) return;
         now += microseconds;
         if (!device.Attached)
         {

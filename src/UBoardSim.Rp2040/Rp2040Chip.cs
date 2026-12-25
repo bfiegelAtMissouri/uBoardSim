@@ -46,6 +46,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
     public Gpio Gpio { get; private set; } = null!;
     public Xosc Xosc { get; private set; } = null!;
     public Rosc Rosc { get; private set; } = null!;
+    public VoltageRegulator Regulator { get; private set; } = null!;
     public Pll PllSys { get; private set; } = null!;
     public Pll PllUsb { get; private set; } = null!;
     public Clocks Clocks { get; private set; } = null!;
@@ -94,6 +95,9 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Build();
     }
 
+    /// <summary>The frequency of the crystal between XIN and XOUT, from the next reset; 0 for none.</summary>
+    public ulong CrystalHertz { get; set; } = Xosc.CrystalHz;
+
     bool resetRequested;
 
     /// <summary>The cores whose SYSRESETREQ is pending (bit n for core n): each restarts alone, and the rest of the
@@ -115,8 +119,9 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Bus = new Rp2040Bus(Flash, Ssi, sio);
         rom.CopyTo(Bus.Rom, 0);
         sram?.CopyTo(Bus.Sram, 0);
-        Xosc = new Xosc();
+        Xosc = new Xosc(CrystalHertz);
         Rosc = new Rosc();
+        Regulator = new VoltageRegulator();
         PllSys = new Pll();
         PllUsb = new Pll();
         Clocks = new Clocks(Xosc, Rosc, PllSys, PllUsb);
@@ -168,7 +173,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Bus.Map(0x4005_8000, Watchdog);
         Bus.Map(0x4005_C000, Rtc);
         Bus.Map(0x4006_0000, Rosc);
-        Bus.Map(0x4006_4000, new VoltageRegulator());
+        Bus.Map(0x4006_4000, Regulator);
         Bus.Map(0x4006_C000, new RegisterMemory((0x0, 5)));                                     // TBMAN: ASIC
         Bus.Map(0x5000_0000, Peripherals.DmaSlot);
         Bus.Map(0x5011_0000, Peripherals.UsbSlot);

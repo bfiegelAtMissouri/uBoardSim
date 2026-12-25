@@ -1646,12 +1646,13 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     camera mode (I2S0) is missing (ESP32-15).
   - The computer's camera, microphone, and speakers are to be tried on a Windows PC and in a browser, and the first two on a Mac. Linux has none of them.
   - A PDM or I2S microphone at 16 kHz takes most of real time on a fast computer (0.75 to 1.05 s a second on an M1).
-- **P8. Bare chips that are not DIPs.** A microcontroller in a surface-mount package (an RP2040, RP2350, ESP32-S3, ESP32-C3, ESP32-C6,
-  or ATmega4809, among others) on a plain breakout board, for the breadboard: a "virtual DIP", with the package's pins split between
-  two sides. Its name, its drawing, and its properties must say that no such DIP exists, and give the real package and each pin's number on
-  it. The chip then needs what its boards give it now: power on each supply pin, decoupling, a crystal, flash (the RP2040 and
-  RP2350 have none inside), and pull-ups and buttons on its boot and reset pins. The chips' models are there; what a board
-  class now does for the chip is not a circuit yet.
+- **P8. Bare chips that are not DIPs.** The RP2040 is there as a virtual DIP (docs/reference/breadboard.md), which runs only from the supplies,
+  crystal, flash, and USB wired to it. Open:
+  - The other chips: the RP2350 (its core supply comes from a switching regulator with an inductor), ESP32-S3, ESP32-C3, ESP32-C6, and ATmega4809.
+  - The RP2040's own circuit: capacitors are not missed, the chip draws no current from its supplies, its inputs' thresholds are those at 3.3 V at any
+    IOVDD, and its flash, crystal, and USB signals stay out of the circuit, so a logic analyzer sees none of them. Two exchanged QSPI wires make the flash
+    silent; a real one could answer wrongly instead.
+  - The W25Q flash answers only on an RP2040's QSPI pins, not on another microcontroller's SPI.
 - **P9. A development board as a packaged part.** A design can be saved as a part (docs/manual/sharing.md), but the part's pins are always one
   row of header pins 0.1 in apart. A Feather, or a virtual DIP (P8), needs its pins in two rows at chosen places, and an outline. The example,
   for a page of the manual: a Feather-shaped board of the user's own, drawn as a design and packaged.
@@ -1824,8 +1825,8 @@ accuracy or appearance.
 What the simulator's own code still needs, first to last. Items 1 to 6 need no board that is not at hand; items 7 to 9 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. Bare chips on breakout boards (P8), the RP2040 first.
-2. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
+1. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
+2. The other bare chips (P8), the RP2350 first, and the W25Q flash on other chips' SPI.
 3. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
    The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
 4. The ESP32-S3: the other S3 entries.

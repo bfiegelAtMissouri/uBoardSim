@@ -53,6 +53,15 @@ public sealed partial class CircuitSimulation
         /// <summary>The header GPIOs wired to something, each with its driver on its net.</summary>
         public readonly List<(int Gpio, Driver Driver)> WiredPins = [];
 
+        /// <summary>The voltage the pads drive high: the board's 3V3, or a bare chip's IOVDD.</summary>
+        public double IoVolts { get; private set; } = Pico3V3Volts;
+
+        /// <summary>False while a bare chip has no supply: its pads then drive nothing.</summary>
+        public bool Powered { get; private set; } = true;
+
+        /// <summary>Called after each round of the chip.</summary>
+        public Action? RoundEnded { get; set; }
+
         private readonly PicoBoard.PadDrive?[] applied = new PicoBoard.PadDrive?[PicoBoard.GpioPins];
         private ulong origin;
         private double heldSeconds;
@@ -70,18 +79,33 @@ public sealed partial class CircuitSimulation
             UpdatePins();
         }
 
-        /// <summary>Whether RUN is held low: the chip is in reset, and starts again when RUN goes high.</summary>
+        /// <summary>Whether RUN is held low or the supply is missing: the chip is in reset, its pads at their reset settings, and
+        /// starts again when this ends.</summary>
         public bool Held
         {
             get => held;
             set
             {
-                if (held && !value)
+                if (value == held)
                 {
-                    Board.Reset();
+                    return;
                 }
                 held = value;
+                Board.Reset();
+                UpdatePins();
             }
+        }
+
+        /// <summary>Sets a bare chip's supply: IOVDD's voltage, and whether the chip can run from its supplies.</summary>
+        public void Supply(bool powered, double ioVolts)
+        {
+            if (powered == Powered && ioVolts == IoVolts)
+            {
+                return;
+            }
+            (Powered, IoVolts) = (powered, ioVolts);
+            Array.Clear(applied);
+            UpdatePins();
         }
 
         public override void RunTo(double limit)
@@ -97,6 +121,7 @@ public sealed partial class CircuitSimulation
                 Board.OutsideDeadlinePicoseconds = origin + (ulong)Math.Max(0, (Limit - heldSeconds) * 1e12);
                 Board.RunRound();
                 UpdatePins();
+                RoundEnded?.Invoke();
                 if (Board.Halted)
                 {
                     return;
@@ -110,6 +135,11 @@ public sealed partial class CircuitSimulation
         {
             foreach (var (gpio, driver) in WiredPins)
             {
+                if (!Powered)
+                {
+                    driver.Release();
+                    continue;
+                }
                 var pad = Board.Pad(gpio);
                 bool keeper = pad is { Enable: false, PullUp: true, PullDown: true };
                 if (!keeper && applied[gpio] == pad)
@@ -119,16 +149,16 @@ public sealed partial class CircuitSimulation
                 applied[gpio] = pad;
                 if (pad.Enable)
                 {
-                    driver.Drive(pad.Output ? Pico3V3Volts : 0, RpOutputOhms(pad.Milliamps));
+                    driver.Drive(pad.Output ? IoVolts : 0, RpOutputOhms(pad.Milliamps));
                 }
                 else if (keeper)
                 {
                     // Both pulls on: a bus keeper, which holds the level the pin has.
-                    driver.Drive(Board.Level(gpio) ? Pico3V3Volts : 0, RpPullOhms);
+                    driver.Drive(Board.Level(gpio) ? IoVolts : 0, RpPullOhms);
                 }
                 else if (pad.PullUp)
                 {
-                    driver.Drive(Pico3V3Volts, RpPullOhms);
+                    driver.Drive(IoVolts, RpPullOhms);
                 }
                 else if (pad.PullDown)
                 {
@@ -147,7 +177,7 @@ public sealed partial class CircuitSimulation
     /// filter resistor.</summary>
     private void FixPicoSupplies()
     {
-        foreach (var part in Project.Parts.Where(part => PicoParts.IsPico(part.Type)))
+        foreach (var part in Project.Parts.Where(part => PicoParts.IsBoard(part.Type)))
         {
             foreach (var definition in library.Definition(part.Type).Pins)
             {
@@ -186,7 +216,9 @@ public sealed partial class CircuitSimulation
                 "Pico window (Boards > Raspberry Pi Pico and Pico 2) fetches or chooses it.");
             return;
         }
-        var board = new PicoBoard(model, rom);
+        bool bare = PicoParts.Rp2040 == part.Type;
+        var flash = bare ? FlashOf(part) : null;
+        var board = new PicoBoard(model, rom, bare ? null == flash ? FlashSector : FlashBytes(flash) : null);
         byte[]? program = null;
         if (null != binaryPrograms && binaryPrograms.TryGetValue(part.Id, out byte[]? loaded))
         {
@@ -203,6 +235,14 @@ public sealed partial class CircuitSimulation
                     "UF2 file."
                 : $"{part.Id}'s program {part.Program} was not found, so its boot ROM waits as a USB drive.");
         }
+        else if (bare && null == flash)
+        {
+            // Nowhere to put the program: the chip has no flash of its own. WireBareRp2040 says what is missing.
+        }
+        else if (bare && !Fits(program, board.Flash.Length))
+        {
+            Warnings.Add($"{part.Id}'s program does not fit in the {board.Flash.Length >> 20} MB of {flash!.Id}.");
+        }
         else if (0 == board.LoadUf2(program))
         {
             Warnings.Add($"{part.Id}'s program holds no UF2 blocks for the {chipName}: build it for the " +
@@ -216,9 +256,9 @@ public sealed partial class CircuitSimulation
         picos[part.Id] = pico;
         roundBoards.Add(pico);
         behaviors[part.Id] = board;
-        foreach (int gpio in PicoParts.HeaderGpios)
+        foreach (int gpio in bare ? Enumerable.Range(0, PicoBoard.GpioPins) : PicoParts.HeaderGpios)
         {
-            var partPin = new PinRef(part.Id, $"GP{gpio}");
+            var partPin = new PinRef(part.Id, bare ? $"GPIO{gpio}" : $"GP{gpio}");
             if (!IsWired(partPin))
             {
                 continue; // nothing on the net to drive or to read
@@ -229,7 +269,7 @@ public sealed partial class CircuitSimulation
             int pin = gpio;
             level.Changed += signal => board.Drive(pin, signal.Level);
             board.Drive(pin, level.Level);
-            if (26 <= gpio)
+            if (26 <= gpio && !bare)
             {
                 int channel = gpio - 26;
                 node.Changed += changed => board.SetAdcVoltage(channel, changed.Volts);
@@ -239,10 +279,18 @@ public sealed partial class CircuitSimulation
         // RUN: the chip's pull-up (the RP2040 datasheet's RUN pin has one), and the line held low from outside holding
         // the chip in reset.
         var run = NodeOf(new PinRef(part.Id, "RUN"));
-        Network.Add(new Driver(run)).Drive(Pico3V3Volts, RpPullOhms);
+        var runPullUp = Network.Add(new Driver(run));
         var runLevel = RpGpio.Input(run);
-        runLevel.Changed += line => pico.Held = !line.Level;
-        pico.Held = !runLevel.Level;
+        if (bare)
+        {
+            WireBareRp2040(part, pico, flash, runPullUp, runLevel);
+        }
+        else
+        {
+            runPullUp.Drive(Pico3V3Volts, RpPullOhms);
+            runLevel.Changed += line => pico.Held = !line.Level;
+            pico.Held = !runLevel.Level;
+        }
         // The Serial Monitor: the board's USB serial port and UART0, as the Pico window shows them.
         var serial = new ByteSerialConnection(board.Type);
         board.UsbWritten += data =>

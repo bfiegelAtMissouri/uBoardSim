@@ -12,13 +12,24 @@ public static class PicoParts
     /// <summary>The Raspberry Pi Pico 2 (RP2350A).</summary>
     public const string Pico2 = "raspberry-pi-pico-2";
 
+    /// <summary>A bare RP2040 on a breakout for the breadboard, its 56 pins in two rows (a virtual DIP: no such package is made).
+    /// </summary>
+    public const string Rp2040 = "rp2040-virtual-dip";
+
+    /// <summary>The number on the QFN-56 package of the pin at <paramref name="index"/> among the virtual DIP's: the ground pad under the
+    /// chip, pin 57, has a leg at the end of each side.</summary>
+    public static int Rp2040PinNumber(int index) => 28 > index ? index + 1 : 30 <= index ? index - 1 : 57;
+
+    /// <summary>Whether <paramref name="type"/> is a Raspberry Pi board or a bare chip, which runs a UF2 file.</summary>
+    public static bool IsPico(string type) => IsBoard(type) || Rp2040 == type;
+
     /// <summary>Whether <paramref name="type"/> is a Raspberry Pi board.</summary>
-    public static bool IsPico(string type) => Pico == type || Pico2 == type;
+    public static bool IsBoard(string type) => Pico == type || Pico2 == type;
 
     /// <summary>The board a part type is.</summary>
     public static PicoModel Model(string type) => type switch
     {
-        Pico => PicoModel.Pico,
+        Pico or Rp2040 => PicoModel.Pico,
         Pico2 => PicoModel.Pico2,
         _ => throw new ArgumentException($"{type} is not a Raspberry Pi board.", nameof(type)),
     };

@@ -110,12 +110,13 @@ public sealed class PicoBoard
 
     /// <param name="model">The board.</param>
     /// <param name="rom">The chip's boot ROM image.</param>
-    public PicoBoard(PicoModel model, byte[] rom)
+    /// <param name="bareFlashBytes">For a bare RP2040 without a board, its flash chip's size; null for a board.</param>
+    public PicoBoard(PicoModel model, byte[] rom, int? bareFlashBytes = null)
     {
         Model = model;
         if (PicoModel.Pico == model)
         {
-            rp2040 = new Rp2040Chip(2 << 20);
+            rp2040 = new Rp2040Chip(bareFlashBytes ?? 2 << 20);
             rp2040.LoadRom(rom);
             rp2040.ConsoleWritten += value => UartWritten?.Invoke(value);
         }
@@ -125,12 +126,18 @@ public sealed class PicoBoard
             rp2350.LoadRom(rom);
             rp2350.ConsoleWritten += value => UartWritten?.Invoke(value);
         }
-        Connections.AdcVoltages[3] = UsbPoweredVsys / 3;
+        if (null == bareFlashBytes)
+        {
+            Connections.AdcVoltages[3] = UsbPoweredVsys / 3;
+            driven[VbusSensePin] = true;
+        }
         Connections.UsbHost.SerialReceived = data => UsbWritten?.Invoke(data);
         gp0Decoder.Received = value => Gp0Decoded?.Invoke(value);
-        driven[VbusSensePin] = true;
         Restore();
     }
+
+    /// <summary>The RP2040, or null on a Pico 2.</summary>
+    public Rp2040Chip? Rp2040 => rp2040;
 
     /// <summary>The devices and voltages connected to the chip's peripherals, and the computer on the USB cable.
     /// </summary>

@@ -45,6 +45,9 @@ public sealed class QspiFlash(int size = 2 << 20)
     // Winbond's capacity code: log2 of the size in bytes (0x15 for 2 MB, 0x16 for 4 MB), and the device ID one less.
     byte CapacityCode => (byte)System.Numerics.BitOperations.Log2((uint)Data.Length);
 
+    /// <summary>Whether the flash is on the chip's QSPI pins with its supply. Without it the data lines read high.</summary>
+    public bool Connected { get; set; } = true;
+
     /// <summary>The current time in picoseconds, which times programs and erases; null finishes them at once.</summary>
     public Func<ulong>? TimePicoseconds { get; set; }
 
@@ -80,7 +83,7 @@ public sealed class QspiFlash(int size = 2 << 20)
 
     public void Select()
     {
-        if (selected) return;
+        if (selected || !Connected) return;
         selected = true;
         command = -1;
         count = 0;
@@ -132,7 +135,7 @@ public sealed class QspiFlash(int size = 2 << 20)
     /// <summary>Shifts one byte in and returns the byte shifted out at the same time.</summary>
     public byte Exchange(byte input)
     {
-        if (!selected) return 0xFF;
+        if (!selected || !Connected) return 0xFF;
         if (0 > command)
         {
             count = 0;

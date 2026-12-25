@@ -12,6 +12,18 @@ public sealed class VoltageRegulator : IRpDevice
     const uint InRegulation = 0x1000, PowerOnReset = 0x100;
     readonly RegisterMemory registers = new((Regulator, 0xB1), (BrownOut, 0x91), (ChipReset, PowerOnReset));
 
+    /// <summary>The core voltage at VREG_VOUT: VSEL (bits 4 to 7) 5 and below 0.80 V, then 0.05 V a step to 1.30 V; 0 with the
+    /// regulator off (EN clear) or its output released (HIZ).</summary>
+    public double OutputVolts
+    {
+        get
+        {
+            uint settings = registers[Regulator];
+            if (1 != (settings & 3)) return 0;
+            return 0.80 + 0.05 * Math.Max(0, (int)((settings >> 4) & 0xF) - 5);
+        }
+    }
+
     public uint Read(uint offset) => registers[offset] | (Regulator == offset ? InRegulation : 0);
 
     public void Write(uint offset, uint value) => registers[offset] = value;
