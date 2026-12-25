@@ -341,6 +341,10 @@ public sealed partial class CircuitSimulation
         Terminal ??= serial;
     }
 
+    /// <summary>Whether a pin's net holds a pin of another part, breadboard holes aside. A chip's own second ground pin does not ground it.</summary>
+    private bool IsWiredToOthers(PinRef pin) => Netlist.NetOf(pin).Pins.Any(other => other.Part != pin.Part
+        && Project.TryPart(other.Part) is { } part && !part.Type.StartsWith("breadboard", StringComparison.Ordinal));
+
     /// <summary>Whether a pin's net holds anything besides the pin and breadboard holes.</summary>
     private bool IsWired(PinRef pin)
     {

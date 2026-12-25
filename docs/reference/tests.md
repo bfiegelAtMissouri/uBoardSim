@@ -116,6 +116,7 @@ request. The tests that need a boot ROM or firmware that is not in this reposito
 | `XtTimerTests`, `XtSerialTests`, `XtAnalogLogicTests` | The ATmega4809's timers, RTC, PIT, and watchdog; its USART, SPI, and TWI on their pins; and its ADC, comparator, brown-out detector, CCL, event system, and CRC |
 | `ArduinoNanoEveryTests` | The Nano Every's header against Arduino's schematic, its fuses, joined pins, and RESET; and, with `UBOARDSIM_NANO_EVERY_SKETCH_HEX`, a sketch built with Arduino's core: Serial, Serial1, millis, micros, delay, analogRead, analogWrite, attachInterrupt, EEPROM, tone, and SPI |
 | `NanoEveryCircuitTests` | The Nano Every in a design: a pushbutton and an LED, its LED's load on D13, RESET, EEPROM between runs, an Uno beside it, a breakpoint, an ST7789 screen on its SPI wires, and, with the sketch, the Serial Monitor, a potentiometer, and a BME280 |
+| `Atmega4809CircuitTests` | The bare ATmega4809 in a design: its DIP's pins; its clock from the factory's fuses, its outputs at the supply's voltage, and a button on a pull-up; PF6 as a port pin and as RESET; missing supplies; and the Serial Monitor on its USART0 |
 
 ## The ESP32 chips and boards
 

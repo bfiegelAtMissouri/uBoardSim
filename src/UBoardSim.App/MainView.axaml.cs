@@ -1200,6 +1200,10 @@ public partial class MainView : UserControl
         {
             every.PressReset();
         }
+        else if (simulation.XtChips.Values.FirstOrDefault() is { } xt)
+        {
+            xt.Reset(UBoardSim.Core.Peripherals.Xt.XtResetCause.External);
+        }
         else if (simulation.Picos.Values.FirstOrDefault() is { } pico)
         {
             pico.Reset();
@@ -1375,9 +1379,9 @@ public partial class MainView : UserControl
             ReportStops(id, BoardKinds.Chip(simulation.Project.Part(id).Type).Name, avr.Cpu,
                 UBoardSim.Avr.AvrUndefinedOpcodes.Unmeasured != avr.Chip.UndefinedOpcodes);
         }
-        foreach (var (id, every) in simulation.NanoEverys)
+        foreach (var (id, chip) in simulation.XtChips)
         {
-            ReportStops(id, Atmega4809.Name, every.Chip.Cpu, false);
+            ReportStops(id, Atmega4809.Name, chip.Cpu, false);
         }
         runner = new SimulationRunner(simulation);
         runner.Failed += exception =>
@@ -2078,6 +2082,12 @@ public partial class MainView : UserControl
                     Note("A real one also needs a 100 nF capacitor beside each supply pin and " + (PicoParts.Rp2040 == type ? "1 µF at VREG_VIN and VREG_VOUT."
                         : "4.7 µF at VREG_VIN, VREG_AVDD, and the inductor's 1.1 V side.") + " The simulator runs without them.");
                     break;
+                case XtParts.Atmega4809:
+                    XtFuseFields(part, editing);
+                    SerialFields(part, editing);
+                    ProgramField(part);
+                    EditButton(part);
+                    break;
                 case var type when BoardKinds.IsBoard(type):
                     if (BoardKinds.HasClockFuses(part.Type))
                     {
@@ -2530,6 +2540,36 @@ public partial class MainView : UserControl
             "as A0. The program's pins 0 to 4 are PB0 to PB4. The USI's SDA (DI) is PB0, DO is " +
             "PB1, and SCL (USCK) is PB2.";
 
+    private const string FuseHint = "A fuse byte from 0x00 to 0xFF.";
+
+    private static double? ParseFuse(string text)
+    {
+        text = text.Trim();
+        bool hex = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+        return int.TryParse(hex ? text[2..] : text, hex ? NumberStyles.HexNumber : NumberStyles.Integer,
+            CultureInfo.InvariantCulture, out int value) && value is >= 0 and <= 255 ? value : null;
+    }
+
+    private static string FormatFuse(double value) => $"0x{(int)value:X2}";
+
+    /// <summary>The fuses of a bare ATmega4809, with what they select.</summary>
+    private void XtFuseFields(PartInstance part, bool editing)
+    {
+        var fuses = XtParts.Fuses(part);
+        void Fuse(string label, string param, byte value) => NumberField(part, editing, label, param, value, FormatFuse, ParseFuse, FuseHint, ShowProperties);
+        Fuse("WDTCFG", XtParts.WatchdogFuseParam, fuses.Wdtcfg);
+        Fuse("BODCFG", XtParts.BrownOutFuseParam, fuses.Bodcfg);
+        Fuse("OSCCFG", XtParts.OscillatorFuseParam, fuses.Osccfg);
+        Fuse("SYSCFG0", XtParts.SystemFuse0Param, fuses.Syscfg0);
+        Fuse("SYSCFG1", XtParts.SystemFuse1Param, fuses.Syscfg1);
+        double megahertz = fuses.OscillatorHertz / 1e6;
+        Note($"Clock: internal {megahertz:0} MHz oscillator, divided by 6 at reset ({megahertz / 6:0.##} MHz) until the program changes the prescaler (CLKCTRL_MCLKCTRLB). " +
+            "OSCCFG 0x01 is 16 MHz and 0x02 20 MHz. " + (fuses.ResetPinEnabled ? "PF6 (pin 29) is RESET, with a pull-up; held low, it holds the chip in reset."
+                : "PF6 (pin 29) is a port pin: the factory's SYSCFG0 has no RESET pin. 0xEC makes it one."));
+        Note("Wire VDD (pin 5 or 31) and AVDD (pin 17) to 1.8 to 5.5 V and GND to GND. PB0 to PB5, PC6, and PC7 of the larger packages have no pins on this one. " +
+            "UPDI (pin 30) is for a programmer and does nothing here. SDA is PA2 and SCL is PA3: an I2C bus needs pull-up resistors.");
+    }
+
     /// <summary>
     /// The fuse bytes of an ATmega328P-family or ATtiny chip, the frequency of its crystal or external clock,
     /// and what they select: the clock source and frequency, RESET as a pin, and the watchdog.
@@ -2545,15 +2585,6 @@ public partial class MainView : UserControl
             : ("PB6 (D20)", "PB7 (D21)", "PB0 (D8)", "pin 1 is PC6");
         var chip = BoardKinds.Chip(part.Type);
         var fuses = BoardKinds.Fuses(part, chip);
-        static double? ParseFuse(string text)
-        {
-            text = text.Trim();
-            bool hex = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
-            return int.TryParse(hex ? text[2..] : text, hex ? NumberStyles.HexNumber : NumberStyles.Integer,
-                CultureInfo.InvariantCulture, out int value) && value is >= 0 and <= 255 ? value : null;
-        }
-        static string FormatFuse(double value) => $"0x{(int)value:X2}";
-        const string FuseHint = "A fuse byte from 0x00 to 0xFF.";
         // The note below shows what the fuses select: show the properties again after a change.
         NumberField(part, editing, "Low fuse", BoardKinds.LowFuseParam, fuses.Low, FormatFuse, ParseFuse, FuseHint,
             ShowProperties);

@@ -181,6 +181,7 @@ public class EspChipCircuitTests
     [Theory(DisplayName = "Bare ESP32: it does nothing without a supply, its enable pin's pull-up, or its crystal, and the message names what is missing")]
     [InlineData("ESP32-S3", "s3", "u1.VDDA_2", "VDDA_2 is without 3.3 V")]
     [InlineData("ESP32-S3", "s3", "u1.VDD3P3_CPU", "VDD3P3_CPU is without 3.3 V")]
+    [InlineData("ESP32-S3", "s3", "u1.GND", "GND (the pad under the chip, pin 57)")]
     [InlineData("ESP32-S3", "s3", "u1.CHIP_PU", "nothing is on CHIP_PU")]
     [InlineData("ESP32-S3", "s3", "u1.XTAL_P", "no crystal is between XTAL_N and XTAL_P")]
     [InlineData("ESP32-S3", "s3", "u1.SPICLK", "wire its CLK to SPICLK")]

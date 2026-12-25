@@ -216,7 +216,7 @@ public sealed partial class CircuitSimulation
         var strap = kind.Pins.Contains(FlashVoltageStrap) && IsWired(new PinRef(part.Id, FlashVoltageStrap)) ? N(FlashVoltageStrap) : null;
         bool enabled = false, lowFlash = false;
 
-        bool GroundWired() => IsWired(new PinRef(part.Id, "GND")) && GroundToleranceVolts > Math.Abs(ground.Volts);
+        bool GroundWired() => IsWiredToOthers(new PinRef(part.Id, "GND")) && GroundToleranceVolts > Math.Abs(ground.Volts);
         bool Supplied(string pin) => Volts(pin) is >= LowestEspVolts and <= HighestEspVolts;
         double FlashVolts() => flashSupply!.Volts - flashGround!.Volts;
         bool FlashAnswers() => started && FlashLowestVolts <= FlashVolts() && Volts(BareEspChip.FlashSupply) >= FlashInputHigh * FlashVolts();
@@ -273,7 +273,7 @@ public sealed partial class CircuitSimulation
             string wires = string.Join(", ", openWires.Select(wire => $"wire its {wire.Flash} to {wire.Chip}"));
             if (!started) Warn($"the flash {flash.Id} does not answer: {wires}.");
             else if (0 < openWires.Count) Warn($"the flash {flash.Id}: {wires}. The program runs here without, but a real one built for QIO mode needs it.");
-            if (!started || 0 < low.Count + damaged.Count) return;
+            if (!started || !GroundWired() || 0 < low.Count + damaged.Count) return;
             if (lowFlash)
             {
                 Warn($"{FlashVoltageStrap} is high at reset, which sets VDD_SPI to 1.8 V, too low for a W25Q flash, so the program does not start.");

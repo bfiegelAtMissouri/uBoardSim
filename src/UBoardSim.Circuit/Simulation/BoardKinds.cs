@@ -143,7 +143,7 @@ public static class BoardKinds
     /// <summary>Whether <paramref name="type"/> is a microcontroller: a board or a bare chip.</summary>
     public static bool IsBoard(string type) => Kinds.ContainsKey(type);
 
-    /// <summary>Whether <paramref name="type"/> runs an Intel HEX program: one of these, or an Arduino Nano Every.</summary>
+    /// <summary>Whether <paramref name="type"/> runs an Intel HEX program: one of these, an Arduino Nano Every, or an ATmega4809.</summary>
     public static bool RunsHex(string type) => IsBoard(type) || Boards.XtParts.IsXt(type);
 
     /// <summary>Whether the part supplies power from its pins (a board) rather than taking it (a chip).</summary>
@@ -151,7 +151,7 @@ public static class BoardKinds
 
     /// <summary>Whether the part is an Arduino board whose 5V, 3V3, and GND pins supply the design: one of these, or an Arduino Nano
     /// Every.</summary>
-    public static bool PowersDesign(string type) => IsBoard(type) && SuppliesPower(type) || Boards.XtParts.IsXt(type);
+    public static bool PowersDesign(string type) => IsBoard(type) && SuppliesPower(type) || Boards.XtParts.NanoEvery == type;
 
     /// <summary>The clocks a bare chip offers, the first its default; empty for a board.</summary>
     public static IReadOnlyList<long> Clocks(string type) => Kinds[type].Clocks;
@@ -159,7 +159,7 @@ public static class BoardKinds
     /// <summary>The microcontroller of a board or bare chip, for assembling its programs.</summary>
     public static AvrChipConfig Chip(string type) => Kinds[type].Chip;
 
-    /// <summary>Assembles a program for the microcontroller of a board or bare chip, an Arduino Nano Every's too.</summary>
+    /// <summary>Assembles a program for the microcontroller of a board or bare chip, an ATmega4809's too.</summary>
     public static UBoardSim.Avr.AssemblyResult Assemble(string type, string source) =>
         Boards.XtParts.IsXt(type) ? Atmega4809.Assemble(source) : Chip(type).Assemble(source);
 

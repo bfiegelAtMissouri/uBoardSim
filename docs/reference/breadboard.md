@@ -6,6 +6,7 @@ How each board, chip, and part of the parts list behaves in a design. [The app](
 
 - [Boards](#boards)
   - [Arduino Nano Every](#arduino-nano-every)
+  - [ATmega4809](#atmega4809)
   - [Raspberry Pi Pico and Pico 2](#raspberry-pi-pico-and-pico-2)
   - [Seeed XIAO ESP32C3](#seeed-xiao-esp32c3)
   - [Seeed XIAO ESP32C6](#seeed-xiao-esp32c6)
@@ -55,6 +56,13 @@ avr/iom4809.h's names (`PORTB_DIR`, `VPORTA_IN`, `TCA0_SINGLE_PER`). A4 and A5 a
 on the board, one for the ADC and one for the TWI, and A6, A7, and AREF are digital pins too. D13 carries the board's
 LED and its 330 Ω. The Serial Monitor is the USB port, a sketch's Serial; Serial1 is on D0 and D1. The board keeps its
 EEPROM from one run to the next, and avr-gdb can debug it. GAPS.md, "ATmega4809", lists what no chip has confirmed.
+
+### ATmega4809
+
+The ATmega4809 is also there by itself, in its 40-pin DIP (0.6 in wide). It runs from 1.8 to 5.5 V on VDD (pins 5 and 31, joined inside) with GND at GND, follows that voltage while the
+design runs, and drives its pins to it. AVDD (pin 17) belongs on VDD; Messages says when it is not. Its fuses are in its properties and start as the factory
+sets them: the 20 MHz oscillator divided by 6, and PF6 (pin 29) a port pin and not RESET (SYSCFG0 0xEC makes it RESET). The Serial Monitor is on the pins chosen in the properties, as for
+the other bare AVRs. PB0 to PB5, PC6, and PC7 are on no pin of this package, and UPDI does nothing.
 
 ### Raspberry Pi Pico and Pico 2
 

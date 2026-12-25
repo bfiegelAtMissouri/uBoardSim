@@ -158,7 +158,8 @@ public sealed partial class CircuitSimulation
         }
         foreach (var part in project.Parts.Where(part => UBoardSim.Circuit.Boards.XtParts.IsXt(part.Type)))
         {
-            AddNanoEvery(part);
+            if (UBoardSim.Circuit.Boards.XtParts.NanoEvery == part.Type) AddNanoEvery(part);
+            else AddAtmega4809(part);
         }
         foreach (var part in project.Parts)
         {
@@ -952,7 +953,7 @@ public sealed partial class CircuitSimulation
         behaviors[part.Id] = new St7789Display(board.Spi, board.Pin(cs), board.Pin(dc), reset);
     }
 
-    private static double Param(PartInstance part, string name, double fallback) =>
+    internal static double Param(PartInstance part, string name, double fallback) =>
         null != part.Params && part.Params.TryGetValue(name, out var value) ? value.GetDouble() : fallback;
 
     /// <summary>An LED's forward voltage from its color: red 1.8 V, yellow and green 2.0 V, blue and white 3.0 V.</summary>

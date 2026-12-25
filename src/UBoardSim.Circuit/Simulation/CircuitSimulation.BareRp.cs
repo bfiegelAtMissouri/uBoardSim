@@ -166,7 +166,7 @@ public sealed partial class CircuitSimulation
         selectLevel.Changed += _ => UpdateBootsel();
         void UpdateBootsel() => board.Bootsel = pico.Powered && !selectLevel.Level;
 
-        bool GroundWired() => IsWired(new PinRef(part.Id, "GND")) && GroundToleranceVolts > Math.Abs(ground.Volts);
+        bool GroundWired() => IsWiredToOthers(new PinRef(part.Id, "GND")) && GroundToleranceVolts > Math.Abs(ground.Volts);
         bool IoPowered(string pin) => Volts(pin) is >= LowestIoVolts and <= HighestIoVolts;
         bool RequiredPowered(string pin) => Volts(pin) is >= LowestAnalogVolts and <= HighestIoVolts;
         // A program can ask an RP2350's regulator for more than 1.30 V, and gets it.

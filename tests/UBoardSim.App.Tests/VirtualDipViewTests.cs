@@ -36,6 +36,27 @@ public class VirtualDipViewTests
         Gui.Screenshot(window, name);
     });
 
+    [Fact(DisplayName = "ATmega4809 on the breadboard: a real DIP with all legs in holes, whose properties show its fuses and what they select")]
+    public void Atmega4809() => Gui.Run(window =>
+    {
+        window.Width = 1900;
+        window.Height = 1000;
+        var view = window.View;
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "bb", Type = "breadboard-830", X = 0, Y = 0 });
+        project.Parts.Add(new PartInstance { Id = "u1", Type = UBoardSim.Circuit.Boards.XtParts.Atmega4809, X = 8, Y = 3 });
+        view.Board.SetProject(project);
+        Gui.Settle();
+        Assert.Empty(view.Board.Nets!.UnconnectedLegs);
+        view.Board.Select(view.Board.Project.Part("u1"));
+        view.Board.FitToView();
+        Gui.Settle();
+        var texts = view.FindControl<Panel>("PropertiesPanel")!.Children.OfType<TextBlock>().Select(text => text.Text ?? "").ToList();
+        Assert.DoesNotContain(texts, text => text.Contains("virtual DIP", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(texts, text => text.Contains("internal 20 MHz oscillator", StringComparison.Ordinal) && text.Contains("0xEC", StringComparison.Ordinal));
+        Gui.Screenshot(window, "atmega4809");
+    });
+
     [Fact(DisplayName = "A board of your own: the example's board sits in the breadboard with its battery beside it, and its design opens")]
     public void OwnBoard() => Gui.Run(window =>
     {

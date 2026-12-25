@@ -45,9 +45,9 @@ public sealed partial class CircuitSimulation
         {
             if (board.EepromBackend is EepromMemoryBackend eeprom) Add(id, eeprom.Memory);
         }
-        foreach (var (id, board) in nanoEverys)
+        foreach (var (id, chip) in XtChips)
         {
-            if (board.Chip.EepromBackend is EepromMemoryBackend eeprom) Add(id, eeprom.Memory);
+            if (chip.EepromBackend is EepromMemoryBackend eeprom) Add(id, eeprom.Memory);
         }
         foreach (var (id, pico) in picos) Add(id, pico.Board.Flash);
         foreach (var (id, esp) in esps) Add(id, esp.Flash);

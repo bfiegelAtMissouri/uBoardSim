@@ -17,6 +17,7 @@ public sealed partial class CircuitSimulation
     {
         if (boards.TryGetValue(partId, out var avr)) avr.HoldResetPin(down);
         else if (NanoEverys.TryGetValue(partId, out var every)) every.HoldResetButton(down);
+        else if (XtChips.TryGetValue(partId, out var chip)) chip.HoldResetPin(down);
         else if (esps.TryGetValue(partId, out var esp)) esp.HoldResetButton(down);
         else return false;
         if (down) heldResets.Add(partId);

@@ -281,6 +281,8 @@ documents leave a question open.
   is not driven, and the yellow LED's drop is taken as 2.0 V. The USB chip (ATSAMD11) is not simulated: the Serial
   Monitor is on its lines at the Serial Monitor's baud rate. The boot loader is not included, and the DBGRUN bits do
   nothing, since a debugger stops all of the design's time.
+- **M4809-9. The 40-pin DIP.** An AVDD that is not at VDD's voltage brings a message and changes nothing else: ports D and E still drive VDD. The fuses
+  APPEND, BOOTEND, and LOCKBIT stay at the factory's values, and UPDI is not simulated. The chip draws no current.
 
 ## RP2040
 
@@ -1648,8 +1650,7 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   - A PDM or I2S microphone at 16 kHz takes most of real time on a fast computer (0.75 to 1.05 s a second on an M1).
 - **P8. Bare chips that are not DIPs.** The RP2040, the RP2350A, the ESP32-S3, the ESP32-C3, and the ESP32-C6 are there as virtual DIPs (docs/reference/breadboard.md), which run only from the
   supplies, crystal, flash, and USB wired to them. Open:
-  - The other chips: the RP2350B (QFN-80, 48 GPIOs), the RP2354 (flash inside), and the ESP32s with flash or PSRAM inside. The ATmega4809 needs no virtual DIP:
-    Microchip makes it in a 40-pin DIP, which is not in the parts list yet.
+  - The other chips: the RP2350B (QFN-80, 48 GPIOs), the RP2354 (flash inside), and the ESP32s with flash or PSRAM inside.
   - The RP2040's own circuit: capacitors are not missed, the chip draws no current from its supplies, its inputs' thresholds are those at 3.3 V at any
     IOVDD, and its flash, crystal, and USB signals stay out of the circuit, so a logic analyzer sees none of them. Two exchanged QSPI wires make the flash
     silent; a real one could answer wrongly instead.
@@ -1837,21 +1838,20 @@ accuracy or appearance.
 
 ## Order of work
 
-What the simulator's own code still needs, first to last. Items 1 to 5 need no board that is not at hand; items 6 to 8 wait for one,
+What the simulator's own code still needs, first to last. Items 1 to 4 need no board that is not at hand; items 5 to 7 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. The ATmega4809 in its 40-pin DIP (P8).
-2. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
+1. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
    The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-3. The ESP32-S3: the other S3 entries.
-4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-5. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
+2. The ESP32-S3: the other S3 entries.
+3. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+4. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
    circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
-6. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
+5. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries, and D6 and B1 for that board.
-7. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
-8. The SAMD21 (P6), checked on the QT Py boards.
-9. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+6. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+7. The SAMD21 (P6), checked on the QT Py boards.
+8. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 

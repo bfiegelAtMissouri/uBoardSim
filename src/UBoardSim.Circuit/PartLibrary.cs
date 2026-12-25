@@ -84,6 +84,13 @@ public sealed class PartLibrary
                 Marking = atmega.Marking, InternalConnections = [["GND", "GND2"]],
             });
         }
+        // The ATmega4809 in its 40-pin DIP, 0.6 in wide. Its two VDD pins are joined inside, and its three GND pins.
+        var atmega4809 = Dip(Boards.XtParts.Atmega4809, "ATmega4809 microcontroller", 6, [.. Boards.XtParts.Atmega4809Pins], MicrocontrollerChips, "ATMEGA4809-PF");
+        library.Add(new PartDefinition
+        {
+            Type = atmega4809.Type, Title = atmega4809.Title, Pins = atmega4809.Pins, Category = atmega4809.Category,
+            Marking = atmega4809.Marking, InternalConnections = [["GND", "GND2", "GND3"], ["VDD", "VDD2"]],
+        });
         library.Add(Rp2040());
         library.Add(Rp2350());
         foreach (var chip in Boards.BareEspChip.All) library.Add(BareEsp(chip));
