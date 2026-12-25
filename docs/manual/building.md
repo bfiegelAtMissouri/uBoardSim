@@ -31,7 +31,7 @@ chip is missing. The number at each leg is the pin's number on the real chip.
 - **Move all of it:** hold Shift and drag.
 
 Boards with STEMMA QT sockets can be cabled instead. Drag from one socket to another, and the cable joins ground, power, SDA, and
-SCL at once. Each socket takes one cable.
+SCL at once. Each socket takes one cable. While you drag, orange rings mark the sockets the cable fits; let go near one, and the cable goes in.
 
 To take a cable to the breadboard, place a **STEMMA QT / Qwiic breakout**, push its pins into the holes, and drag the cable to its socket. VIN, GND, SCL,
 and SDA are then on the breadboard, for a part that has no socket. The same four signals are also on the header pins of the board with the socket.

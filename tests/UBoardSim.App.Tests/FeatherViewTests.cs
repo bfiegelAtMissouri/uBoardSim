@@ -340,4 +340,49 @@ public class FeatherViewTests
             Directory.Delete(folder, true);
         }
     });
+
+    [Fact(DisplayName = "App: a cable starts anywhere on a socket and goes into the socket it is let go near, not into one of the other kind or one in use")]
+    public void Cables() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = view.Board.Project;
+        void Add(string id, string type, int x, int y) => project.Parts.Add(new UBoardSim.Circuit.PartInstance { Id = id, Type = type, X = x, Y = y });
+        Add("feather", UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft, 20, 0);
+        Add("bat", "lipo-battery", 5, 20);
+        Add("bat2", "lipo-battery", 40, 20);
+        Add("sensor", "bme280", 60, 5);
+        view.Board.FitToView();
+        Gui.Settle();
+        Point Socket(string id, string name)
+        {
+            var part = project.Part(id);
+            var place = view.Board.Library.Definition(part.Type).Socket(name)!;
+            return new Point(part.X + place.X, part.Y + place.Y);
+        }
+        void Drag(Point from, Point to, string? picture = null)
+        {
+            Point At(Point grid) => view.Board.TranslatePoint(view.Board.ToScreen(grid), window)!.Value;
+            window.MouseMove(At(from));
+            window.MouseDown(At(from), Avalonia.Input.MouseButton.Left);
+            window.MouseMove(At(new Point((from.X + to.X) / 2, (from.Y + to.Y) / 2)));
+            window.MouseMove(At(to));
+            if (null != picture)
+            {
+                Gui.Settle();
+                Gui.Screenshot(window, picture);
+            }
+            window.MouseUp(At(to), Avalonia.Input.MouseButton.Left);
+            Gui.Settle();
+        }
+        Drag(Socket("bat", "JST"), Socket("bat2", "JST"));
+        Assert.Empty(project.Wires);
+        Drag(Socket("bat", "JST") + new Vector(-0.7, 0.5), Socket("feather", "JST") + new Vector(-1.5, 1.2), "dragged-cable");
+        var cable = Assert.Single(project.Wires);
+        Assert.Equal(("bat.JST", "feather.JST"), (cable.From, cable.To));
+        Drag(Socket("bat2", "JST"), Socket("feather", "JST")); // it has a cable
+        Drag(Socket("bat2", "JST"), Socket("feather", "QT"));
+        Assert.Single(project.Wires);
+        Drag(Socket("sensor", "QT") + new Vector(0.3, -0.7), Socket("feather", "QT") + new Vector(0.8, 1.5));
+        Assert.Equal(("sensor.QT", "feather.QT"), (project.Wires[1].From, project.Wires[1].To));
+    });
 }

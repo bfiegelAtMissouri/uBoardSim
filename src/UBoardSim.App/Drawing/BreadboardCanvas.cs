@@ -28,6 +28,9 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     /// <summary>How close to a pin or hole, in grid units, the mouse must be to pick it.</summary>
     public const double PickRadius = 0.45;
 
+    /// <summary>How near its middle a socket is picked, which is all of it as drawn, and how near a dragged cable's end goes into one.</summary>
+    private const double SocketRadius = 1.0, CableSnapRadius = 2.5;
+
     private enum Gesture { None, Pan, MovePart, MoveLeg, Wire, PressKey, MoveBend, NewBend, MoveWire }
 
     private Gesture gesture;
@@ -258,7 +261,20 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         }
         if (Gesture.Wire == gesture && null != wireStart && PinPoint(wireStart.Value) is { } start)
         {
-            DrawWireLine(context, [start, mouseGrid], WireColor, false);
+            if (IsSocket(wireStart.Value))
+            {
+                var end = WireEndAt(wireStart.Value, mouseGrid);
+                foreach (var (socket, place) in SocketsFor(wireStart.Value))
+                {
+                    context.DrawEllipse(null, new Pen(Brushes.DarkOrange, socket == end ? 0.35 : 0.18), place, 1.35, 1.35);
+                }
+                var to = null != end && IsSocket(end.Value) && PinPoint(end.Value) is { } socketPlace ? socketPlace : mouseGrid;
+                DrawCable(context, CableSocket.IsBattery(wireStart.Value.Pin) ? BatteryCableColors : CableColors, [start, to], false);
+            }
+            else
+            {
+                DrawWireLine(context, [start, mouseGrid], WireColor, false);
+            }
         }
         if (null != Placing)
         {
@@ -465,6 +481,10 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             return "Both sockets are on one board, where they are joined already.";
         }
+        if (battery && Project.Part(from.Part).Type == Project.Part(to.Part).Type && UBoardSim.Circuit.Simulation.CircuitSimulation.LithiumBattery == Project.Part(to.Part).Type)
+        {
+            return "Two batteries' plugs do not fit each other. Drag from a battery to a board's JST socket.";
+        }
         string[] ends = [from.ToString(), to.ToString()];
         return Project.Wires.Find(wire => moving != wire && (ends.Contains(wire.From) || ends.Contains(wire.To))) is null
             ? null : battery ? "A JST cable is in it already." : "That QT socket has a cable in it already.";
@@ -481,16 +501,32 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         return PartMatrix(part).TryInvert(out var inverse) && PartArt.Body(definition, part).Contains(grid.Transform(inverse));
     }
 
-    /// <summary>The pin of <paramref name="part"/> nearest <paramref name="grid"/>, within the pick radius.</summary>
+    /// <summary>The pin of <paramref name="part"/> nearest <paramref name="grid"/>, within the pick radius, or else the socket there.</summary>
     private PinDefinition? PinNear(PartInstance part, Point grid)
     {
-        var definition = Library.Definition(part.Type);
-        return definition.Pins.Concat(definition.Sockets.Select(socket => socket.Place))
-            .Select(pin => (Pin: pin, Distance: Distance(grid, At(Netlist.PinPosition(part, pin)))))
-            .Where(candidate => PickRadius > candidate.Distance)
+        PinDefinition? Nearest(IEnumerable<PinDefinition> places, double radius) => places
+            .Select(place => (Place: place, Distance: Distance(grid, At(Netlist.PinPosition(part, place)))))
+            .Where(candidate => radius > candidate.Distance)
             .OrderBy(candidate => candidate.Distance)
-            .Select(candidate => candidate.Pin)
+            .Select(candidate => candidate.Place)
             .FirstOrDefault();
+        var definition = Library.Definition(part.Type);
+        return Nearest(definition.Pins, PickRadius) ?? Nearest(definition.Sockets.Select(socket => socket.Place), SocketRadius);
+    }
+
+    /// <summary>The sockets that a cable from <paramref name="start"/> can go to, and their places; none if it is no socket.</summary>
+    private IEnumerable<(PinRef Socket, Point Place)> SocketsFor(PinRef start) => !IsSocket(start) ? [] :
+        from part in Project.Parts
+        from socket in Library.Definition(part.Type).Sockets
+        let end = new PinRef(part.Id, socket.Name)
+        where end != start && WhyNotWire(start, end) is null
+        select (end, At(Netlist.PinPosition(part, socket.Place)));
+
+    /// <summary>Where a wire from <paramref name="start"/> ends when it is let go at <paramref name="grid"/>: a cable finds a socket near there.</summary>
+    private PinRef? WireEndAt(PinRef start, Point grid)
+    {
+        var near = SocketsFor(start).Where(end => CableSnapRadius > Distance(grid, end.Place)).OrderBy(end => Distance(grid, end.Place)).Take(1).ToList();
+        return 0 < near.Count ? near[0].Socket : PinAt(grid);
     }
 
     /// <summary>The pin or hole under the mouse: a part's own pins first, then breadboard holes.</summary>
@@ -1457,7 +1493,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         switch (finished)
         {
             case Gesture.Wire when null != start:
-                var end = PinAt(ToGrid(e.GetPosition(this)));
+                var end = WireEndAt(start.Value, ToGrid(e.GetPosition(this)));
                 if (null != end && end != start && WhyNotWire(start.Value, end.Value) is { } why)
                 {
                     Status?.Invoke(why);

@@ -48,9 +48,13 @@ MOSFET turns on and joins the battery to the regulator. The resistor from the ch
 5. Under **Front panel**, check the buttons, lights, and connectors that belong on the front, and give each its place on the board. Text
    labels can go there too. A third number turns a part: `3, 6, 270` has the example's USB port face the board's left edge. A **JST PH battery connector** or a
    **STEMMA QT / Qwiic breakout** with a place there gives the finished board a socket that takes a cable.
-6. Choose **File > Add this part to My parts**, start a new design, and place your board from the parts list.
+6. Under **Files**, press **Attach files...** for anything others should have with the board: a starter program, a schematic, a page of instructions.
+7. Choose **File > Add this part to My parts**, start a new design, and place your board from the parts list.
 
 Messages says what is missing if the part cannot be added yet. To pass the board on, see [Sharing and teaching](sharing.md).
+
+Whoever gets the part, or a design with it, finds those files by clicking the board and scrolling its settings to **Files**, below the pins. **Save a copy...** puts one
+on their computer. An attached program does not run by itself: they save a copy, and then use **Load program**.
 
 ## Change it later
 
