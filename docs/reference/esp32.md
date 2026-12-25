@@ -19,10 +19,12 @@ repository.
 - Timing: an instruction takes the cycles measured on a Feather ESP32-S3 TFT (`tools/measurements/s3_cycles`, and `s3_vector_times` for the vector instructions): 1, and more
   for a taken branch, a wait for the result of the one before, a division, a peripheral's register, and a miss in the
   instruction or data cache. The CPU clock is the one the program selects (80, 160, or 240 MHz from the
-  PLL, or the 40 MHz crystal or the 17.5 MHz RC oscillator over PRE_DIV_CNT + 1; 20 MHz after a reset), in turns of 64
-  cycles of a 240 MHz reference clock. In a design, a core that runs while the other one waits takes several turns at once, with the same
+  PLL, or the 40 MHz crystal or the 17.5 MHz RC oscillator over PRE_DIV_CNT + 1; 20 MHz after a reset), in rounds of 64
+  cycles of a 240 MHz reference clock. The two cores run together (`XtensaCorePair`): the one that is behind runs next, and never an instruction
+  that reaches memory, registers, or pins ahead of the other core's time. So a lock, a flag, or a value that one core leaves for the other
+  goes over at its cycle; an interrupt from the other core reaches one that only computes up to 16 cycles late. In a design, a core that runs while the other one waits takes several turns at once, with the same
   results (`Esp32S3.BusyChunk`), and a peripheral that the program has not used yet takes no part in the rounds. The APB clock is 80 MHz on the PLL and the CPU's otherwise. While both cores wait
-  in WAITI, time skips to the next device deadline. Peripherals see time at the start of each turn.
+  in WAITI, time skips to the next device deadline. Peripherals see each register access at its cycle, and a round ends where one of them has something due.
 - Peripherals: UART0 to UART2 (their FIFOs, breaks, baud rate detection, hardware and software flow control, AT command
   detection, and glitch filter as measured on a Feather, `tools/measurements/s3_uart`), I2C0 and I2C1 as slaves (`tools/measurements/s3_i2c_slave`) and as masters (with stretched and stuck
   lines, time-outs, and arbitration as measured, `tools/measurements/s3_i2c`), USB Serial/JTAG, the system timer, the two timer groups with their watchdogs, the
@@ -185,7 +187,7 @@ second-stage bootloader from flash at 0x1000, which reads the partition table at
   slow memories, and 4 MB of flash mapped through each CPU's own cache MMU (64 KB pages) at 0x3F400000 on the data bus
   and 0x400D0000 on the instruction bus. The peripherals are also reached through their AHB addresses at 0x60000000.
 - Timing: each core runs one instruction per cycle of the CPU clock the program selects (80, 160, or 240 MHz from the
-  PLL, or the 40 MHz crystal or the 8 MHz RC clock divided by SYSCON's divider), in turns of 64 instructions. Time is
+  PLL, or the 40 MHz crystal or the 8 MHz RC clock divided by SYSCON's divider), in rounds of 64 cycles, in which the two cores run together (`XtensaCorePair`). Time is
   kept in ticks of a 240 MHz reference clock, and the APB clock is 80 MHz on the PLL. While both cores wait in WAITI,
   time skips to the next device deadline.
 - Peripherals: DPORT (the interrupt matrix, the APP CPU's reset, clock, and stall, and the cache controls), UART0 to

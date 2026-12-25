@@ -810,8 +810,11 @@ S3-6, S3-7, S3-10, and S3-11, each with a proposed
 measurement; the others follow from the manual and the headers.
 
 - **S3-1. Core timing.** The cores follow a Feather's measured cycles, with what is left in S3-27. An interrupt is taken at the
-  next instruction boundary (the hardware's entry latency is unverified). The two cores run in turns rather than together, and
-  the peripherals see time at the start of each turn.
+  next instruction boundary (the hardware's entry latency is unverified). The two cores run together
+  (`XtensaCorePair`): their loads, stores, and register accesses happen in the order of their cycles, and an interrupt from one reaches
+  the other up to 16 cycles late when that one only computes. The peripherals see each register access at its cycle, and a round ends at the cycle
+  a device has something due, so its interrupt comes then. `tools/measurements/s3_two_cores` prints how fast the cores hand a word, a lock, and an interrupt to each other; it has not run
+  on the Feather yet, which needs its BOOT button held for it.
 - **S3-2. Processor Instruction Extensions (PIE).** All 217 EE instructions of chapter 1 (manual version 1.8, section
   1.8) and the compiler's LD.QR, ST.QR, and MV.QR are modeled on the ESP32-S3's cores, with the state of section 1.5:
   the eight QR registers, ACCX, QACC_H and QACC_L, SAR_BYTE, FFT_BIT_WIDTH, and UA_STATE (user registers 0 to 11 and
@@ -1624,7 +1627,8 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   takes the rest. The window runs a design that is behind again as soon as it has handled its input (`RunLoop`) and makes up
   to a second of lag up. On a Windows laptop (Intel Core
   Ultra 7 255H) the program ran at 39% before that (18 to 80%) and at 98% since: a simulated second takes 0.92 s to compute, so a
-  slower computer falls behind. A core that runs while the other one waits takes several turns at once (`Esp32S3.BusyChunk`), and
+  slower computer falls behind. Since the two cores of an ESP32-S3 run in the order of their cycles, and its peripherals see each
+  access at its own, the program with six boards takes 15% longer, and one that keeps both cores computing 29%. A core that runs while the other one waits takes several turns at once (`Esp32S3.BusyChunk`), and
   the peripherals are looked at only when one has something due or the program reaches one; together these save about 14% of the
   program's work. Translating the Xtensa code to .NET code was tried, with the same results and cycles as the interpreter: it gained
   6 to 9% once it was warm, which does not pay for its size, and the browser could not use it.
@@ -1785,8 +1789,8 @@ them reach the classes.
     when a receiver reports a frame, that a receiver takes neither of two frames that overlap, the quality it gives (always 255), and
     that a radio which hears a wrong acknowledgment goes on waiting. Boards hear one another at the sender's power less 50 dB, wherever
     they are. It shares no air with Wi-Fi and Bluetooth, and does not reach real Zigbee or Thread devices.
-  - Speed: a C6 that sleeps goes on in steps of at most 512 ticks (3.2 µs), which take about a third of the time of two boards that run
-    Zigbee (1.8 s for a second of the design on the Mac); the other ESP32s' and the Picos' way of skipping ahead would save most of it.
+  - Speed: two boards that run Zigbee take 1.8 s for a second of the design on the Mac. Longer steps through their sleep do not help:
+    their own timers end most of them first.
   - Unchecked against the C6: MCPWM (the S3's model, clocked by PCR_PWM_CLK_CONF, and its
     values after a reset); SPI2 and I2C0 on their lines; and the fast RC oscillator's frequency, about 16.2 MHz on the
     board measured and 17.5 here.
@@ -1863,7 +1867,7 @@ What the simulator's own code still needs, first to last. Items 1 to 6 need no b
 and move up when it comes. What a student sees comes before small differences in timing.
 
 1. The Picos: what is left of the RP and RP2350 entries, small differences in timing and settings that few programs use; as they come up.
-2. The ESP32-S3: its two cores instruction by instruction, as the Picos' run, instead of in turns; then the other S3 entries.
+2. The ESP32-S3: the other S3 entries.
 3. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
 4. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
    circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.

@@ -591,6 +591,16 @@ public sealed partial class XtensaCpu
         }
     }
 
+    /// <summary>The last cycle at which <see cref="Run"/> begins an instruction that reaches what another core can reach too; it stops
+    /// before a later one. The core that runs the other one's instructions in between raises it.</summary>
+    public long SharedUntil
+    {
+        get => sharedUntil;
+        set => sharedUntil = value;
+    }
+
+    long sharedUntil = long.MaxValue;
+
     // Apart from Run's exception handler, which would keep this loop's variables out of registers.
     void RunUntil(long end, XtensaAttention? attention)
     {
@@ -611,13 +621,15 @@ public sealed partial class XtensaCpu
                     if (pc - start >= span) line = EnterLine(pc, out start, out span);
                     ref var entry = ref line.At(pc);
                     var traits = entry.Traits;
-                    if (InstructionTraits.None != traits)
+                    if (InstructionTraits.Shared < traits)
                     {
                         if (InstructionTraits.Undecoded == traits)
                         {
                             entry = ref DecodeInLine(line, pc);
                             traits = entry.Traits;
                         }
+                        // Before its hook, which must not run twice.
+                        if (0 != (traits & InstructionTraits.Shared) && cycles > sharedUntil) goto TooSoon;
                         if (0 != (traits & (InstructionTraits.Stops | InstructionTraits.Hooked))) stopAt = 0;
                         if (0 != (traits & InstructionTraits.Hooked) && true == hooks?.TryGetValue(pc, out var hook) && hook(this))
                         {
@@ -633,6 +645,7 @@ public sealed partial class XtensaCpu
                             break;
                         }
                     }
+                    if (0 != (traits & InstructionTraits.Shared) && cycles > sharedUntil) goto TooSoon;
                     ref readonly var instruction = ref entry.Instruction;
                     if ((callersFirst > instruction.HighestAr || !WindowOverflowCheck(instruction.HighestAr))
                         && (0 == (traits & InstructionTraits.Checked) || CanExecute(in instruction)))
@@ -648,6 +661,11 @@ public sealed partial class XtensaCpu
                 LastStart = cycles - taken;
                 return;
             }
+            continue;
+
+        TooSoon:
+            LastStart = cycles - taken;
+            return;
         }
     }
 
@@ -989,15 +1007,17 @@ public sealed partial class XtensaCpu
     enum InstructionTraits : byte
     {
         None = 0,
+        /// <summary>It reaches what the other core can reach too: memory, registers, or pins.</summary>
+        Shared = 1,
         /// <summary>CanExecute tells whether the core can execute it now.</summary>
-        Checked = 1,
+        Checked = 2,
         /// <summary>It can let an interrupt in, move a timer, or make the core wait, or the program changed code before it (ISYNC).
         /// </summary>
-        Stops = 2,
+        Stops = 4,
         /// <summary>The host has a hook at its address, or the program a breakpoint.</summary>
-        Hooked = 4,
+        Hooked = 8,
         /// <summary>The line does not hold it decoded yet.</summary>
-        Undecoded = 8,
+        Undecoded = 16,
     }
 
     struct DecodedInstruction
@@ -1051,8 +1071,15 @@ public sealed partial class XtensaCpu
         if (instruction.Op is XtensaOp.WSR or XtensaOp.XSR or XtensaOp.RSIL or XtensaOp.WAITI or XtensaOp.RFE or XtensaOp.RFDE
             or XtensaOp.RFWO or XtensaOp.RFWU or XtensaOp.RFI or XtensaOp.ISYNC or XtensaOp.BREAK or XtensaOp.BREAK_N or XtensaOp.SIMCALL)
             traits |= InstructionTraits.Stops;
+        if (ReachesShared(instruction.Op)) traits |= InstructionTraits.Shared;
         return traits;
     }
+
+    // L32R is not among them: what it loads is part of the code.
+    static bool ReachesShared(XtensaOp op) => op is XtensaOp.Pie or XtensaOp.RUR or XtensaOp.WUR or XtensaOp.RER or XtensaOp.WER
+        or XtensaOp.LDDR32_P or XtensaOp.SDDR32_P or (>= XtensaOp.L8UI and <= XtensaOp.S32C1I) or XtensaOp.L32E or XtensaOp.S32E
+        or XtensaOp.S32NB or XtensaOp.L32I_N or XtensaOp.S32I_N or (>= XtensaOp.LSI and <= XtensaOp.SSXP)
+        or (>= XtensaOp.MULA_DA_LDINC and <= XtensaOp.LDDEC) or XtensaOp.SIMCALL;
 
     // The instructions of a line of code, decoded, so that running through them asks neither for their memory nor for their
     // meaning. The line's bytes are compared with the memory's each time the core enters it.

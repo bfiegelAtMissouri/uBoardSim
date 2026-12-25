@@ -315,6 +315,7 @@ public class ThreadRadioTests
     {
         var pair = new Pair("LeaderNode", "RouterNode");
         pair.Await(() => pair.First, "Role: Leader", 20);
-        pair.Await(() => pair.Second, "Role: Child", 20);
+        // It joins as a child, and can be a router already when it first prints its role.
+        pair.Await(() => pair.Second.Replace("Role: Router", "Role: Child"), "Role: Child", 20);
     }
 }

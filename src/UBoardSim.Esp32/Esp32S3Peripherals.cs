@@ -616,7 +616,7 @@ public sealed class Esp32S3Peripherals
             {
                 if (device.NextDeadline is not ulong ticks) continue;
                 if (!device.KeepsDeadline) KeepsDeadlines = false;
-                ulong cycles = ulong.MaxValue / divider <= ticks ? ulong.MaxValue : (0 < ticks ? ticks - 1 : 0) * divider;
+                ulong cycles = ulong.MaxValue / divider <= ticks ? ulong.MaxValue : 0 < ticks ? ticks * divider - pendingCycles[d] : 0;
                 best = null == best ? cycles : Math.Min(best.Value, cycles);
             }
         }

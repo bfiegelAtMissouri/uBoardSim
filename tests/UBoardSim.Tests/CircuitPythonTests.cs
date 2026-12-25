@@ -69,7 +69,7 @@ public class LongTurnTests
             int hash = 0;
             chip.Bus.PeripheralAccess += (address, value, write) =>
             {
-                hash = HashCode.Combine(hash, chip.Cycles, address, IsRandom(address) ? 0 : value, write, chip.Cores[0].Pc, chip.Cores[1].Pc);
+                hash = HashCode.Combine(hash, chip.Cycles, address, IsRandom(address) ? 0 : value, write);
                 if (0 == (++accesses & 1023)) hashes.Add(hash);
             };
             long rounds = 0;

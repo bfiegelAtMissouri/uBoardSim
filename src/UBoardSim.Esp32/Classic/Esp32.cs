@@ -12,11 +12,11 @@ namespace UBoardSim.Esp32.Classic;
 /// <summary>
 /// The classic ESP32 (ESP32-D0WD-V3, revision 3): two Xtensa LX6 cores on the <see cref="Esp32Bus"/>, booting from
 /// Espressif's mask ROM (esp32_rev300_rom.elf) into the second-stage bootloader at flash offset 0x1000 and the
-/// application, as the chip does. The cores take turns of 64 instructions, one instruction per cycle of the CPU clock
+/// application, as the chip does. The cores run together (<see cref="XtensaCorePair"/>), one instruction per cycle of the CPU clock
 /// the program selects (see <see cref="Esp32Peripherals"/>); while both wait in WAITI, time skips ahead to the next
 /// device deadline. The APP CPU runs once DPORT releases it.
 /// </summary>
-public sealed class Esp32 : IXtensaDebugTarget
+public sealed class Esp32 : IXtensaDebugTarget, IXtensaPairHost
 {
     public const int Quantum = 64;
     public const int IdleChunk = 512;
@@ -59,6 +59,7 @@ public sealed class Esp32 : IXtensaDebugTarget
         Bus = new Esp32Bus(flashSize, mac ?? [0x24, 0x0A, 0xC4, 0x00, 0x00, 0x01]);
         Cores = [new XtensaCpu(Bus) { ProcessorId = 0xCDCD, Lx6 = true }, new XtensaCpu(Bus.AppCpu) { ProcessorId = 0xABAB, Lx6 = true }];
         Execution = new CoreExecutionControl(2, address => XtensaDebugSupport.IsBreakInstruction(address, DebugRead));
+        pair = new XtensaCorePair(Cores, Execution, Bus.Attention, this);
         foreach (var core in Cores) core.Reset();
         Bus.CodeMapChanged += () =>
         {
@@ -105,6 +106,7 @@ public sealed class Esp32 : IXtensaDebugTarget
     public void Reset(uint cause = 1)
     {
         Bus.Reset(cause);
+        pair.Clear();
         foreach (var core in Cores)
         {
             core.Reset();
@@ -173,6 +175,17 @@ public sealed class Esp32 : IXtensaDebugTarget
         Cores[1].SetInterruptLines(Bus.Peripherals.CpuLines(1));
     }
 
+    readonly XtensaCorePair pair;
+
+    void IXtensaPairHost.DeliverInterrupts()
+    {
+        if (Bus.InterruptsDirty) UpdateInterruptLines();
+    }
+
+    int? IXtensaPairHost.RunningCore { set { } }
+
+    bool IXtensaPairHost.EndsTurn => false;
+
     const uint ResetByProCpu = 14;
 
     /// <summary>Runs one turn of each core, or one idle skip, and returns the cycles that passed.</summary>
@@ -206,30 +219,7 @@ public sealed class Esp32 : IXtensaDebugTarget
         }
         else
         {
-            for (int c = 0; 2 > c && !Execution.Halted; ++c)
-            {
-                if (!(0 == c ? proRunning : appRunning)) continue;
-                var core = Cores[c];
-                for (int i = 0; Quantum > i;)
-                {
-                    if (Bus.InterruptsDirty) UpdateInterruptLines();
-                    if (core.Waiting)
-                    {
-                        int skipped = core.SkipWait(Quantum - i);
-                        if (0 < skipped)
-                        {
-                            i += skipped;
-                            continue;
-                        }
-                    }
-                    if (debugging && Execution.HaltBefore(c, core.Pc)) break;
-                    core.Step();
-                    ++i;
-                    if (!debugging) continue;
-                    Execution.AfterStep(c);
-                    if (Execution.Halted) break;
-                }
-            }
+            pair.RunTurn(proRunning, appRunning, Quantum);
             cycles = ToReference(Quantum);
         }
         Cycles += cycles;

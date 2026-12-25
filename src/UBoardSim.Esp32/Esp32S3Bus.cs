@@ -208,24 +208,46 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     /// <summary>Adds CPU cycles to device time; the devices receive them at the next register access or flush.</summary>
     public void AddCycles(ulong cycles) => pendingCycles += cycles;
 
-    // The core whose turn is longer than one of Esp32S3.Quantum, the number of its cycles when the turn began, and the turn's
-    // cycles that the devices were given already.
-    XtensaCpu? longTurn;
-    long longTurnStart;
-    ulong longTurnGiven;
+    // The core that runs, its cycle at which the round began, its clock, and the round's cycles that the devices were given already.
+    XtensaCpu? roundCore;
+    long roundStart;
+    ulong roundHz = Esp32S3Peripherals.CpuHz, roundRemainder, roundGiven;
 
-    /// <summary>A core begins a turn of several quanta, which passed its cycle <paramref name="start"/>.</summary>
-    internal void BeginLongTurn(XtensaCpu core, long start) => (longTurn, longTurnStart, longTurnGiven) = (core, start, 0);
+    /// <summary>Whether the round under way ends with the next access to a register, after which a device can be due sooner.</summary>
+    internal bool EndsAtAccess { get; set; }
 
-    /// <summary>The cycles of the long turn under way whose quanta are over.</summary>
-    internal ulong LongTurnCycles => null == longTurn ? 0 : (ulong)(longTurn.Cycles - longTurnStart) & ~(Esp32S3.Quantum - 1ul);
+    /// <summary>A core goes on with the round, which began at its cycle <paramref name="start"/>.</summary>
+    internal void RunInRound(XtensaCpu core, long start) => (roundCore, roundStart) = (core, start);
 
-    /// <summary>The long turn ends after <paramref name="cycles"/>, which the devices have yet to receive in part.</summary>
-    internal void EndLongTurn(ulong cycles)
+    /// <summary>The clock of the cores in the round under way.</summary>
+    internal ulong RoundHz => roundHz;
+
+    /// <summary>The cycles of the round under way up to the instruction that runs.</summary>
+    internal ulong RoundCycles
     {
-        longTurn = null;
-        pendingCycles += cycles - longTurnGiven;
+        get
+        {
+            if (null == roundCore) return 0;
+            ulong passed = (ulong)Math.Max(0, roundCore.Cycles - roundStart);
+            if (Esp32S3Peripherals.CpuHz == roundHz) return passed;
+            // The last device cycle in the core's, which is in this round even when the core's began before it.
+            return ((passed + 1) * Esp32S3Peripherals.CpuHz - roundRemainder - 1) / roundHz;
+        }
     }
+
+    /// <summary>The first <paramref name="cycles"/> of the round are over, and it goes on with another core, or not at all.</summary>
+    internal void PassRound(ulong cycles)
+    {
+        roundCore = null;
+        ulong given = Math.Min(roundGiven, cycles);
+        roundGiven -= given;
+        pendingCycles += cycles - given;
+    }
+
+    /// <summary>A round begins, in which the cores run at <paramref name="coreHz"/>; their first cycle in it began
+    /// <paramref name="remainder"/> / <paramref name="coreHz"/> of a device cycle before it.</summary>
+    internal void BeginRound(ulong coreHz, ulong remainder) =>
+        (roundCore, roundHz, roundRemainder, roundGiven) = (null, coreHz, remainder, 0);
 
     /// <summary>The cycles the devices have yet to receive.</summary>
     public ulong PendingCycles => pendingCycles;
@@ -233,13 +255,13 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     /// <summary>Delivers the pending cycles to the devices.</summary>
     public void FlushTicks()
     {
-        if (null != longTurn)
+        ulong passed = RoundCycles;
+        if (passed > roundGiven)
         {
-            ulong over = LongTurnCycles;
-            pendingCycles += over - longTurnGiven;
-            longTurnGiven = over;
-            Attention.Wanted = true;
+            pendingCycles += passed - roundGiven;
+            roundGiven = passed;
         }
+        if (EndsAtAccess) Attention.Wanted = true;
         if (0 == pendingCycles) return;
         ulong cycles = pendingCycles;
         pendingCycles = 0;

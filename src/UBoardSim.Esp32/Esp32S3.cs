@@ -12,11 +12,11 @@ namespace UBoardSim.Esp32;
 
 /// <summary>
 /// An ESP32-S3: two Xtensa LX7 cores on one <see cref="Esp32S3Bus"/>, booting from the mask ROM's reset vector the way
-/// the chip does (ROM, then the second-stage bootloader from flash, then the application). The cores run in turns of 64
-/// instructions, one instruction per cycle at 240 MHz; while both wait in WAITI, time skips ahead to the next device
-/// deadline (at most 512 cycles at a time). Core 1 runs when SYSTEM_CORE_1_CONTROL_0 releases it.
+/// the chip does (ROM, then the second-stage bootloader from flash, then the application). The cores run together
+/// (<see cref="XtensaCorePair"/>), in rounds of 64 cycles at 240 MHz; while both wait in WAITI, time skips ahead to the next device
+/// deadline. Core 1 runs when SYSTEM_CORE_1_CONTROL_0 releases it.
 /// </summary>
-public sealed class Esp32S3 : IXtensaDebugTarget
+public sealed class Esp32S3 : IXtensaDebugTarget, IXtensaPairHost
 {
     public const int Quantum = 64;
     /// <summary>The most cycles the peripherals wait for theirs while the cores run and none of them has anything due.
@@ -26,7 +26,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     /// <summary>The most cycles an idle chip skips at once; a design lowers it to end its turns on time.</summary>
     public ulong IdleChunk { get; set; } = 4096;
 
-    /// <summary>The cycles in which nothing outside the chip needs its state, so that a core can run through several turns of
+    /// <summary>The cycles in which nothing outside the chip needs its state, so that a core can run through several rounds of
     /// <see cref="Quantum"/> at once while the other one waits. A design sets it; the results are the same.</summary>
     public ulong BusyChunk { get; set; } = Quantum;
 
@@ -50,7 +50,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     /// <summary>CPU cycles since power-on.</summary>
     public ulong Cycles
     {
-        get => cyclesBefore + Bus.LongTurnCycles;
+        get => cyclesBefore + Bus.RoundCycles;
         private set => cyclesBefore = value;
     }
 
@@ -74,6 +74,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
             new XtensaCpu(Bus) { ProcessorId = 0xABAB, HasPie = true, Timing = Bus.Timing },
         ];
         Execution = new CoreExecutionControl(2, address => XtensaDebugSupport.IsBreakInstruction(address, DebugRead));
+        pair = new XtensaCorePair(Cores, Execution, Bus.Attention, this);
         foreach (var core in Cores) core.Reset();
         Bus.CodeMapChanged += () =>
         {
@@ -178,7 +179,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         }
         else Bus.Reset(cause);
         Bus.Peripherals.Rtc.ReleaseStalls();
-        Array.Clear(ahead);
+        pair.Clear();
         foreach (var core in Cores)
         {
             core.Reset();
@@ -245,7 +246,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         Cores[1].SetInterruptLines(core1);
     }
 
-    ulong coreRemainder;
+    ulong coreRemainder; // in cycles of the 240 MHz reference times the cores' clock
 
     /// <summary>The cycles the cores count in <paramref name="cycles"/> cycles of the 240 MHz reference, at the CPU clock the
     /// program selected.</summary>
@@ -258,8 +259,35 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         return total / Esp32S3Peripherals.CpuHz;
     }
 
-    // The cycles by which each core's last instruction passed the end of its turn, which its next turn is shorter by.
-    readonly int[] ahead = new int[2];
+    /// <summary>The fewest cycles of the reference in which the cores count <paramref name="coreCycles"/> at <paramref name="hz"/>.</summary>
+    ulong ReferenceCycles(int coreCycles, ulong hz)
+    {
+        ulong needed = (ulong)coreCycles * Esp32S3Peripherals.CpuHz - coreRemainder, cycles = (needed + hz - 1) / hz;
+        coreRemainder = cycles * hz - needed;
+        return cycles;
+    }
+
+    readonly XtensaCorePair pair;
+
+    void IXtensaPairHost.DeliverInterrupts()
+    {
+        if (Bus.InterruptsDirty) UpdateInterruptLines();
+    }
+
+    bool IXtensaPairHost.EndsTurn => Bus.RoundHz != Bus.Peripherals.System.CpuHz || roundStates != (StateOf(0), StateOf(1))
+        || Bus.Peripherals.Rtc.Sleeping || null != Bus.Peripherals.Rtc.ResetRequest;
+
+    // What the cores did as the round began.
+    (CoreState Core0, CoreState Core1) roundStates;
+
+    int? IXtensaPairHost.RunningCore
+    {
+        set
+        {
+            Bus.RunningCore = value;
+            if (value is int core) Bus.RunInRound(Cores[core], Cores[core].Cycles - pair.Ahead[core]);
+        }
+    }
 
     enum CoreState { Running, Held, Reset }
 
@@ -272,7 +300,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         return clock && !stall && !stalled ? CoreState.Running : CoreState.Held;
     }
 
-    /// <summary>Runs one turn of each core, or one idle skip, and returns the cycles that passed.</summary>
+    /// <summary>Runs one round of the cores, or one idle skip, and returns the cycles that passed.</summary>
     public ulong RunRound()
     {
         ulong began = Cycles;
@@ -289,8 +317,9 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         var core1State = StateOf(1);
         if (CoreState.Reset == core1State) Cores[1].Reset();
         if (Bus.InterruptsDirty) UpdateInterruptLines();
+        roundStates = (StateOf(0), core1State);
         bool core1Running = CoreState.Running == core1State;
-        bool core0Running = CoreState.Running == StateOf(0);
+        bool core0Running = CoreState.Running == roundStates.Core0;
         bool idle = halted || Bus.Peripherals.Rtc.Sleeping || ((!core0Running || (Cores[0].Waiting && !Cores[0].InterruptPending))
             && (!core1Running || (Cores[1].Waiting && !Cores[1].InterruptPending)));
         ulong cycles;
@@ -307,20 +336,29 @@ public sealed class Esp32S3 : IXtensaDebugTarget
                 if (0 < counted)
                     foreach (var core in Cores) core.AdvanceWhileWaiting(counted);
             }
+            Cycles += cycles;
+            Bus.AddCycles(cycles);
         }
         else
         {
-            if (!debugging && LongTurn(core0Running, core1Running) is int quanta and > 1) RunLongTurn(quanta);
+            Bus.BeginRound(Bus.Peripherals.System.CpuHz, coreRemainder);
+            // A round ends where a device has something due.
+            ulong due = PeripheralsDue(PeripheralChunk), most = Math.Max(1, due > Bus.PendingCycles ? due - Bus.PendingCycles : 0);
+            if (!debugging && LongRound(core0Running, core1Running, most) is int length and > Quantum) cycles = RunLongRound(length);
             else
             {
-                int turn = (int)CoreCycles(Quantum);
-                for (int c = 0; 2 > c && !Execution.Halted; ++c)
-                    if (0 == c ? core0Running : core1Running) RunTurn(c, turn);
+                cycles = Math.Min(most, Quantum);
+                ulong remainder = coreRemainder;
+                int turn = (int)CoreCycles(cycles), took = pair.RunTurn(core0Running, core1Running, turn);
+                if (turn > took)
+                {
+                    coreRemainder = remainder;
+                    cycles = ReferenceCycles(took, Bus.RoundHz);
+                }
             }
-            cycles = Quantum;
+            Bus.PassRound(cycles);
+            cyclesBefore += cycles;
         }
-        Cycles += cycles;
-        Bus.AddCycles(cycles);
         if (Bus.PendingCycles >= PeripheralsDue(PeripheralChunk)) Bus.FlushTicks();
         while (0 < scheduled.Count && scheduled.Peek().At <= Cycles)
         {
@@ -332,99 +370,53 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         return Cycles - began;
     }
 
-    /// <summary>The number of quanta that the only core awake can run before the peripherals, a scheduled event, the other core's
-    /// timers, or the outside have anything to do; 1 when both are awake.</summary>
-    int LongTurn(bool core0Running, bool core1Running)
+    /// <summary>The number of cycles, at most <paramref name="most"/>, that the only core awake can run before a scheduled event, the
+    /// other core's timers, or the outside have anything to do; <see cref="Quantum"/> when both are awake.</summary>
+    int LongRound(bool core0Running, bool core1Running, ulong most)
     {
-        if (2 * Quantum > BusyChunk || Esp32S3Peripherals.CpuHz != Bus.Peripherals.System.CpuHz) return 1;
+        if (2 * Quantum > BusyChunk || Esp32S3Peripherals.CpuHz != Bus.Peripherals.System.CpuHz) return Quantum;
         bool awake0 = core0Running && !(Cores[0].Waiting && !Cores[0].InterruptPending);
         bool awake1 = core1Running && !(Cores[1].Waiting && !Cores[1].InterruptPending);
-        if (awake0 == awake1) return 1;
-        ulong most = BusyChunk, due = PeripheralsDue(PeripheralChunk);
-        most = Math.Min(most, due > Bus.PendingCycles ? due - Bus.PendingCycles : 0);
+        if (awake0 == awake1) return Quantum;
+        most = Math.Min(most, BusyChunk);
         if (0 < scheduled.Count) most = Math.Min(most, scheduled.Peek().At > Cycles ? scheduled.Peek().At - Cycles : 0);
-        int quanta = (int)((most + Quantum - 1) / Quantum), other = awake0 ? 1 : 0;
-        if (awake0 ? core1Running : core0Running) quanta = (int)Math.Min((uint)quanta, (Cores[other].CyclesUntilTimer - 1) / Quantum);
-        return quanta;
+        int other = awake0 ? 1 : 0;
+        if (awake0 ? core1Running : core0Running) most = Math.Min(most, Cores[other].CyclesUntilTimer - 1);
+        return (int)most;
     }
 
-    /// <summary>Runs a core for a turn of <paramref name="turn"/> cycles, less the cycles by which its last turn went past its end.</summary>
-    void RunTurn(int c, int turn)
-    {
-        var core = Cores[c];
-        int i = ahead[c];
-        while (turn > i)
-        {
-            if (Bus.InterruptsDirty) UpdateInterruptLines();
-            Bus.Attention.Wanted = false;
-            if (core.Waiting)
-            {
-                int skipped = core.SkipWait(turn - i);
-                if (0 < skipped)
-                {
-                    i += skipped;
-                    continue;
-                }
-            }
-            if (!Execution.Attached)
-            {
-                Bus.RunningCore = c;
-                i += core.Run(turn - i, Bus.Attention);
-                continue;
-            }
-            if (Execution.HaltBefore(c, core.Pc)) break;
-            long before = core.Cycles;
-            Bus.RunningCore = c;
-            core.Step();
-            Bus.RunningCore = null;
-            i += (int)(core.Cycles - before);
-            Execution.AfterStep(c);
-            if (Execution.Halted) break;
-        }
-        Bus.RunningCore = null;
-        ahead[c] = Math.Max(0, i - turn);
-    }
-
-    /// <summary>Runs the only core awake for up to <paramref name="quanta"/> quanta, as many turns would. A register access, or the
-    /// core going to sleep, ends it with the quantum in which that instruction began. The last quantum is left to count.</summary>
-    void RunLongTurn(int quanta)
+    /// <summary>Runs the only core awake for up to <paramref name="length"/> cycles. A register access, or the core going to sleep, ends
+    /// the round. Counts all but the cycles of the last instruction, and returns those.</summary>
+    ulong RunLongRound(int length)
     {
         int awake = CoreState.Running != StateOf(0) || (Cores[0].Waiting && !Cores[0].InterruptPending) ? 1 : 0, other = 1 - awake;
         bool otherRunning = CoreState.Running == StateOf(other);
         var core = Cores[awake];
-        int turn = quanta * Quantum, i = ahead[awake];
+        var ahead = pair.Ahead;
+        int i = ahead[awake], last = 0;
         long start = core.Cycles - i;
-        Bus.BeginLongTurn(core, start);
-        while (turn > i)
+        Bus.RunInRound(core, start);
+        Bus.RunningCore = awake;
+        Bus.EndsAtAccess = true;
+        while (length > i)
         {
             if (Bus.InterruptsDirty) UpdateInterruptLines();
             Bus.Attention.Wanted = false;
-            if (core.Waiting)
-            {
-                int skipped = core.SkipWait(turn - i);
-                if (0 < skipped)
-                {
-                    i += skipped;
-                    continue;
-                }
-            }
-            Bus.RunningCore = awake;
-            i += core.Run(turn - i, Bus.Attention);
-            if (Bus.Attention.Wanted || core.Waiting) turn = Math.Min(turn, ((int)(core.LastStart - start) / Quantum + 1) * Quantum);
+            i += core.Run(length - i, Bus.Attention);
+            last = (int)(core.LastStart - start);
+            if (Bus.Attention.Wanted || core.Waiting) break;
         }
+        Bus.EndsAtAccess = false;
         Bus.RunningCore = null;
-        ahead[awake] = i - turn;
-        int passed = turn - Quantum;
-        Bus.EndLongTurn((ulong)passed);
-        cyclesBefore += (ulong)passed;
-        if (!otherRunning) return;
+        Bus.PassRound((ulong)last);
+        cyclesBefore += (ulong)last;
 
-        // The other core slept through all of the turn, or, when it is the one that runs second, all but the last quantum, in
-        // which what the first did can wake it.
-        int slept = 0 == awake ? passed : turn, counted = Math.Max(0, slept - ahead[other]);
-        ahead[other] = Math.Max(0, ahead[other] - slept);
-        if (0 < counted) Cores[other].CountPastWait(counted);
-        if (0 == awake) RunTurn(1, Quantum);
+        // The other core slept through all but the last instruction, and through that one, at whose end it sees what it did.
+        int rest = Math.Clamp(i, last + 1, length) - last, slept = Math.Max(0, last + rest - ahead[other]);
+        if (otherRunning && 0 < slept) Cores[other].CountPastWait(slept);
+        ahead[other] = Math.Max(0, ahead[other] - (last + rest));
+        ahead[awake] = i - (last + rest);
+        return (ulong)rest;
     }
 
     /// <summary>A debugger's control of the cores: breakpoints, watchpoints, steps, and halts. While the cores are

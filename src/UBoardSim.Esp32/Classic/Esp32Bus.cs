@@ -67,7 +67,16 @@ public sealed class Esp32Bus : IXtensaBus
 
     /// <summary>Set by a peripheral access: the interrupt lines must be derived again before the next instruction.
     /// </summary>
-    public bool InterruptsDirty { get; set; } = true;
+    public bool InterruptsDirty
+    {
+        get => interruptsDirty;
+        set => interruptsDirty = Attention.Wanted = value;
+    }
+
+    bool interruptsDirty = true;
+
+    /// <summary>Stops a core between instructions when <see cref="InterruptsDirty"/> is set.</summary>
+    public XtensaAttention Attention { get; } = new();
 
     /// <summary>Raised when the cache MMU or the flash changes, so the cores drop the code they decoded.</summary>
     public event Action? CodeMapChanged;
