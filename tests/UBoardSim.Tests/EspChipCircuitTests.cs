@@ -346,4 +346,30 @@ public class EspChipCircuitTests
         Assert.Contains("client connected", pair.Do(false, 3, "connect uB one").Feather);
         Assert.Contains("server got hello", pair.Do(false, 0.5, "write hello").Chip);
     }
+
+    [Fact(DisplayName = "Bare ESP32-C6: its 802.15.4 radio works as a board's: a XIAO ESP32C6 takes its frame and acknowledges it")]
+    public void ThreadRadio()
+    {
+        string path = Path.Combine(Environment.GetEnvironmentVariable("UBOARDSIM_THREAD_RADIO_SKETCHES") ?? "", "ThreadRadioBoards.ino.merged.bin");
+        Assert.SkipUnless(File.Exists(path), "UBOARDSIM_THREAD_RADIO_SKETCHES has no ThreadRadioBoards.");
+        var project = Design(Chip("ESP32-C6"), usb: true);
+        project.Part("u1").Program = path;
+        project.Parts.Add(new PartInstance { Id = "xiao", Type = EspParts.XiaoEsp32C6, X = 0, Y = 200, Program = path });
+        byte[] rom = Rom(Chip("ESP32-C6").Type);
+        var simulation = new CircuitSimulation(project, Library, espFirmware: _ => rom);
+        Assert.Empty(simulation.Warnings);
+        var printed = new System.Text.StringBuilder();
+        simulation.Terminal!.LineReceived += line => printed.Append(line).Append('\n');
+        simulation.PowerOn();
+        simulation.RunMilliseconds(1000);
+        simulation.C6Boards["xiao"].SendUsbSerial("address 2\n"u8.ToArray());
+        foreach (string command in new[] { "address 1", "send 2 hello" })
+        {
+            simulation.Terminal.Send(command + "\n");
+            simulation.RunMilliseconds(100);
+        }
+        TestContext.Current.TestOutputHelper?.WriteLine(printed.ToString());
+        Assert.Contains("acknowledged at -50 dBm", printed.ToString());
+        Assert.Contains("received \"hello\" from 0001", simulation.C6Boards["xiao"].Chip.UsbConsole.ToString());
+    }
 }

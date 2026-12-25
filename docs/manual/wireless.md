@@ -1,6 +1,7 @@
 # Wi-Fi and Bluetooth
 
-Feathers, the XIAO ESP32C3 and ESP32C6, the Nano ESP32, and the bare ESP32 chips have both. A compiled program needs its `.elf` file beside it.
+Feathers, the XIAO ESP32C3 and ESP32C6, the Nano ESP32, and the bare ESP32 chips have both. The ESP32-C6, as a XIAO or a bare
+chip, has Zigbee and Thread too. A compiled program needs its `.elf` file beside it.
 
 ## Wi-Fi
 
@@ -32,6 +33,20 @@ network or a phone's hotspot does.
 ## Bluetooth between boards
 
 Boards in a design find one another, connect, and exchange data over Bluetooth LE, with no setting to change.
+
+## Zigbee and Thread
+
+Two or more ESP32-C6 in a design talk to one another over Zigbee or Thread. To try it with the Arduino IDE's examples for the XIAO ESP32C6:
+
+1. Open **File > Examples > Zigbee > Zigbee_On_Off_Switch**. Under **Tools**, set **Zigbee Mode** to **Zigbee ZCZR** and
+   **Partition Scheme** to **Zigbee ZCZR 4MB with spiffs**, and build it.
+2. Open **Zigbee_On_Off_Light** and change `RGB_BUILTIN` to `LED_BUILTIN`, since the XIAO has no RGB LED. Set **Zigbee Mode** to
+   **Zigbee ED** and **Partition Scheme** to **Zigbee 4MB with spiffs**, and build it.
+3. Put two XIAO ESP32C6 on the breadboard, load one program on each, and press **Run**. After about 10 seconds the switch's serial
+   output names the light it found.
+4. Press the switch board's BOOT button. The light's LED changes.
+
+The simulated boards reach only one another, not real Zigbee or Thread devices.
 
 ## Bluetooth with your phone
 

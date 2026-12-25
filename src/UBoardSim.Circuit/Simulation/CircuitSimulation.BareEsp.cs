@@ -90,7 +90,7 @@ public sealed partial class CircuitSimulation
             case BareEspChip.C6Type:
                 var c6 = new Esp32C6(flashBytes, NextMac());
                 c6.LoadRom(rom);
-                esp = new BareC6InCircuit(part.Id, c6);
+                esp = new BareC6InCircuit(part.Id, c6) { Ieee802154Air = Ieee802154Air };
                 behaviors[part.Id] = c6;
                 break;
             default:

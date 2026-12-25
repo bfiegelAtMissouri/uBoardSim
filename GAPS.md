@@ -1771,8 +1771,8 @@ them reach the classes.
   peripherals on the DevKitC-1, its RMT frame lighting the RGB LED on GPIO8. The LP core (`Esp32C6LpCore`) runs from LP
   SRAM when the HP core wakes it through the PMU, and ESP-IDF's LP core build_system example computes its sum on it.
   `XiaoEsp32C6` and `Esp32C6DevKitC1` are the boards, and `RiscVGdbStub` serves the HP core to GDB. Not built:
-  - Peripherals: PARL_IO, GPIO_EXT's glitch filters, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART, LP I2C, and LP IO, the
-    802.15.4 radio, Assist Debug, the TEE and APM permission blocks, and
+  - Peripherals: PARL_IO, GPIO_EXT's glitch filters, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART, LP I2C, and LP IO,
+    Assist Debug, the TEE and APM permission blocks, and
     the super watchdog. They are register memory. The GDMA serves SPI2, I2S, AES, SHA, copies from memory to memory, and
     the ADC's continuous conversions. LEDC, the RMT, SPI2, I2S, the sigma-delta modulator, I2C0, PCNT, MCPWM, and the UARTs
     (`Esp32C6Uart` lists what it leaves out) reach the pins.
@@ -1780,6 +1780,13 @@ them reach the classes.
     programs with their symbol table: no table is kept for CircuitPython's C6 images. The calibrations Espressif's code starts read as
     done at once, and the front end's measurements as 0, so Wi-Fi starts sooner than on a board; the registers are known from what
     that code waits for, not from a manual. Wi-Fi 6's own functions (target wake time) and Bluetooth's periodic advertising are not there.
+  - The 802.15.4 radio (`Esp32C6Ieee802154`, its registers known from Espressif's published driver, since the manual does not describe
+    them): one C6 is at hand, so only what a radio does alone is measured (tools/measurements/c6_radio154). Taken without a second one:
+    when a receiver reports a frame, that a receiver takes neither of two frames that overlap, the quality it gives (always 255), and
+    that a radio which hears a wrong acknowledgment goes on waiting. Boards hear one another at the sender's power less 50 dB, wherever
+    they are. It shares no air with Wi-Fi and Bluetooth, and does not reach real Zigbee or Thread devices.
+  - Speed: a C6 that sleeps goes on in steps of at most 512 ticks (3.2 µs), which take about a third of the time of two boards that run
+    Zigbee (1.8 s for a second of the design on the Mac); the other ESP32s' and the Picos' way of skipping ahead would save most of it.
   - Unchecked against the C6: MCPWM (the S3's model, clocked by PCR_PWM_CLK_CONF, and its
     values after a reset); SPI2 and I2C0 on their lines; and the fast RC oscillator's frequency, about 16.2 MHz on the
     board measured and 17.5 here.
@@ -1852,26 +1859,25 @@ accuracy or appearance.
 
 ## Order of work
 
-What the simulator's own code still needs, first to last. Items 1 to 7 need no board that is not at hand; items 8 to 10 wait for one,
+What the simulator's own code still needs, first to last. Items 1 to 6 need no board that is not at hand; items 7 to 9 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
 1. The Picos: what is left of the RP and RP2350 entries, small differences in timing and settings that few programs use; as they come up.
-2. The ESP32-C6's third radio, 802.15.4 (E2), between boards in a design.
-3. The ESP32-S3: its two cores instruction by instruction, as the Picos' run, instead of in turns; then the other S3 entries.
-4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-5. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
+2. The ESP32-S3: its two cores instruction by instruction, as the Picos' run, instead of in turns; then the other S3 entries.
+3. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+4. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
    circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
-6. A check of every microcontroller's features against its data sheet's and reference manual's own lists, block by block: what is modeled,
+5. A check of every microcontroller's features against its data sheet's and reference manual's own lists, block by block: what is modeled,
    what a program that uses it does here, and which test runs it (the Picos' PIO, the ESP32s' low-power processors, and so on). What is
    missing becomes an entry, and a table in docs/reference shows each chip's blocks. The lists of what other open-source simulators of
    these chips support are compared with ours for anything overlooked (their features only; no code is taken from them).
-7. uCSim: what the modern processors have that it does not show yet, from the same check (the two cores, low-power processors, caches,
+6. uCSim: what the modern processors have that it does not show yet, from the same check (the two cores, low-power processors, caches,
    and perhaps how instructions pass through the pipeline).
-8. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
+7. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries, and D6 and B1 for that board.
-9. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
-10. The SAMD21 (P6), checked on the QT Py boards.
-11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+9. The SAMD21 (P6), checked on the QT Py boards.
+10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 

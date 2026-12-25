@@ -27,6 +27,9 @@ public sealed partial class CircuitSimulation
     /// <summary>The Bluetooth LE radio channel the design's boards share.</summary>
     public BleAir BluetoothAir { get; } = new();
 
+    /// <summary>The 802.15.4 band, for Zigbee and Thread, that the design's ESP32-C6 chips share.</summary>
+    public Ieee802154Air Ieee802154Air { get; } = new();
+
     // A real radio, until the first board whose program has Bluetooth takes it.
     private IHciController? freeBluetoothRadio;
 

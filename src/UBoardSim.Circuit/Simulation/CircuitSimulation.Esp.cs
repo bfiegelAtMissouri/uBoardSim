@@ -10,6 +10,7 @@ using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.C3;
 using UBoardSim.Esp32.C6;
 using UBoardSim.Esp32.Firmware;
+using UBoardSim.Esp32.Network;
 
 namespace UBoardSim.Circuit.Simulation;
 
@@ -503,6 +504,9 @@ public sealed partial class CircuitSimulation
     {
         protected Esp32C6 Chip { get; } = chip;
 
+        /// <summary>The band the chip's 802.15.4 radio is on.</summary>
+        public Ieee802154Air Ieee802154Air { set => Chip.Bus.Peripherals.Ieee802154.Air = value; }
+
         private ulong origin;
 
         public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32C6Peripherals.ReferenceHz - EdgeAge + HeldSeconds;
@@ -795,6 +799,7 @@ public sealed partial class CircuitSimulation
             return;
         }
         EspInCircuit esp = c6 ? new XiaoC6InCircuit(part.Id, new XiaoEsp32C6(rom, NextMac())) : new XiaoC3InCircuit(part.Id, new XiaoEsp32C3(rom, NextMac()));
+        if (esp is C6InCircuit onAir) onAir.Ieee802154Air = Ieee802154Air;
         var xiao = (IXiaoInCircuit)esp;
         if (null == part.Program)
         {

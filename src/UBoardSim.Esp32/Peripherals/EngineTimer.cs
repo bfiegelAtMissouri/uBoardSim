@@ -35,6 +35,9 @@ public sealed class EngineTimer
 
     /// <summary>The ticks left, or null when idle.</summary>
     public ulong? Deadline => Busy ? left : null;
+
+    /// <summary>The earlier of two deadlines, either of which can be none.</summary>
+    public static ulong? Earliest(ulong? one, ulong? other) => null == one || other < one ? other : one;
 }
 
 /// <summary>The timers of a device whose own clock is another than APB, for the chip to count on APB.</summary>

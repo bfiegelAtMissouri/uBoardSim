@@ -48,7 +48,7 @@ public sealed class Esp32C6Peripherals
     public const int SourceCount = 77;
 
     // Interrupt sources, numbered by the order of the INTMTX_CORE0 map registers.
-    public const int SourcePmu = 13, SourceEfuse = 14, SourceLpWdt = 18, SourceFromCpu0 = 22, SourceGpio = 30, SourceUart0 = 43, SourceUart1 = 44,
+    public const int SourceIeee802154 = 12, SourcePmu = 13, SourceEfuse = 14, SourceLpWdt = 18, SourceFromCpu0 = 22, SourceGpio = 30, SourceUart0 = 43, SourceUart1 = 44,
         SourceI2s = 41, SourceLedc = 45, SourceTwai0 = 46, SourceUsbSerialJtag = 48, SourceRmt = 49, SourceI2c0 = 50, SourceTg0T0 = 51, SourceTg0Wdt = 53,
         SourceTg1T0 = 54, SourceTg1Wdt = 56, SourceSystimerT0 = 57, SourceAdc = 60, SourcePwm = 61, SourcePcnt = 62, SourceDmaIn0 = 66, SourceDmaOut0 = 69,
         SourceSpi2 = 72, SourceAes = 73, SourceSha = 74, SourceRsa = 75, SourceEcc = 76;
@@ -162,6 +162,9 @@ public sealed class Esp32C6Peripherals
     public readonly SigmaDelta SigmaDelta = new(SigmaDeltaSignal0, 4, Esp32C6ResetValues.SigmaDelta);
     public readonly CompactRmt Rmt = new(RmtSignal0);
 
+    /// <summary>The 802.15.4 radio, and the event task matrix that starts it at a set time.</summary>
+    public readonly Esp32C6Ieee802154 Ieee802154 = new();
+
     /// <summary>The ADC controller: ADC1 channels 0 to 6 are GPIO0 to GPIO6; the C6 has no ADC2.</summary>
     public readonly SarAdcController Adc;
 
@@ -271,6 +274,8 @@ public sealed class Esp32C6Peripherals
             new(0x91, "GPIO", Gpio, [SourceGpio]),
             new(0x96, "PCR", Clocks, []),
             new(0xA0, "BASEBAND", new Esp32C6Baseband(), []),
+            new(0xA3, "IEEE802154", Ieee802154, [SourceIeee802154]),
+            new(0xA8, "RADIO_ETM", new OffsetMappedDevice(new Esp32C6RadioEventMatrix(Ieee802154), offset => offset - 0x800), [], 0x800, 0xFFF),
             new(0xA4, "WIFI_MAC", new Esp32C6WifiMac(), []),
             new(0xAD, "WIFI_TIMER", new Esp32C6WifiTimer(), []),
             new(0xAF, "I2C_ANA_MST", new OffsetMappedDevice(AnalogMaster, offset => offset - 0x800), [], 0x800, 0xFFF),
