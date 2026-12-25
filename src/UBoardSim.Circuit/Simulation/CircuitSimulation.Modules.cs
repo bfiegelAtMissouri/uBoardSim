@@ -6,6 +6,7 @@ using UBoardSim.Circuit.Chips;
 using UBoardSim.Circuit.Electrical;
 using UBoardSim.Circuit.Modules;
 using UBoardSim.Components;
+using UBoardSim.Components.Sound;
 using UBoardSim.Components.Storage;
 
 namespace UBoardSim.Circuit.Simulation;
@@ -145,8 +146,26 @@ public sealed partial class CircuitSimulation
             }
             case "buzzer":
                 Network.Add(new Conductance(N("2"), N("1"), 10_000));
-                behaviors[part.Id] = new BuzzerState(this, N("2"), N("1"));
+                behaviors[part.Id] = new BuzzerState(this, N("2"), N("1"), 0.5 <= S(ISoundingPart.AudibleParam));
+                soundingParts.Add((ISoundingPart)behaviors[part.Id]);
                 break;
+            case "speaker":
+                behaviors[part.Id] = new SpeakerState(this, N("+"), N("-"), 0.5 <= S(ISoundingPart.AudibleParam));
+                soundingParts.Add((ISoundingPart)behaviors[part.Id]);
+                break;
+            case "max4466" or "max9814" or "sph0645" or "mp34dt01":
+                AddMicrophone(part, spec, N, S);
+                break;
+            case "max98357":
+                behaviors[part.Id] = new I2sAmplifier(this, N("VIN"), N("GND"), N("SD"), N("GAIN"), N("DIN"), N("BCLK"), N("LRC"), N("SPK+"), N("SPK-"));
+                break;
+            case "pam8302":
+            {
+                var amplifier = new AnalogAmplifier(this, N("VIN"), N("GND"), N("SD"), N("A-"), N("A+"), N("SPK+"), N("SPK-"), S("volume"));
+                behaviors[part.Id] = amplifier;
+                analogUpdates.Add(amplifier.Update);
+                break;
+            }
             case "relay-module":
                 behaviors[part.Id] = new RelayModule(Network, N("VCC"), N("GND"), N("IN"), N("COM"), N("NO"), N("NC"),
                     "low" == TextSetting(part, spec, "trigger"));
@@ -983,15 +1002,20 @@ public sealed class BarGraphState(IReadOnlyList<Diode> segments)
 /// A piezo buzzer: its frequency is that of the voltage across it (pin 2 less pin 1) rising through 1 V, from the last
 /// two rises; it is silent when the last rise is older than two of those periods or 50 ms.
 /// </summary>
-public sealed class BuzzerState
+public sealed class BuzzerState : ISoundingPart, IPartControls
 {
+    /// <summary>A 5 V square wave is played at a quarter of the loudest.</summary>
+    private const double SoundPerVolt = 0.05;
+
     private readonly CircuitSimulation simulation;
     private double lastRise = double.NegativeInfinity, period;
     private bool high;
 
-    public BuzzerState(CircuitSimulation simulation, Node plus, Node minus)
+    public BuzzerState(CircuitSimulation simulation, Node plus, Node minus, bool audible)
     {
         this.simulation = simulation;
+        Audible = audible;
+        Sound = new SoundOutput(simulation, plus, minus, SoundPerVolt).Recorder;
         void Changed(Node _)
         {
             bool now = 1.0 < plus.Volts - minus.Volts;
@@ -1006,6 +1030,14 @@ public sealed class BuzzerState
         plus.Changed += Changed;
         minus.Changed += Changed;
     }
+
+    public SoundRecorder Sound { get; }
+
+    public bool Audible { get; private set; }
+
+    public double Get(int control) => Audible ? 1 : 0;
+
+    public void Set(int control, double value) => Audible = 0.5 <= value;
 
     /// <summary>The frequency it sounds at, in hertz; 0 when silent.</summary>
     public double Frequency

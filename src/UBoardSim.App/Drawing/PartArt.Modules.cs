@@ -45,6 +45,7 @@ public static partial class PartArt
             "rotary-encoder" => new Rect(new Point(-0.6, -5.6), new Point(4.6, 0.4)),
             "rgb-led" => new Rect(new Point(-0.4, -3.0), new Point(3.4, 0.4)),
             "buzzer" => new Rect(new Point(-1.2, -3.2), new Point(2.2, 0.4)),
+            "speaker" => new Rect(new Point(-3.5, -8.4), new Point(4.5, 0.4)),
             "relay-module" => new Rect(new Point(-0.6, -6.4), new Point(5.6, 0.4)),
             "relay-dpdt" => new Rect(new Point(-0.6, -3.2), new Point(7.6, 0.4)),
             "clock-generator" => new Rect(new Point(-0.6, -2.8), new Point(3.6, 0.4)),
@@ -278,6 +279,48 @@ public static partial class PartArt
                 }
                 return;
             }
+            case "speaker":
+            {
+                DrawLegs(context, definition);
+                var center = new Point(0.5, -4.4);
+                context.DrawEllipse(Brushes.Silver, Outline, center, 3.8, 3.8);
+                context.DrawEllipse(ModuleBlack, null, center, 3.3, 3.3);
+                // The cone's middle grows and shrinks with the sound.
+                double volts = run?.Part<SpeakerState>(part.Id)?.Amplitude ?? 0;
+                double middle = 1.3 + 0.8 * Math.Clamp(volts / SpeakerState.FullVolts, 0, 1);
+                context.DrawEllipse(Brushes.DimGray, null, center, middle, middle);
+                Label(context, "+", new Point(-0.8, -0.8), 0.5, Brushes.Black);
+                if (0.02 < volts)
+                {
+                    Label(context, FormattableString.Invariant($"{volts:0.00} V peak"), new Point(-1.6, -9.4), 0.7, Brushes.DarkOrange);
+                }
+                return;
+            }
+            case "max4466" or "max9814" or "sph0645" or "mp34dt01":
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(ModuleBlue, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.2, 0.2);
+                var center = new Point(body.Center.X, -2.9);
+                if (definition.Type is "max4466" or "max9814")
+                {
+                    context.DrawEllipse(Brushes.Silver, Outline, center, 1.1, 1.1);
+                    context.DrawEllipse(ModuleBlack, null, center, 0.8, 0.8);
+                }
+                else
+                {
+                    context.DrawRectangle(Brushes.Silver, Outline, new Rect(center.X - 0.7, center.Y - 0.6, 1.4, 1.2), 0.1, 0.1);
+                    context.DrawEllipse(Brushes.Black, null, center, 0.15, 0.15);
+                }
+                if (run?.Part<Microphone>(part.Id) is { On: true } microphone)
+                {
+                    // Red while it hears what the computer's microphone does.
+                    bool computer = UBoardSim.Components.Sound.SoundSource.Computer == microphone.Sound.Source && null != microphone.Sound.Ear;
+                    if (computer) context.DrawEllipse(Brushes.Red, null, new Point(body.X + 0.5, -4.3), 0.25, 0.25);
+                    Label(context, FormattableString.Invariant($"{microphone.Sound.Decibels:0} dB"), new Point(body.X, -5.8), 0.7, Brushes.DarkOrange);
+                }
+                PinNames(context, definition, Brushes.White);
+                return;
+            }
             case "relay-module":
             {
                 DrawLegs(context, definition);
@@ -339,6 +382,7 @@ public static partial class PartArt
         ["mpu6050"] = "MPU-6050", ["bmp180"] = "BMP180", ["bme280"] = "BME280", ["lsm6dsox"] = "LSM6DSOX",
         ["vl53l1x"] = "VL53L1X", ["ds1307"] = "DS1307 RTC", ["microsd"] = "microSD",
         ["hx711"] = "HX711", ["pmsa003i"] = "PMSA003I", ["ltr390"] = "LTR-390UV", ["can-pal"] = "CAN Pal",
+        ["pam8302"] = "PAM8302", ["max98357"] = "MAX98357A",
     };
 
     /// <summary>How far apart the matrices of a MAX7219 chain are: 32 mm.</summary>

@@ -61,6 +61,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UBoardSim.Bluetooth.Mac", "
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UBoardSim.Bluetooth.Windows", "src\UBoardSim.Bluetooth.Windows\UBoardSim.Bluetooth.Windows.csproj", "{467D9CE8-CEFC-4932-88F1-D5AB30BD6458}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UBoardSim.ComputerSound", "src\UBoardSim.ComputerSound\UBoardSim.ComputerSound.csproj", "{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -395,6 +397,18 @@ Global
 		{467D9CE8-CEFC-4932-88F1-D5AB30BD6458}.Release|x64.Build.0 = Release|Any CPU
 		{467D9CE8-CEFC-4932-88F1-D5AB30BD6458}.Release|x86.ActiveCfg = Release|Any CPU
 		{467D9CE8-CEFC-4932-88F1-D5AB30BD6458}.Release|x86.Build.0 = Release|Any CPU
+		{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}.Debug|x64.Build.0 = Debug|Any CPU
+		{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}.Debug|x86.Build.0 = Debug|Any CPU
+		{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}.Release|Any CPU.Build.0 = Release|Any CPU
+		{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}.Release|x64.ActiveCfg = Release|Any CPU
+		{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}.Release|x64.Build.0 = Release|Any CPU
+		{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}.Release|x86.ActiveCfg = Release|Any CPU
+		{39781F7D-C2B4-4AAD-8B73-009F0B3CB680}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

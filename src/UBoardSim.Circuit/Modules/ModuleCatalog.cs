@@ -106,6 +106,19 @@ public static class ModuleCatalog
             Minimum = -range, Maximum = range, Unit = unit, Decimals = decimals,
         };
 
+    /// <summary>A microphone's controls.</summary>
+    private static ControlSpec[] Hearing =>
+    [
+        new(Simulation.Microphone.LoudnessParam, "Loudness of the source's loudest sound", ControlKind.Slider, 94) { Minimum = 40, Maximum = 120, Unit = "dB" },
+        new(Simulation.Microphone.ToneParam, "Tone's frequency", ControlKind.Slider, 440) { Minimum = 50, Maximum = 10_000, Logarithmic = true, Unit = "Hz" },
+    ];
+
+    /// <summary>A new microphone hears what the computer's hears, once the user allows it.</summary>
+    private static Dictionary<string, object> HearsComputer => new() { [Simulation.Microphone.SourceParam] = "computer" };
+
+    /// <summary>The checkbox of a part that makes sound.</summary>
+    private static ControlSpec Audible => new(Simulation.ISoundingPart.AudibleParam, "Play through this computer's speakers", ControlKind.Toggle, 1);
+
     /// <summary>The checkbox of a part with switches.</summary>
     private static ControlSpec Bounce => new(Simulation.SwitchContact.BounceParam, BounceLabel, ControlKind.Toggle, 0);
 
@@ -202,9 +215,43 @@ public static class ModuleCatalog
                 Settings = new Dictionary<string, object> { ["color"] = "red" },
             },
             new(Row("buzzer", "Piezo buzzer", Outputs, "1", "2"),
-                [],
+                [Audible],
                 "Pin 2 is +. It sounds at the frequency of the square wave across it (tone()); the canvas shows the " +
                 "frequency while it sounds. It draws about 0.5 mA at 5 V (10 kΩ)."),
+            new(Row("speaker", "Speaker, 8 Ω, 1 W", Outputs, "+", "-"),
+                [Audible],
+                "A small speaker. Drive it through an amplifier: 8 Ω is far too much of a load for a microcontroller's pin. This computer's " +
+                "speakers play the voltage across it."),
+            new(Row("pam8302", "Audio amplifier, analog input (PAM8302)", Outputs, "GND", "VIN", "SD", "A-", "A+", "SPK+", "SPK-"),
+                [new ControlSpec("volume", "Volume trimmer", ControlKind.Slider, 0.5) { Decimals = 2 }],
+                "Adafruit's PAM8302 amplifier. Give VIN 3.3 V or 5 V, wire the sound (a DAC, a PWM, or an audio output pin) to A+ and its ground " +
+                "to A-, and the speaker to SPK+ and SPK-, neither of which may touch GND. With the trimmer full up it amplifies 16 times, so a " +
+                "3.3 V signal needs it near the bottom. SD low turns the amplifier off; open, it is on."),
+            new(Row("max98357", "Audio amplifier, I2S input (MAX98357A)", Outputs, "LRC", "BCLK", "DIN", "GAIN", "SD", "GND", "VIN", "SPK+", "SPK-"),
+                [],
+                "Adafruit's MAX98357A amplifier plays digital sound from a microcontroller's I2S pins: BCLK is the bit clock, LRC the word " +
+                "select, and DIN the data. Give VIN 3.3 V or 5 V, and wire the speaker to SPK+ and SPK-, neither of which may touch GND. With " +
+                "GAIN and SD open the gain is 9 dB and the left and right channels are mixed. GAIN to GND is louder (12 dB), to VIN softer (6 dB). SD " +
+                "to GND turns it off."),
+            new(Row("max4466", "Microphone, analog, gain by trimmer (MAX4466)", Sensors, "OUT", "GND", "VCC"),
+                [.. Hearing, new ControlSpec("gain", "Gain trimmer (23 to 123 times)", ControlKind.Slider, 0.5) { Decimals = 2 }],
+                "Adafruit's electret microphone with a MAX4466 amplifier. Give VCC 3.3 V, the quietest supply a board has, and wire OUT to an " +
+                "analog input: it rests at half of VCC and moves up and down with the sound.") { Settings = HearsComputer },
+            new(Row("max9814", "Microphone, analog, automatic gain (MAX9814)", Sensors, "GND", "VDD", "GAIN", "OUT", "AR"),
+                Hearing,
+                "Adafruit's electret microphone with a MAX9814 amplifier, which turns its gain down when it is loud. Give VDD 3.3 V and wire OUT " +
+                "to an analog input: it rests at 1.23 V and swings 1.6 V at most. The gain is 60 dB with GAIN open, 50 dB with GAIN at GND, " +
+                "and 40 dB with GAIN at VDD.") { Settings = HearsComputer },
+            new(Row("sph0645", "Microphone, I2S output (SPH0645LM4H)", Sensors, "3V", "GND", "BCLK", "DOUT", "LRCL", "SEL"),
+                Hearing,
+                "Adafruit's I2S microphone. The microcontroller gives the clocks, BCLK (64 for each sample) and LRCL, and reads 18-bit samples from " +
+                "DOUT. It is the left channel with SEL open or low and the right one with SEL high, so two can share the wires. With BCLK under " +
+                "900 kHz (a sample rate under 14 kHz) it sleeps.") { Settings = HearsComputer },
+            new(Row("mp34dt01", "Microphone, PDM output (MP34DT01-M)", Sensors, "3V", "GND", "SEL", "CLK", "DAT"),
+                Hearing,
+                "Adafruit's PDM microphone, for CircuitPython's audiobusio.PDMIn. The microcontroller gives CLK, 1 to 3.25 MHz, and reads a bit " +
+                "from DAT for each clock: the share of ones is the sound pressure. SEL open or low is the left channel, high the right one.")
+                { Settings = HearsComputer },
             new(Row("relay-module", "Relay module, 5 V", Switching, "VCC", "GND", "IN", "NC", "COM", "NO"),
                 [],
                 "With VCC at 4 V or more, IN high (or low, with Active low chosen) energizes the relay: COM joins NO; " +

@@ -410,13 +410,36 @@ potentiometer's first slider.
 | PIR sensor (HC-SR501) | With 4.5 V or more on VCC, OUT is 3.3 V from motion until the delay after the last motion. |
 | Rotary encoder (KY-040) | CLK and DT pulled up through 10 kΩ; a detent pulls them low and releases them in turn, 2 ms apart, CLK first clockwise. SW joins GND while pressed. |
 | RGB LED, LED bar graph | LEDs of 2.0 V (red) and 3.2 V (green and blue), common cathode or anode; the bar graph's segments are the LED part's colors and voltages. |
-| Buzzer | 10 kΩ across its pins; the canvas shows the frequency of the voltage across it while it sounds. |
+| Buzzer | 10 kΩ across its pins; the canvas shows the frequency of the voltage across it while it sounds, and the computer's speakers play it. |
+| Speaker (8 Ω, 1 W) | 8 Ω across its pins. The computer's speakers play the voltage across it, a 4 V sine (1 W) being the loudest; the canvas shows the peak. |
+| PAM8302 amplifier (Adafruit 2130) | A 10 kΩ trimmer between A+ and A-, then 1 µF and 10 kΩ into each input, which pass sound above 16 Hz, and a gain of 24 dB. SPK+ and SPK- move in opposite directions from half of VIN and clip at VIN and GND. SD, pulled up to VIN with 10 kΩ, turns it off under 0.4 V and on again at 1.2 V. From Diodes Incorporated's data sheet and the board's schematic. |
+| MAX98357A I2S amplifier (Adafruit 3006) | Reads LRC and DIN at BCLK's rising edges, words of 16, 24, or 32 clocks. SD, with the board's 1 MΩ to VIN and the chip's 100 kΩ to GND, plays the mean of both channels; above 0.77 V the right one, above 1.4 V the left one, and under 0.16 V nothing. The gain is 9 dB with GAIN open, 12 dB to GND, 6 dB to VIN, and 15 or 3 dB through 100 kΩ to GND or VIN, over a full scale of 2.1 dBV, clipped at VIN. Sound starts 7 ms after the clocks, and without BCLK the outputs are open. From Maxim's data sheet and the board's schematic. |
+| MAX4466 microphone (Adafruit 1063) | An electret capsule, 6.3 mV for 1 Pa into 2.2 kΩ, with the board's load and coupling, and a gain of 23 to 123 by the trimmer, less above 4.6 kHz at the highest. OUT rests at half of VCC. From CUI's and Maxim's data sheets and the board's schematic. |
+| MAX9814 microphone (Adafruit 1713) | The same capsule with a gain of 60 dB, 50 dB with GAIN at GND, or 40 dB with it at VDD, which the chip lowers by up to 20 dB in about 1 ms to hold OUT to 1.6 V from peak to peak around 1.23 V. It waits 30 ms, then raises the gain 4000 times as slowly (AR open), 500 times (GND), or 2000 times (VDD). |
+| SPH0645LM4H microphone (Adafruit 3421) | I2S: 18 bits, a clock after LRCL changes, for the left channel, or the right one with SEL high, with DOUT open for the other. 94 dB is 26 dB under full scale. It sleeps with BCLK under 900 kHz and starts in 50 ms. |
+| MP34DT01-M PDM microphone (Adafruit 3492) | A second-order sigma-delta modulator's bit for each clock, while CLK is low, or high with SEL high, with DAT open for the other half. 94 dB is 26 dB under full scale. It sleeps with CLK under 230 kHz and starts in 10 ms. |
 | Relay module | With 4 V or more on VCC, IN above 2.5 V (or below it, active low) joins COM to NO; otherwise COM joins NC. |
 | DPDT relay | A 178 Ω coil that pulls in at 3.75 V across it and drops out below 0.5 V. |
 | CAN Pal (Adafruit 5708, TJA1051T/3) | A CAN transceiver, for the ESP32s' CAN controllers (TWAI). With 3 V or more on VCC, TX low drives CANH and CANL to 3.5 V and 1.5 V on a bus terminated at both ends, and TX high leaves them at 2.5 V. RX goes low when CANH is 0.9 V above CANL and high again under 0.5 V. SLNT high turns the transmitter off, and so does TX low for 1 ms, until TX is high again. The termination, 120 Ω between CANH and CANL, is a checkbox. A warning says when a bus has none; the simulated bus passes frames all the same. |
 | Clock generator | 0 V and 5 V behind 10 Ω, starting high, at the frequency set. |
 | Logic gates, multiplexer, D flip-flops | Ideal parts with no supply pins: an input reads low at 1.5 V or less and high at 3.5 V or more (an open input reads low), and an output is 0 V or 5 V behind 10 Ω. |
 | Text label | Text on the breadboard that connects to nothing. |
+
+## What microphones hear
+
+Each microphone's properties choose what it hears: the computer's microphone, a tone, a WAV file that repeats, or a quiet room (40 dB, which the other three have too),
+and how loud the loudest sine of it is, 94 dB (1 Pa) at first. Its own noise is added as its data sheet gives it. The part shows the loudness it hears.
+
+The computer's microphone is opened only while a running design hears it, and only after the user allowed it: by the question at Run, or by choosing it on
+the part. The answer is kept until the app closes. The part has a red dot, and the status line says "Microphone on", while it is open. The design hears it 0.08 s late; when it falls more than 0.4 s behind real time it skips to the present
+(`ComputerEar`).
+
+## Sound on the computer's speakers
+
+The voltage across each speaker and buzzer is averaged over each 1/48000 s, so that a PWM output is heard as its average, and filtered of
+what is below 50 Hz (`SoundRecorder`). The sound of all of them goes to the computer's speakers (`SpeakerFeed`): `WindowsSound` uses the waveform audio functions,
+`MacSound` audio queues, and `BrowserSound` Web Audio. Linux has no backend. A sound is heard 0.12 s late. When a design runs slower than real time, sound keeps its pitch
+and has gaps: each time the speakers run out, they wait until 0.12 s of sound is there. The box "Play through this computer's speakers" on each part mutes it.
 
 ## I2C modules
 

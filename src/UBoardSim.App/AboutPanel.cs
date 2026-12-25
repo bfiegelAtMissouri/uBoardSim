@@ -4,7 +4,6 @@
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
@@ -122,26 +121,8 @@ public sealed class AboutPanel : Border
     /// <summary>Shows the panel over <paramref name="visual"/>'s window; null when the visual is not in one.</summary>
     /// <param name="openManual">What the Manual button does.</param>
     /// <param name="performance">Where the time of the design's run went; null when none has run.</param>
-    public static AboutPanel? Show(Visual visual, Action openManual, string? performance = null)
-    {
-        if (TopLevel.GetTopLevel(visual) is not { } topLevel || OverlayLayer.GetOverlayLayer(topLevel) is not { } layer)
-        {
-            return null;
-        }
-        var panel = new AboutPanel(topLevel, openManual, performance) { Width = layer.Bounds.Width, Height = layer.Bounds.Height };
-        void Fit(object? sender, AvaloniaPropertyChangedEventArgs e)
-        {
-            if (BoundsProperty == e.Property)
-            {
-                panel.Width = layer.Bounds.Width;
-                panel.Height = layer.Bounds.Height;
-            }
-        }
-        layer.PropertyChanged += Fit;
-        panel.DetachedFromVisualTree += (_, _) => layer.PropertyChanged -= Fit;
-        layer.Children.Add(panel);
-        return panel;
-    }
+    public static AboutPanel? Show(Visual visual, Action openManual, string? performance = null) =>
+        WindowOverlay.Show(visual, topLevel => new AboutPanel(topLevel, openManual, performance), out var panel) ? (AboutPanel)panel! : null;
 
-    private void Close() => (Parent as Panel)?.Children.Remove(this);
+    private void Close() => WindowOverlay.Close(this);
 }

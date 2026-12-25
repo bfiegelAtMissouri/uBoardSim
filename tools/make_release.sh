@@ -102,7 +102,9 @@ PLIST
 }
 
 publish uBoardSim UBoardSim.Desktop io.github.bfiegelatmissouri.uboardsim '  <key>NSBluetoothAlwaysUsageDescription</key>
-  <string>uBoardSim lets phones nearby use the Bluetooth services of a simulated board, when you ask it to.</string>'
+  <string>uBoardSim lets phones nearby use the Bluetooth services of a simulated board, when you ask it to.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>The microphones of a simulated circuit can hear what the microphone of this computer hears.</string>'
 
 # uCSim opens .asm files from Finder: it is listed under Open With, and opens them when no other app is their default.
 publish uCSim UBoardSim.Ucsim.Desktop io.github.bfiegelatmissouri.ucsim '  <key>CFBundleDocumentTypes</key>

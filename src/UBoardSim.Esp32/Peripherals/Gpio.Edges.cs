@@ -21,6 +21,9 @@ public sealed partial class Gpio
     readonly ulong[] watchedSignals = new ulong[8];
     bool routesChanged = true, collecting;
     ulong followedPins, listenedPins, carriedLevels, delivering;
+
+    // While edges are delivered: the pins something outside the chip changed in the stretch, and their levels at the edge's time.
+    ulong replayedPins, replayedLevels;
     double? reportAge;
     int watchVersion;
 
@@ -155,10 +158,18 @@ public sealed partial class Gpio
         var due = edges.OrderByDescending(edge => edge.Age).ThenBy(edge => edge.Order).ToArray();
         edges.Clear();
         delivering = listenedPins;
+        foreach (var (_, _, pin, level, carried) in due)
+        {
+            ulong bit = 1ul << pin;
+            if (carried || 0 != (replayedPins & bit)) continue;
+            replayedPins |= bit;
+            if (!level) replayedLevels |= bit; // before its first edge it was the other level
+        }
         foreach (var (age, _, pin, level, carried) in due)
         {
             EdgeAge = age;
             ulong bit = 1ul << pin;
+            if (!carried) replayedLevels = level ? replayedLevels | bit : replayedLevels & ~bit;
             if (carried)
             {
                 if (level == (0 != (carriedLevels & bit))) continue;
@@ -167,7 +178,7 @@ public sealed partial class Gpio
             }
             InputChanged?.Invoke(pin, level);
         }
-        delivering = 0;
+        delivering = replayedPins = replayedLevels = 0;
         EdgeAge = 0;
     }
 

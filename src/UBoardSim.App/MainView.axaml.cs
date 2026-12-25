@@ -248,6 +248,7 @@ public partial class MainView : UserControl
         uf2Programs.Clear();
         espPrograms.Clear();
         memories.Clear();
+        soundFiles.Clear();
         programNames.Clear();
         UBoardSim.Circuit.Packages.PartPackages.Register(Canvas.Library, project);
         PartArt.Remember(project);
@@ -1340,6 +1341,7 @@ public partial class MainView : UserControl
         StartGdbServers(simulation);
         StartWifi(simulation);
         StartBluetooth(simulation);
+        StartMicrophones(simulation);
         runner.PollDebuggers = () =>
         {
             bool active = false;
@@ -1362,6 +1364,7 @@ public partial class MainView : UserControl
         runner.Ticked += () =>
         {
             saved?.Look();
+            PlaySound(simulation);
             for (; solverReported < simulation.SolverWarnings.Count; ++solverReported)
             {
                 Message(simulation.SolverWarnings[solverReported]);
@@ -1385,7 +1388,7 @@ public partial class MainView : UserControl
                 Schematic.InvalidateVisual();
             }
             FlushSerial();
-            RunText.Text = $"{(simulation.Halted ? "Halted by the debugger" : "Running")}   {runner.TimeText}{GdbText()}";
+            RunText.Text = $"{(simulation.Halted ? "Halted by the debugger" : "Running")}   {runner.TimeText}{GdbText()}{MicrophoneText}";
         };
         Canvas.SetRun(run);
         Schematic.Run = run;
@@ -1443,6 +1446,7 @@ public partial class MainView : UserControl
         StopWifi();
         bluetooth?.Dispose();
         bluetooth = null;
+        StopSound();
         radioBoard?.Dispose();
         radioBoard = null;
         KeepSerialProgramming(runner.Simulation);
@@ -2236,6 +2240,9 @@ public partial class MainView : UserControl
         {
             switch (name)
             {
+                case Microphone.SourceParam:
+                    SourceField(part);
+                    break;
                 case "ohms":
                     NumberField(part, editing, "Resistance", name, (double)fallback, FormatOhms, ParseOhms,
                         "Resistance: a number of ohms, such as 10k or 1M.");

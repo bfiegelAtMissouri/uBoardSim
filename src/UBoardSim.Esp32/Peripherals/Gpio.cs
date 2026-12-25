@@ -142,7 +142,7 @@ public sealed partial class Gpio : EspDevice
     /// <summary>A pin's level as a peripheral input reads it: what is outside drives it to, else the level of a connected
     /// output signal the pad carries (so a UART receives its own TX pin), else its pulls'. While edges are delivered, the level
     /// is the one at the edge's time. A pad whose input is not enabled reads low.</summary>
-    bool PadLevel(int pin) => InputEnabled(pin) && (0 != (delivering & ~externalMask & (1ul << pin)) ? 0 != (carriedLevels & (1ul << pin)) : 0 == (externalMask & (1ul << pin)) && 0 < signalSources.Count && DrivenLevel(pin) is bool driven
+    bool PadLevel(int pin) => InputEnabled(pin) && (0 != (replayedPins & (1ul << pin)) ? 0 != (replayedLevels & (1ul << pin)) : 0 != (delivering & ~externalMask & (1ul << pin)) ? 0 != (carriedLevels & (1ul << pin)) : 0 == (externalMask & (1ul << pin)) && 0 < signalSources.Count && DrivenLevel(pin) is bool driven
         ? driven : Level(pin));
 
     /// <summary>The pin whose level input signal <paramref name="index"/> takes through the matrix, or -1.</summary>

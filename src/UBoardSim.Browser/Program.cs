@@ -29,6 +29,7 @@ internal static class Program
         // The store first: CrashLog.Start reads the report of a crash that ended the last visit from it.
         UBoardSim.Reporting.WorkKeeping.Store = new UBoardSim.Reporting.BrowserWorkStore("uBoardSim");
         UBoardSim.Reporting.CrashLog.Start("uBoardSim");
+        MainView.ComputerSound = new BrowserSound();
         await AppBuilder.Configure<UBoardSim.App.App>()
             .WithInterFont()
             .With(new FontManagerOptions { DefaultFamilyName = "avares://Avalonia.Fonts.Inter/Assets#Inter" })

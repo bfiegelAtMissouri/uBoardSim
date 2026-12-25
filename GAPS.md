@@ -1632,15 +1632,17 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   boards, and Adafruit's M0 boards use the family. The RP2040's Cortex-M0+ core serves it; the chip's peripherals
   (SERCOM, TC, TCC, the generic clocks, EIC, the event system, DMAC, ADC, DAC, and USB) are new work, from the data sheet
   and then checked on two QT Py boards.
-- **P7. Camera module, microphones, and small speakers.** After Adafruit's breakouts, chosen when they are built: a camera on the ESP32-S3's
-  camera controller (candidate: the OV5640), and microphones with PDM (MP34DT01), I2S (SPH0645), and analog outputs
-  (MAX4466 and MAX9814). A touchscreen is there already: the 2.8 in ILI9341 with the FT6206.
-  Small speakers (an 8 ohm, 1 W oval one) come with the amplifiers that drive them, one with an analog input (PAM8302)
-  and one with an I2S input (MAX98357A). The piezo buzzer is on the breadboard already.
-  Each can use the computer's own hardware, as a simulated board's Wi-Fi uses its network: the camera module sees what the webcam sees, a
-  microphone hears what the computer's hears, and a speaker plays through the computer's. Each is chosen on the part, asks before
-  the camera or a microphone is opened, shows while it is in use, and has a source that needs no hardware (a picture, a sound file, a tone).
+- **P7. Camera module, linked to the computer's own.** A camera on the ESP32-S3's camera controller (the OV5640).
+  It can use the computer's own hardware, as a simulated board's Wi-Fi uses its network: the camera module sees what the webcam sees. It is
+  chosen on the part, asks before the camera is opened, shows while it is in use, and has a source that needs no hardware (a picture).
   Windows comes first, then macOS and the browser. It has to keep up when a design runs slower than real time.
+  Speakers, buzzers, the PAM8302 and MAX98357A amplifiers, and four microphones (MAX4466, MAX9814, SPH0645, MP34DT01-M) are there, on the
+  computer's speakers and microphone. Open:
+  - They are modeled from their data sheets and are to be checked on the real boards. The MAX98357A's data sheet says that 11.025, 12,
+    22.05, and 24 kHz are not supported; the model plays them as any other rate. Whether the PDM board pulls SEL down is not known
+    (the model does). A real SPH0645 is said to have a steady offset in its samples; the model has none.
+  - Playing and hearing on Windows are to be tried on a Windows PC, and in a browser; hearing on a Mac, too. Linux has no sound.
+  - A PDM or I2S microphone at 16 kHz takes most of real time on a fast computer (0.75 to 1.05 s a second on an M1).
 - **P8. Bare chips that are not DIPs.** A microcontroller in a surface-mount package (an RP2040, RP2350, ESP32-S3, ESP32-C3, ESP32-C6,
   or ATmega4809, among others) on a plain breakout board, for the breadboard: a "virtual DIP", with the package's pins split between
   two sides. Its name, its drawing, and its properties must say that no such DIP exists, and give the real package and each pin's number on
@@ -1819,7 +1821,7 @@ accuracy or appearance.
 What the simulator's own code still needs, first to last. Items 1 to 7 need no board that is not at hand; items 8 to 10 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. A camera module, microphones, and small speakers with their amplifiers (P7), from their data sheets, linked to the computer's own.
+1. A camera module (P7), from its data sheet, linked to the computer's own.
 2. Bare chips on breakout boards (P8), the RP2040 first.
 3. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
 4. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.

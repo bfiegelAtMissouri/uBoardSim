@@ -25,6 +25,7 @@ Where things are in this repository. [Tests](tests.md) says how to run the tests
 | `src/UBoardSim.Desktop/` | The desktop app (Windows, macOS, Linux) |
 | `src/UBoardSim.Browser/` | The browser app (WebAssembly), and the address options that open a design |
 | `src/UBoardSim.Debug/` | A debugger's control of a multicore chip (`CoreExecutionControl`): breakpoints, watchpoints, single steps of one core, and halts, for the Arm, Xtensa, and RISC-V chips. No dependencies. |
+| `src/UBoardSim.ComputerSound/` | The computer's own speakers and microphone, on Windows and macOS |
 | `src/UBoardSim.Bluetooth.Mac/`, `src/UBoardSim.Bluetooth.Windows/` | The computer's own Bluetooth, through which phones reach a board; the desktop app uses the one for its system |
 | `src/UBoardSim.Reporting/` | Crash reports for both apps: the session log, the report and recovery files, and the panel that offers to send a report as a GitHub issue; and the work store that keeps the open work in the browser versions (`Browser/BrowserWorkStore.cs`, compiled into the browser hosts) |
 

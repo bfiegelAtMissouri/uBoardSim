@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\UBoardSim.App\UBoardSim.App.csproj" />
+    <ProjectReference Include="..\UBoardSim.ComputerSound\UBoardSim.ComputerSound.csproj" />
     <ProjectReference Include="..\UBoardSim.Bluetooth.Mac\UBoardSim.Bluetooth.Mac.csproj" />
     <ProjectReference Include="..\UBoardSim.Bluetooth.Windows\UBoardSim.Bluetooth.Windows.csproj" Condition="$(TargetFramework.Contains('windows'))" />
   </ItemGroup>

@@ -25,6 +25,22 @@ A pressed button is bright orange with a ring around it.
 > Real switches bounce: one press can read as several. Switches here are clean unless you check **Contacts bounce** in their
 > settings. Turn it on to find out whether your program copes.
 
+## Sound
+
+Buzzers and speakers play through your computer's own speakers. Untick **Play through this computer's speakers** on a part to mute it.
+
+- A **piezo buzzer** goes straight on a pin: `tone()` in an Arduino sketch, or `simpleio.tone()` in CircuitPython.
+- A **speaker** needs an amplifier between it and the board. The PAM8302 amplifies an analog or PWM signal; the MAX98357A takes digital sound from I2S
+  pins, such as CircuitPython's `audiobusio.I2SOut`.
+
+If the design cannot keep up with real time, the sound has gaps, but its pitch is right.
+
+A **microphone** in a design hears what your computer's microphone hears. uBoardSim asks before it uses it, and the status line says "Microphone on" while it
+does. Click the part to have it hear a steady tone, a WAV file, or a quiet room instead, which makes a program easier to test, and to set how loud it is.
+
+- **Analog**, for an analog input: the MAX4466, whose trimmer sets the gain, and the MAX9814, which turns its gain down by itself when it is loud.
+- **Digital**: the PDM microphone, for `audiobusio.PDMIn`, and the I2S microphone, for `audioi2sin.I2SIn` with `bit_depth=32`.
+
 ## The Serial Monitor
 
 It shows what the board sends and has a box for text to send back. For an Arduino, set the same baud rate as the program's
