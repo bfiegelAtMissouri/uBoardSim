@@ -147,12 +147,13 @@ your documents, with Adafruit's libraries in the `lib` folder beside it, as on a
 and the Program menu, opens it in VS Code, or in the computer's text editor without VS Code (`ProgramEditor`); any other editor works too. Files that are there already are left as they are.
 
 Saving a Feather's CircuitPython program while the design runs copies it to the board, which starts it anew, as saving to a real
-CIRCUITPY drive does. (Changed libraries need Run.)
+CIRCUITPY drive does, and so does saving one of the folder's other files that are on the drive. When the design stops, the files that the program wrote
+are copied to its folder (`ProgramWatch.BringBack`): not Python files, `settings.toml`, or `lib`, and never over a file that is not as the program found it.
 
 These boards and the Feathers have STEMMA QT sockets. Drag from one board's socket to another's for a cable, which joins their GND,
 power, SDA, and SCL; each socket takes one cable. The header pins work too, on the breadboard. TFT_I2C_POWER
-switches the power of the Feather's socket, as on the board: CircuitPython and the Arduino core turn it on at the start, and a program that turns
-it off and on again starts the cabled sensors over. The header's 3V pin has power whatever that pin does.
+switches the power of the Feather's socket and of its display, as on the board: CircuitPython and the Arduino core turn it on at the start, and a program that turns
+it off and on again starts the cabled sensors and the display over. The header's 3V pin has power whatever that pin does.
 
 ### Wi-Fi
 

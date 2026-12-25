@@ -215,6 +215,8 @@ public class FeatherI2cLabTests
             simulation.RunMilliseconds(50);
             string text = said.ToString();
             Assert.True(text.Contains("no answer") && text.Contains("before 24 after 00"), text);
+            // The pin switches the display's supply too, and CircuitPython sets the display up only at its start.
+            Assert.False(simulation.Feathers["feather"].Board.Display.DisplayOn);
         }
         finally
         {

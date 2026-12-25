@@ -1358,7 +1358,7 @@ public partial class MainView : UserControl
             .Select(part => (part.Id, State: run.Led(part.Id))).Where(led => null != led.State).ToList();
         var reversedReported = new HashSet<string>();
         int solverReported = 0;
-        var saved = OperatingSystem.IsBrowser() ? null : new ProgramWatch(simulation, espPrograms, text => Dispatcher.UIThread.Post(() => Message(text)));
+        var saved = programWatch = OperatingSystem.IsBrowser() ? null : new ProgramWatch(simulation, espPrograms, text => Dispatcher.UIThread.Post(() => Message(text)));
         runner.Ticked += () =>
         {
             saved?.Look();
@@ -1424,6 +1424,8 @@ public partial class MainView : UserControl
         };
     }
 
+    private ProgramWatch? programWatch;
+
     /// <summary>Stops the design and goes back to editing.</summary>
     public void Stop()
     {
@@ -1433,6 +1435,8 @@ public partial class MainView : UserControl
             return;
         }
         runner.Stop();
+        programWatch?.BringBack();
+        programWatch = null;
         lastPerformance = runner.Performance;
         CrashLog.Note($"speed: {lastPerformance}");
         StopGdbServers();

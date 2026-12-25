@@ -39,7 +39,10 @@ public abstract class MonochromeOled : II2cDevice
     /// <summary>All pixels on, whatever the RAM holds (command 0xA5).</summary>
     public bool EntireOn { get; protected set; }
 
-    public int Contrast { get; protected set; } = 0x7F;
+    public int Contrast { get; protected set; } = ResetContrast;
+
+    /// <summary>The contrast after a reset, of both controllers.</summary>
+    private const int ResetContrast = 0x7F;
 
     /// <summary>Segment remap (command 0xA1): column addresses run the other way across the glass.</summary>
     public bool SegmentRemap { get; protected set; }
@@ -108,6 +111,26 @@ public abstract class MonochromeOled : II2cDevice
     public byte Read(bool ack) => 0;
 
     public void Stop() => expectControl = true;
+
+    /// <summary>The controller's reset at power-on: the display off and the settings at their reset values. The display RAM,
+    /// which holds anything on a real one then, is kept.</summary>
+    public void PowerOn()
+    {
+        pending.Clear();
+        expectControl = data = single = false;
+        DisplayOn = Inverted = EntireOn = SegmentRemap = ComReversed = false;
+        Contrast = ResetContrast;
+        StartLine = DisplayOffset = 0;
+        MultiplexRows = Height;
+        ResetAddressing();
+        Changed?.Invoke();
+    }
+
+    /// <summary>The glass goes dark.</summary>
+    public void PowerOff() => PowerOn();
+
+    /// <summary>Puts the addressing, and what only this controller has, at the reset values.</summary>
+    protected abstract void ResetAddressing();
 
     /// <summary>How many argument bytes follow a command's first byte.</summary>
     protected abstract int ArgumentCount(byte command);
@@ -241,6 +264,16 @@ public sealed class Ssd1306(byte address = 0x3C, Func<double>? now = null) : Mon
         0x26 or 0x27 => 6,
         _ => 0,
     };
+
+    protected override void ResetAddressing()
+    {
+        (mode, column, page) = (2, 0, 0);
+        (columnStart, columnEnd, pageStart, pageEnd) = (0, 127, 0, 7);
+        (clockDivider, prechargeClocks) = (1, 4);
+        (scrollColumns, scrollRows, scrollStartPage, scrollEndPage, scrollInterval) = (0, 0, 0, 0, 0);
+        (fixedRows, scrollAreaRows, scrolledRows) = (0, 64, 0);
+        NextChange = double.PositiveInfinity;
+    }
 
     protected override void Command(IReadOnlyList<byte> bytes)
     {
@@ -379,6 +412,8 @@ public sealed class Sh1107(byte address = 0x3C) : MonochromeOled(128, 128, addre
         0x81 or 0xA8 or 0xAD or 0xD3 or 0xD5 or 0xD9 or 0xDB or 0xDC => 1,
         _ => 0,
     };
+
+    protected override void ResetAddressing() => (vertical, column, page) = (false, 0, 0);
 
     protected override void Command(IReadOnlyList<byte> bytes)
     {

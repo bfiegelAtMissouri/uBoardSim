@@ -9,7 +9,7 @@ namespace UBoardSim.Circuit.Simulation;
 /// <summary>
 /// The folder that takes the place of a board's CIRCUITPY drive: the program is its code.py, and with it go settings.toml (the Wi-Fi
 /// network's name and password, among others), boot.py, the lib folder, the modules and packages beside the program that it or one of them
-/// imports, and the files and folders that a string in one of these names, such as a picture. Other files stay behind, since a program can
+/// imports, and the files and folders that a string in one of these names, such as a picture, or log1.csv for "/log{number}.csv". Other files stay behind, since a program can
 /// lie in a folder of unrelated ones.
 /// </summary>
 public static partial class CircuitPythonFolder
@@ -46,6 +46,12 @@ public static partial class CircuitPythonFolder
         while (toRead.TryDequeue(out string? importer))
         {
             string text = Text(importer);
+            foreach (var pattern in Patterns(text))
+            {
+                if (!Directory.Exists(folder)) break;
+                foreach (string path in Directory.EnumerateFiles(folder))
+                    if (pattern.IsMatch(Path.GetFileName(path)) && !path.EndsWith(".py", StringComparison.Ordinal)) Add(path);
+            }
             foreach (string name in Named(text))
             {
                 if (!found.Add("/" + name)) continue;
@@ -103,6 +109,25 @@ public static partial class CircuitPythonFolder
                 !name.Split('/').Any(part => part.StartsWith('.') || part.EndsWith('.') || part.EndsWith(' ') || 0 == part.Length)) yield return name;
         }
     }
+
+    // The names of files at the drive's root that a string with a place for a value stands for: "/log{number}.csv" or "log%d.csv", which
+    // must end in a kind of file.
+    private static IEnumerable<Regex> Patterns(string text)
+    {
+        foreach (Match match in StringOrComment().Matches(text))
+        {
+            string name = match.Groups["text"].Value.TrimStart('/');
+            if (256 <= name.Length || name.Contains('/') || !FileKind().IsMatch(name)) continue;
+            string[] parts = Place().Split(name);
+            if (1 < parts.Length && FileKind().IsMatch(parts[^1])) yield return new Regex("^" + string.Join(".*", parts.Select(Regex.Escape)) + "$");
+        }
+    }
+
+    [GeneratedRegex(@"\.[A-Za-z]\w*$")]
+    private static partial Regex FileKind();
+
+    [GeneratedRegex(@"\{[^{}]*\}|%[-+ 0#]*\d*(?:\.\d+)?[a-zA-Z]")]
+    private static partial Regex Place();
 
     // The names a Python file imports, up to their first dot.
     private static IEnumerable<string> Imported(string text)

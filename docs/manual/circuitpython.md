@@ -24,10 +24,38 @@ Select the Feather, press **Load program**, and choose the `code.py`.
 - **Saving it restarts the program** while the design runs. So does saving `settings.toml`, a module of your own, a file in `lib`, or one that
   the program opens.
 - **Pictures and data** go to the board when your code names the file, as in `open("/cat.bmp")`, or its folder, as in
-  `"/images/" + name`. Other files in the folder stay on your computer.
-- **What the program writes** to its drive stays in the simulated board, and does not appear in your folder.
+  `"/images/" + name`, or a pattern, as in `f"/log{number}.csv"`. Other files in the folder stay on your computer.
+- **Files the program writes** appear in your folder when you press Stop (see [Saving readings to a file](#saving-readings-to-a-file)).
 
 To move a project to a real Feather, copy the contents of the folder to its CIRCUITPY drive.
+
+## Saving readings to a file
+
+While a Feather is connected to a computer, a program may not write to its drive. A `boot.py` beside your `code.py` allows it, on the simulated
+board as on a real one:
+
+```python
+import storage
+storage.remount("/", readonly=False)
+```
+
+Then `code.py` can add to a file:
+
+```python
+import time
+import microcontroller
+
+while True:
+    with open("/log.csv", "a") as log:
+        log.write(f"{time.monotonic():.1f},{microcontroller.cpu.temperature:.1f}\n")
+    time.sleep(1)
+```
+
+Press **Stop**, and `log.csv` is in your folder; Messages names each file. The next run goes on with that file, as the real board does. Close a
+file, as `with` does here, or its last lines may be missing. uBoardSim never copies back Python files, `settings.toml`, or `lib`, and it leaves a file
+of yours alone when the program wrote another one of the same name.
+
+While your program may write to the drive, the computer may not, so press Run again after you change `code.py`.
 
 ## Libraries
 

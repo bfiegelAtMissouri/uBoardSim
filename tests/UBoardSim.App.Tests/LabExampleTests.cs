@@ -502,6 +502,74 @@ public class LabExampleTests
         }
     }
 
+    [Fact(DisplayName = "Feather: the files a CircuitPython program writes on its drive are in its folder once the design stops, and other files there stay as they are")]
+    public void FilesBack()
+    {
+        string? romPath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF"), imagePath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_CIRCUITPYTHON");
+        Assert.SkipUnless(File.Exists(romPath) && File.Exists(imagePath), "UBOARDSIM_ESP32S3_ROM_ELF and UBOARDSIM_ESP32S3_CIRCUITPYTHON do not name the mask ROM and CircuitPython.");
+        byte[] rom = File.ReadAllBytes(romPath!), image = File.ReadAllBytes(imagePath!);
+        string folder = Directory.CreateTempSubdirectory("uboardsim-log").FullName, code = Path.Combine(folder, "code.py");
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "boot.py"), "import storage\nstorage.remount('/', readonly=False)\n");
+            File.WriteAllText(code, """
+                import os, time
+                with open("/log.csv", "a") as log:
+                    log.write("21.5\n")
+                os.mkdir("/runs")
+                with open("/runs/" + "a.txt", "w") as run:
+                    run.write("in a folder")
+                with open("/" + "essay" + ".txt", "w") as essay:
+                    essay.write("not this one")
+                time.sleep(1.5)
+                print("written")
+                """);
+            File.WriteAllText(Path.Combine(folder, "essay.txt"), "the student's own");
+            var told = new List<string>();
+            void Run()
+            {
+                var project = new Project();
+                project.Parts.Add(new PartInstance { Id = "feather", Type = UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft, X = 0, Y = 0, Program = code });
+                var simulation = new CircuitSimulation(project, PartLibrary.Builtin(),
+                    espFirmware: file => UBoardSim.Esp32.Firmware.FirmwareStore.Esp32S3Rom == file ? rom : image);
+                var said = new System.Text.StringBuilder();
+                simulation.Feathers["feather"].SerialReceived += text => said.Append(text);
+                var watch = new ProgramWatch(simulation, new Dictionary<string, string> { ["feather"] = code }, told.Add);
+                simulation.PowerOn();
+                for (int t = 0; 200 > t && !said.ToString().Contains("written") && !said.ToString().Contains("Error"); ++t) simulation.RunMilliseconds(50);
+                Assert.True(said.ToString().Contains("written"), said.ToString());
+
+                // The computer may not write to a drive that the program may.
+                File.AppendAllText(code, "#\n");
+                File.SetLastWriteTimeUtc(code, DateTime.UtcNow.AddSeconds(20 + told.Count));
+                for (int t = 0; 100 > t && !told.Any(text => text.Contains("did not reach")); ++t)
+                {
+                    simulation.RunMilliseconds(50);
+                    watch.Look();
+                }
+                Assert.Contains(told, text => text.Contains("the change to code.py did not reach the board"));
+                told.Clear();
+                watch.BringBack();
+            }
+            Run();
+            Assert.Equal("21.5\n", File.ReadAllText(Path.Combine(folder, "log.csv")));
+            Assert.Equal("in a folder", File.ReadAllText(Path.Combine(folder, "runs", "a.txt")));
+            Assert.Equal("the student's own", File.ReadAllText(Path.Combine(folder, "essay.txt")));
+            Assert.Equal(["boot.py", "code.py", "essay.txt", "log.csv"], Directory.GetFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+            Assert.Contains(told, text => text.Contains("log.csv") && text.Contains("now in"));
+            Assert.Contains(told, text => text.Contains("essay.txt") && text.Contains("left as it is"));
+
+            // The next run goes on with the log.
+            Directory.Delete(Path.Combine(folder, "runs"), true);
+            Run();
+            Assert.Equal("21.5\n21.5\n", File.ReadAllText(Path.Combine(folder, "log.csv")));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
     [Fact(DisplayName = "Feather: saving code.py while the design runs has CircuitPython start it anew, once for each change, as does saving a module it imports or one in lib, or deleting one")]
     public void ReloadOnSave()
     {

@@ -496,6 +496,7 @@ public sealed partial class CircuitSimulation
             if (wasPowered == Powered()) return;
             wasPowered = !wasPowered;
             if (wasPowered) device.PowerOn();
+            else device.PowerOff();
         }
         supply.Changed += FollowSupply;
         ground.Changed += FollowSupply;

@@ -235,6 +235,19 @@ public class SensorPartsTests
         }
     }
 
+    [Fact(DisplayName = "SSD1306: with its supply off the glass is dark, and back on it needs setting up again")]
+    public void OledSupply()
+    {
+        var oled = new Ssd1306();
+        Commands(oled, 0xAF, 0xA5, 0xA1, 0xC8, 0x20, 0x00, 0x81, 0x10);
+        Assert.True(oled.Pixel(0, 0));
+        ((II2cDevice)oled).PowerOff();
+        Assert.False(oled.Pixel(0, 0));
+        ((II2cDevice)oled).PowerOn();
+        Assert.False(oled.DisplayOn || oled.EntireOn || oled.SegmentRemap || oled.ComReversed);
+        Assert.Equal(0x7F, oled.Contrast);
+    }
+
     private static void Commands(Ssd1306 oled, params byte[] commands)
     {
         Assert.True(oled.Connect(false));

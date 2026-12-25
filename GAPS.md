@@ -1571,11 +1571,10 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   - The UARTs and I2C drive and read the pins (S3-14, S3-17), as tests/Sketches/FeatherBus checks on both boards with
     wired loopbacks and a BME280. Only the unwired case was measured on a Feather (tools/measurements/feather_bus).
   - TFT_I2C_POWER switches the STEMMA QT socket's supply and the pull-ups, and the Adafruit boards' sensors start over when their supply
-    comes back. The display's own supply, which the pin switches too, stays on, and so do the registers of the other I2C modules (the
-    BMP180, the displays, and the touch panel).
+    comes back, as does the display. The display's glass goes dark at once, and its frame memory is kept, where a real one's then holds anything.
   - Of a CircuitPython program's folder, only settings.toml, boot.py, lib, the modules and packages the program imports, and the files and folders that
     its strings name go to the CIRCUITPY drive. A file whose name the program puts together from parts, with no string that names its folder,
-    does not, and what the program writes to its drive does not come back.
+    does not. What the program writes comes back to the folder when the design stops, not before, and a file it deletes stays in the folder.
   - Wi-Fi joins at the driver's edge (S3-24). Three ESP32 boards and the simulator gave the same events and reasons at
     about the same times (tools/measurements/wifi_boards). Not simulated: ESP-NOW, promiscuous mode, a signal that
     weakens, and frames on the air (a beacon is not sent). A program asks its access point's driver, not

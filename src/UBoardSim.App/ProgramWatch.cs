@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.Circuit.Simulation;
+using UBoardSim.Components.Storage;
 using UBoardSim.Esp32.Boards;
 
 namespace UBoardSim.App;
@@ -9,6 +10,7 @@ namespace UBoardSim.App;
 /// <summary>
 /// Copies a running board's CircuitPython program, and the files of its folder that go with it, to the CIRCUITPY drive when the user
 /// saves them, so that CircuitPython reloads the program, as it does when an editor saves to a real board's drive. <see cref="Look"/> is called while the design runs.
+/// When it has stopped, <see cref="BringBack"/> copies the files that the program wrote to its folder.
 /// </summary>
 public sealed class ProgramWatch
 {
@@ -87,6 +89,58 @@ public sealed class ProgramWatch
                 // The folder is changing: the next look sees it.
             }
         }
+    }
+
+    /// <summary>Copies what the programs wrote on their drives, such as a log of readings, to their folders. It leaves Python files,
+    /// settings.toml, lib, and CircuitPython's own files alone, deletes nothing, and never writes over a file of the folder that is not as
+    /// the program found it.</summary>
+    public void BringBack()
+    {
+        foreach (var program in programs)
+        {
+            try
+            {
+                BringBack(program);
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            {
+                say($"{program.Id}: what the program wrote on its drive could not be copied to its folder: {failure.Message}");
+            }
+        }
+    }
+
+    private void BringBack(Watched program)
+    {
+        byte[] image = program.Board.DriveImage();
+        var drive = new FatVolume(image, 0, image.Length);
+        string folder = Path.GetDirectoryName(Path.GetFullPath(program.Path)) ?? "";
+        List<string> copied = [], kept = [];
+        foreach (var (path, entry) in drive.ListAll())
+        {
+            if (entry.IsDirectory || "boot_out.txt" == path || "settings.toml" == path || path.StartsWith("lib/", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".py", StringComparison.OrdinalIgnoreCase) || path.Split('/').Any(part => part.StartsWith('.'))) continue;
+            byte[] written = drive.ReadAllBytes(path);
+            var before = program.Others.GetValueOrDefault(path).Bytes;
+            if (null != before && written.AsSpan().SequenceEqual(before)) continue;
+            string local = Path.GetFullPath(Path.Combine(folder, path));
+            if (!local.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue;
+            if (File.Exists(local))
+            {
+                byte[]? now = Read(local);
+                if (null != now && written.AsSpan().SequenceEqual(now)) continue;
+                // An empty file is one that the program had opened for writing and not closed yet.
+                if (null == now || null == before || 0 == written.Length || !now.AsSpan().SequenceEqual(before))
+                {
+                    kept.Add(path);
+                    continue;
+                }
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(local)!);
+            File.WriteAllBytes(local, written);
+            copied.Add(path);
+        }
+        if (0 < copied.Count) say($"{program.Id}: the program wrote {string.Join(", ", copied)}; {(1 == copied.Count ? "it is" : "they are")} now in {folder}.");
+        if (0 < kept.Count) say($"{program.Id}: the program also wrote {string.Join(", ", kept)}, but the folder has another file of that name, which was left as it is.");
     }
 
     private void Look(Watched program)

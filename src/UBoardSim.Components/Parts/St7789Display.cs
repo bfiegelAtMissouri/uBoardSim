@@ -164,7 +164,22 @@ public sealed class St7789Display : ISpiDevice
         spi?.AddDevice(this);
     }
 
-    public bool Selected => PinDrive.Low == chipSelect.Drive;
+    public bool Selected => Powered && PinDrive.Low == chipSelect.Drive;
+
+    private bool powered = true;
+
+    /// <summary>The module's supply. Off, it is dark and takes nothing; back on, it starts over. The frame memory, which holds
+    /// anything on a real one then, is kept.</summary>
+    public bool Powered
+    {
+        get => powered;
+        set
+        {
+            if (value == powered) return;
+            powered = value;
+            Reset();
+        }
+    }
 
     /// <summary>The color of the pixel at (<paramref name="x"/>, <paramref name="y"/>) as the viewer sees it, as
     /// 0xRRGGBB: black while the display is off or asleep, and inverted when <see cref="Inverted"/> does not match

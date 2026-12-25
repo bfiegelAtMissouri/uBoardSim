@@ -27,12 +27,13 @@ public sealed class CircuitPythonFolderTests
                 for i in range(3):
                     show(f"/images/{i}.bmp", 'it\'s', "/", ".", "..", "../secret.txt", "code.py", "missing.txt")
                 names = "/sounds/%d.wav" % 3
+                log = open(f"/log{number:02d}.csv", "a"), "%.1f degrees" % 3, f"{name}"
                 """");
             Save("helper.py", "TABLE = open('data/table.csv')\n");
             Save("screens/__init__.py");
             Save("screens/main.py", "import colors\ndef show(*names): pass\n");
-            string[] others = ["colors.py", "cat.bmp", "images/0.bmp", "images/1.bmp", "sounds/3.wav", "data/table.csv", "lib/word.py", "lib/pack/a.mpy", "settings.toml", "boot.py"];
-            string[] unrelated = ["comment.txt", "documented.txt", "data/other.csv", "essay.docx", "unrelated.py", "../secret.txt"];
+            string[] others = ["colors.py", "cat.bmp", "images/0.bmp", "images/1.bmp", "sounds/3.wav", "data/table.csv", "lib/word.py", "lib/pack/a.mpy", "settings.toml", "boot.py", "log01.csv", "log02.csv"];
+            string[] unrelated = ["comment.txt", "documented.txt", "data/other.csv", "essay.docx", "catalog.csv", "log01.csv.old", "unrelated.py", "../secret.txt"];
             foreach (string name in (string[])[.. others, .. unrelated]) Save(name);
 
             var files = CircuitPythonFolder.Files(Path.Combine(project, "code.py"));

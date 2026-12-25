@@ -24,8 +24,14 @@ public sealed class Bmp180 : II2cDevice
     int pointer;
     bool expectPointer;
 
-    public Bmp180()
+    public Bmp180() => PowerOn();
+
+    /// <summary>The reset at power-on: the calibration and the chip ID, and no measurement yet.</summary>
+    public void PowerOn()
     {
+        Array.Clear(registers);
+        pointer = 0;
+        expectPointer = false;
         int[] calibration = [Ac1, Ac2, Ac3, Ac4, Ac5, Ac6, B1, B2, Mb, Mc, Md];
         for (int i = 0; calibration.Length > i; ++i)
         {

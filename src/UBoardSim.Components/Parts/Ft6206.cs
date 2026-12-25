@@ -18,8 +18,14 @@ public sealed class Ft6206 : II2cDevice
     private int pointer;
     private bool expectPointer;
 
-    public Ft6206()
+    public Ft6206() => PowerOn();
+
+    /// <summary>The reset at power-on.</summary>
+    public void PowerOn()
     {
+        Array.Clear(registers);
+        pointer = 0;
+        expectPointer = false;
         registers[0xA8] = 0x11;
         registers[0xA3] = 0x06;
         registers[0x80] = 128;

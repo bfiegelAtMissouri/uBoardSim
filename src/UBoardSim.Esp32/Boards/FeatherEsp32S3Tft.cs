@@ -144,8 +144,9 @@ public sealed class FeatherEsp32S3Tft
         {
             Connect();
             foreach (var pin in pins) pin?.Raise();
+            Display.Powered = OutputLevel(Layout.TftI2cPower) is true;
         };
-        Display = new St7789Display(spi, GetPin(Layout.TftChipSelect), GetPin(Layout.TftDataCommand), tftReset, 240, 320);
+        Display = new St7789Display(spi, GetPin(Layout.TftChipSelect), GetPin(Layout.TftDataCommand), tftReset, 240, 320) { Powered = false };
         AddI2cDevice(Battery);
     }
 
@@ -163,6 +164,7 @@ public sealed class FeatherEsp32S3Tft
             {
                 peripherals.Gpio.SetBoardPullUp(Layout.Scl, level);
                 peripherals.Gpio.SetBoardPullUp(Layout.Sda, level);
+                Display.Powered = level;
             }
         };
         peripherals.Gpio.SetDrained(RedLed);
