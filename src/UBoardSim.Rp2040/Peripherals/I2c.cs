@@ -48,9 +48,11 @@ public sealed class I2cBus
 /// written byte aborts the transfer after that byte's acknowledge (TX_ABRT with the reason in IC_TX_ABRT_SOURCE, the
 /// transmit FIFO flushed, then a STOP). As a target, written bytes go to the receive FIFO (the controller waits while
 /// it is full) and a read raises RD_REQ once and waits until software writes a byte. Interrupts, IC_STATUS, and the DMA
-/// requests follow the FIFO levels and the thresholds. 10-bit addressing and general calls are not modeled.
+/// requests follow the FIFO levels and the thresholds. While something in the circuit drives the controller's pins, the bus is there,
+/// bit by bit (I2c.Lines.cs), and has 10-bit addresses and general calls too; otherwise it is <see cref="Bus"/>, whose devices take whole
+/// bytes, with the pads' pull-ups alone.
 /// </summary>
-public sealed class I2c : IRpDevice, IRpReadEffects
+public sealed partial class I2c : IRpDevice, IRpReadEffects
 {
     public bool ReadHasEffects(uint offset) => 0x10 == offset || (0x40 <= offset && 0x68 >= offset) || 0xA8 == offset;
 
@@ -59,13 +61,16 @@ public sealed class I2c : IRpDevice, IRpReadEffects
     const uint RxUnder = 1, RxOver = 2, RxFull = 4, TxOver = 8, TxEmpty = 0x10, ReadRequest = 0x20, TxAbort = 0x40,
         RxDone = 0x80, ActivityBit = 0x100, StopDetected = 0x200, StartDetected = 0x400, RestartDetected = 0x1000;
     readonly Queue<ushort> transmit = new();
-    readonly Queue<byte> receive = new();
+
+    /// <summary>The bytes received, each with <see cref="FirstDataByte"/> if it was a target's first after its address.</summary>
+    readonly Queue<ushort> receive = new();
+    const ushort FirstDataByte = 0x800;
     readonly TargetPort port;
     I2cBus bus;
     uint control = 0x65, targetAddress = 0x55, ownAddress = 0x55, mask = 0x8FF, raw, rxThreshold, txThreshold,
         enable, abortSource, dmaControl, dmaTransmitLevel, dmaReceiveLevel;
     readonly uint[] sclCounts = [0x28, 0x2F, 0x06, 0x0D];
-    uint sdaHold = 1, sdaSetup = 0x64, spikeLength = 7, ackGeneralCall = 1;
+    uint sdaHold = 1, sdaSetup = 0x64, spikeLength = 7, ackGeneralCall = 1, dataNack;
 
     // The controller's transfer: the addressed target, the direction, and the byte being shifted.
     II2cTarget? addressed;
@@ -92,8 +97,9 @@ public sealed class I2c : IRpDevice, IRpReadEffects
     /// <summary>The DREQ number of the transmit FIFO; the receive FIFO's is the next.</summary>
     public int TransmitDreq { get; }
 
-    public I2c(int index, bool rp2350)
+    public I2c(int index, bool rp2350, IPinBank? pins = null)
     {
+        this.pins = pins;
         Index = index;
         TransmitDreq = (rp2350 ? 44 : 32) + 2 * index;
         port = new TargetPort(this);
@@ -139,12 +145,25 @@ public sealed class I2c : IRpDevice, IRpReadEffects
 
     public bool Interrupt => 0 != (RawInterrupts & mask);
 
-    /// <summary>The output of a pin with the I2C function: the lines are open-drain and idle, so released.</summary>
-    public (bool Output, bool Enable)? Output(int pin) => Index == ((pin >> 1) & 1) ? (false, false) : null;
-
-    /// <summary>Advances the controller by <paramref name="systemCycles"/> cycles of clk_sys.</summary>
-    public void Tick(ulong systemCycles)
+    /// <summary>Advances the controller by <paramref name="systemCycles"/> cycles of clk_sys, from cycle <paramref name="firstCycle"/>.
+    /// </summary>
+    public void Tick(ulong systemCycles, ulong firstCycle = 0)
     {
+        if (null != pins)
+        {
+            FindPins();
+            if (OnWires)
+            {
+                ulong end = pins.CycleCount;
+                pins.CycleCount = firstCycle;
+                lineCycle = firstCycle;
+                FollowLines();
+                if (ControllerMode) TickLines(systemCycles, firstCycle);
+                else TickTarget(systemCycles, firstCycle);
+                pins.CycleCount = Math.Max(end, pins.CycleCount);
+                return;
+            }
+        }
         if (!Enabled || !ControllerMode) return;
         while (0 < systemCycles)
         {
@@ -177,15 +196,11 @@ public sealed class I2c : IRpDevice, IRpReadEffects
     /// <summary>HCNT of the speed in IC_CON, SS or FS.</summary>
     uint HighCount => sclCounts[1 == ((control >> 1) & 3) ? 0 : 2];
 
+    /// <summary>LCNT of the speed in IC_CON, SS or FS.</summary>
+    uint LowCount => sclCounts[1 == ((control >> 1) & 3) ? 1 : 3];
+
     /// <summary>One SCL period: LCNT + 1 cycles low, then the rise, then HCNT + SPKLEN + 7 cycles high.</summary>
-    ulong PeriodCycles
-    {
-        get
-        {
-            uint lowCount = sclCounts[1 == ((control >> 1) & 3) ? 1 : 3];
-            return lowCount + 1 + RiseCycles + HighCount + spikeLength + 7;
-        }
-    }
+    ulong PeriodCycles => LowCount + 1 + RiseCycles + HighCount + spikeLength + 7;
 
     /// <summary>A byte and its acknowledge: 9 periods of SCL.</summary>
     ulong ByteCycles => 9 * PeriodCycles;
@@ -318,7 +333,7 @@ public sealed class I2c : IRpDevice, IRpReadEffects
         public I2cReply Write(byte value)
         {
             if (FifoDepth <= owner.receive.Count) return I2cReply.Stretch;
-            owner.receive.Enqueue(value);
+            owner.receive.Enqueue((ushort)(value | (owner.firstByte ? FirstDataByte : 0)));
             owner.firstByte = false;
             return I2cReply.Ack;
         }
@@ -366,8 +381,9 @@ public sealed class I2c : IRpDevice, IRpReadEffects
                     raw |= RxUnder;
                     return 0;
                 }
-                bool first = firstByte && targetActive;
-                return receive.Dequeue() | (first ? 0x800u : 0);
+                uint received = receive.Dequeue();
+                ServeTarget();
+                return received;
             case 0x14: return sclCounts[0];
             case 0x18: return sclCounts[1];
             case 0x1C: return sclCounts[2];
@@ -402,6 +418,7 @@ public sealed class I2c : IRpDevice, IRpReadEffects
             case 0x78: return (uint)receive.Count;
             case 0x7C: return sdaHold;
             case 0x80: return abortSource;
+            case 0x84: return dataNack;
             case 0x88: return dmaControl;
             case 0x8C: return dmaTransmitLevel;
             case 0x90: return dmaReceiveLevel;
@@ -430,7 +447,10 @@ public sealed class I2c : IRpDevice, IRpReadEffects
                     raw |= TxOver;
                     break;
                 }
+                // After an abort the FIFO is held empty until the program reads IC_CLR_TX_ABRT.
+                if (0 != (raw & TxAbort)) break;
                 transmit.Enqueue((ushort)(value & 0x7FF));
+                ServeTarget();
                 break;
             case 0x14: sclCounts[0] = value & 0xFFFF; break;
             case 0x18: sclCounts[1] = value & 0xFFFF; break;
@@ -440,6 +460,12 @@ public sealed class I2c : IRpDevice, IRpReadEffects
             case 0x38: rxThreshold = value & 0xFF; break;
             case 0x3C: txThreshold = value & 0xFF; break;
             case 0x6C:
+                if (0 != (value & 2) && active && OnWires)
+                {
+                    abortRequested = true;
+                    enable |= value & 7;
+                    break;
+                }
                 if (0 != (value & 2) && active)
                 {
                     Abort(1u << 16);
@@ -452,9 +478,12 @@ public sealed class I2c : IRpDevice, IRpReadEffects
                     receive.Clear();
                     active = byteInProgress = targetActive = stopPending = addressNotAcknowledged = false;
                     addressed = null;
+                    LeaveLines();
                 }
+                FindPins();
                 break;
             case 0x7C: sdaHold = value; break;
+            case 0x84: dataNack = value & 1; break;
             case 0x88: dmaControl = value & 3; break;
             case 0x8C: dmaTransmitLevel = value & 0xF; break;
             case 0x90: dmaReceiveLevel = value & 0xF; break;

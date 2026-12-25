@@ -40,7 +40,7 @@ public sealed class Gpio : IPinBank
     {
         get
         {
-            ulong watched = CountedPins | (null != PinChanged ? PinWatchMask : 0);
+            ulong watched = watchers.Mask | (null != PinChanged ? PinWatchMask : 0);
             foreach (var registers in InterruptEnable)
                 foreach (uint value in registers)
                     if (0 != value) return ulong.MaxValue;
@@ -54,6 +54,10 @@ public sealed class Gpio : IPinBank
 
     /// <summary>Called when a pin's level changes, with the pin and its new level.</summary>
     public Action<int, bool>? PinChanged { get; set; }
+
+    /// <summary>Called when a pad starts or stops driving its pin and the pin's level stays: an open-drain output that lets its line go
+    /// changes nothing until the circuit has answered.</summary>
+    public Action<int>? PadChanged { get; set; }
 
     /// <summary>Drives pin <paramref name="pin"/> from outside: high, low, or (null) not at all.</summary>
     public void Drive(int pin, bool? level)
@@ -89,7 +93,12 @@ public sealed class Gpio : IPinBank
     public bool Level(int pin)
     {
         var (output, enable) = PadOutput(pin);
-        if (enable) return output;
+        return enable ? output : UndrivenLevel(pin);
+    }
+
+    /// <summary>The level of a pin that its pad does not drive.</summary>
+    bool UndrivenLevel(int pin)
+    {
         if (external[pin] is bool driven) return driven;
         // Both pulls enabled make a bus keeper, which holds the pad's last level.
         const uint pullUp = 8, bothPulls = 0xC;
@@ -128,7 +137,7 @@ public sealed class Gpio : IPinBank
             if (Input(pin)) now |= 1UL << pin;
         }
         history.Record(CycleCount, WithoutPwm(mask), now);
-        if (0 != (mask & CountedPins)) CountedPinsChanged?.Invoke();
+        watchers.Notify(mask);
     }
 
     public ulong InputsAt(ulong cycle, ulong current) => history.At(cycle, current);
@@ -149,9 +158,9 @@ public sealed class Gpio : IPinBank
 
     public ulong LastInputChange => history.LastChange;
 
-    public ulong CountedPins { get; set; }
+    readonly PinWatchers watchers = new();
 
-    public Action? CountedPinsChanged { get; set; }
+    public void Watch(object watcher, ulong mask, Action changed) => watchers.Set(watcher, mask, changed);
 
     /// <summary>GPIO_IN as SIO reads it in cycle <see cref="CycleCount"/>: through the 2-cycle input synchronizer,
     /// except for the pins set in <paramref name="bypass"/> (SYSCFG PROC_IN_SYNC_BYPASS).</summary>
@@ -180,11 +189,14 @@ public sealed class Gpio : IPinBank
     /// <summary>Recomputes the levels of the pins in <paramref name="mask"/> only.</summary>
     public void Update(ulong mask)
     {
+        uint driven = drivenPads & ~(uint)mask;
         uint now = levels & ~(uint)mask, inputs = 0, signals = interruptSignals & ~(uint)mask;
         for (uint rest = (uint)mask & ((1u << Pins) - 1); 0 != rest; rest &= rest - 1)
         {
             int pin = System.Numerics.BitOperations.TrailingZeroCount(rest);
-            bool level = Level(pin);
+            var (output, enable) = PadOutput(pin);
+            bool level = enable ? output : UndrivenLevel(pin);
+            if (enable) driven |= 1u << pin;
             if (level) now |= 1u << pin;
             if (InputFromLevel(pin, level)) inputs |= 1u << pin;
             if (InterruptSignal(pin, level)) signals |= 1u << pin;
@@ -198,8 +210,15 @@ public sealed class Gpio : IPinBank
             int pin = System.Numerics.BitOperations.TrailingZeroCount(rest);
             PinChanged?.Invoke(pin, 0 != (now & 1u << pin));
         }
-        if (0 != (mask & CountedPins)) CountedPinsChanged?.Invoke();
+        uint padsChanged = (driven ^ drivenPads) & ~changed;
+        drivenPads = driven;
+        if (null != PadChanged)
+            for (uint rest = padsChanged; 0 != rest; rest &= rest - 1) PadChanged(System.Numerics.BitOperations.TrailingZeroCount(rest));
+        watchers.Notify(mask);
     }
+
+    /// <summary>The pads that drove their pins at the last update.</summary>
+    uint drivenPads;
 
     /// <summary>The signals the interrupts took at the last update.</summary>
     uint interruptSignals;

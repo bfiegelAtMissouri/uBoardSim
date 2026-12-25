@@ -72,8 +72,6 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
         stoppedLevel = new bool[Slices, 2];
         inputSixteenths = new long[Slices];
         inputCycle = new ulong[Slices];
-        pins.CountedPins = 0;
-        pins.CountedPinsChanged = TakeInputs;
     }
 
     /// <summary>The slice that drives GPIO <paramref name="pin"/>.</summary>
@@ -121,7 +119,7 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
         ulong counted = 0;
         for (int slice = 0; Slices > slice; ++slice)
             if (Running(slice) && 0 != Mode(slice)) counted |= InputPins(slice);
-        pins.CountedPins = counted;
+        pins.Watch(this, counted, TakeInputs);
     }
 
     bool Running(int slice) => 0 != (csr[slice] & 1);

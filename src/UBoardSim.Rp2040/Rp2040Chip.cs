@@ -419,6 +419,29 @@ public sealed class Rp2040Chip : IArmDebugTarget
         if (Gpio.CycleCount < cycle) Gpio.CycleCount = cycle;
     }
 
+    bool AllAsleep
+    {
+        get
+        {
+            for (int c = 0; 2 > c; ++c)
+                if (!(1 == c && core1Held) && (!Cores[c].Sleeping || Cores[c].InterruptPending)) return false;
+            return true;
+        }
+    }
+
+    /// <summary>The picoseconds for which every core sleeps on, unless a pin's level wakes one; 0 while a core is awake or a
+    /// peripheral works.</summary>
+    public ulong SleepPicoseconds
+    {
+        get
+        {
+            if (Execution.Halted || !AllAsleep || Peripherals.Active) return 0;
+            UpdateInterruptLines();
+            if (!AllAsleep) return 0;
+            return Math.Min(ChipDeadlinePicoseconds() ?? IdleLimitPicoseconds, IdleLimitPicoseconds);
+        }
+    }
+
     /// <summary>Runs each core for one turn (or, with both asleep, skips ahead) and advances time. Returns the
     /// picoseconds that passed.</summary>
     public ulong RunRound()
@@ -431,9 +454,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         }
         ulong sysHz = Math.Max(1, Clocks.SysHz);
         UpdateInterruptLines();
-        bool allAsleep = true;
-        for (int c = 0; 2 > c; ++c)
-            if (!(1 == c && core1Held) && (!Cores[c].Sleeping || Cores[c].InterruptPending)) allAsleep = false;
+        bool allAsleep = AllAsleep;
         ulong elapsed;
         if (allAsleep)
         {
@@ -567,8 +588,6 @@ public sealed class Rp2040Chip : IArmDebugTarget
         return elapsed;
     }
 
-    /// <summary>Picoseconds until the timer's next alarm or, with RTC_IRQ enabled, the RTC's next second, or null.
-    /// </summary>
     /// <summary>The time, in picoseconds since power-on, by which a round in which every core sleeps must end, for
     /// something outside the chip that acts then (a part of the circuit the board is wired into); null for none.
     /// </summary>
@@ -582,6 +601,8 @@ public sealed class Rp2040Chip : IArmDebugTarget
         return chip is ulong c ? Math.Min(c, after) : after;
     }
 
+    /// <summary>Picoseconds until the timer's next alarm or, with RTC_IRQ enabled, the RTC's next second, or null.
+    /// </summary>
     ulong? ChipDeadlinePicoseconds()
     {
         ulong? timer = TimerAlarmPicoseconds();

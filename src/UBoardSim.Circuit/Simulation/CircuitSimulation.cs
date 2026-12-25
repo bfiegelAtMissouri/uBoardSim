@@ -369,6 +369,24 @@ public sealed partial class CircuitSimulation
         }
     }
 
+    /// <summary>The least time a board runs past the others in its turn, about what an awake board's round takes. Without it, boards
+    /// that all sleep would pass each other a picosecond at a time.</summary>
+    private const double ShortestTurnSeconds = 1e-7;
+
+    /// <summary>The time before which no microcontroller of the design does anything: 0 while one works.</summary>
+    private double AllSleepUntil()
+    {
+        if (0 < boards.Count) return 0;
+        double until = double.MaxValue;
+        foreach (var round in roundBoards)
+        {
+            double sleeps = round.SleepsUntil;
+            if (sleeps <= round.TimeSeconds) return 0;
+            until = Math.Min(until, sleeps);
+        }
+        return until;
+    }
+
     /// <summary>
     /// Runs several microcontrollers (see the class summary): the one furthest behind runs until it passes the next
     /// one, the next timer, the next capacitor step, or the end; then the one furthest behind runs, and so on.
@@ -435,7 +453,9 @@ public sealed partial class CircuitSimulation
                 ownTime = end;
                 return;
             }
-            double limit = Math.Min(second, end);
+            double limit = second;
+            if (first + ShortestTurnSeconds > second) limit = Math.Max(first + ShortestTurnSeconds, null != behindRound ? AllSleepUntil() : 0);
+            limit = Math.Min(limit, end);
             if (timers.TryPeek(out _, out double due))
             {
                 limit = Math.Min(limit, due);

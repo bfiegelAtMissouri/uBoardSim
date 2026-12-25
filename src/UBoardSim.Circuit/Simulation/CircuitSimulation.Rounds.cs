@@ -24,6 +24,9 @@ public sealed partial class CircuitSimulation
         /// <summary>The board's time since the design powered on, in seconds.</summary>
         public abstract double TimeSeconds { get; }
 
+        /// <summary>The time up to which the board sleeps on, unless something outside wakes it: its own time while it works.</summary>
+        public virtual double SleepsUntil => TimeSeconds;
+
         /// <summary>True while a debugger holds the chip halted.</summary>
         public abstract bool Halted { get; }
 

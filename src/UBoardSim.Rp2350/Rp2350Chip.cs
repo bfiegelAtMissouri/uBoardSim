@@ -602,6 +602,19 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
 
     bool fifoEventsConnected;
 
+    /// <summary>The picoseconds for which every core sleeps on, unless a pin's level wakes one; 0 while a core is awake or a
+    /// peripheral works.</summary>
+    public ulong SleepPicoseconds
+    {
+        get
+        {
+            if (Execution.Halted || !Asleep(0) || !Asleep(1) || Peripherals.Active) return 0;
+            UpdateInterruptLines();
+            if (!Asleep(0) || !Asleep(1)) return 0;
+            return Math.Min(ChipDeadlinePicoseconds() ?? IdleLimitPicoseconds, IdleLimitPicoseconds);
+        }
+    }
+
     /// <summary>Runs each core for one turn (or, with both asleep, skips ahead) and advances time. Returns the
     /// picoseconds that passed.</summary>
     public ulong RunRound()
@@ -746,8 +759,6 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
 
     ulong XoscHz => Xosc.Hertz;
 
-    /// <summary>Picoseconds until a timer's next alarm (the always-on timer's too, with its interrupt enabled), or
-    /// null.</summary>
     /// <summary>The time, in picoseconds since power-on, by which a round in which every core sleeps must end, for
     /// something outside the chip that acts then (a part of the circuit the board is wired into); null for none.
     /// </summary>
@@ -761,6 +772,8 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         return chip is ulong c ? Math.Min(c, after) : after;
     }
 
+    /// <summary>Picoseconds until a timer's next alarm (the always-on timer's too, with its interrupt enabled), or
+    /// null.</summary>
     ulong? ChipDeadlinePicoseconds()
     {
         ulong refHz = Clocks.ReferenceHz;

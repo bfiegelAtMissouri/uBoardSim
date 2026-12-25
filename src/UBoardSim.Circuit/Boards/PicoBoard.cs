@@ -95,6 +95,9 @@ public sealed class PicoBoard
     /// </summary>
     public event Action<int, bool>? PinChanged;
 
+    /// <summary>Called when the pad of a pin in <see cref="WatchedPins"/> starts or stops driving it and its level stays.</summary>
+    public event Action<int>? PadChanged;
+
     ulong watchedPins;
 
     /// <summary>The pins (bit n for GPn) whose level changes <see cref="PinChanged"/> reports.</summary>
@@ -210,6 +213,9 @@ public sealed class PicoBoard
             else rp2350!.OutsideDeadlinePicoseconds = value;
         }
     }
+
+    /// <summary>The picoseconds for which the chip sleeps on, unless a pin's level wakes it; 0 while it works.</summary>
+    public ulong SleepPicoseconds => 0 < typed.Count || ResetCount != resetsSeen ? 0 : rp2040?.SleepPicoseconds ?? rp2350!.SleepPicoseconds;
 
     /// <summary>Runs one round of the chip (each core for a turn of up to <c>Quantum</c> cycles, or every core asleep
     /// until its next event, <see cref="OutsideDeadlinePicoseconds"/> at the latest).</summary>
@@ -344,15 +350,21 @@ public sealed class PicoBoard
             uint function = Pins.Function(0);
             if (6 <= function && 8 >= function) gp0Decoder.Level(level, Pins.CycleCount, SystemHz);
         };
+        Action<int> pad = pin =>
+        {
+            if (0 != (watchedPins & (1UL << pin))) PadChanged?.Invoke(pin);
+        };
         if (null != rp2040)
         {
             rp2040.Gpio.PinWatchMask = 1 | watchedPins;
             rp2040.Gpio.PinChanged = watch;
+            rp2040.Gpio.PadChanged = pad;
         }
         else
         {
             rp2350!.Gpio.PinWatchMask = 1 | watchedPins;
             rp2350.Gpio.PinChanged = watch;
+            rp2350.Gpio.PadChanged = pad;
         }
     }
 }

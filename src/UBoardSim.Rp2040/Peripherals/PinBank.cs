@@ -48,12 +48,37 @@ public interface IPinBank
     /// <summary>The cycle of the last input change recorded.</summary>
     ulong LastInputChange { get; }
 
-    /// <summary>The pins that a block counts the changes of as they happen, added to <see cref="WatchedPins"/>.</summary>
-    ulong CountedPins { get; set; }
+    /// <summary>Has <paramref name="changed"/> called, as of cycle <see cref="CycleCount"/>, when the inputs of pins in
+    /// <paramref name="mask"/> may have changed, and adds them to <see cref="WatchedPins"/>. Each watcher has one such call; none with
+    /// an empty mask.</summary>
+    void Watch(object watcher, ulong mask, Action changed);
+}
 
-    /// <summary>Called, as of cycle <see cref="CycleCount"/>, when the inputs of pins in <see cref="CountedPins"/> may have
-    /// changed.</summary>
-    Action? CountedPinsChanged { get; set; }
+/// <summary>The blocks that follow pins as they change (<see cref="IPinBank.Watch"/>).</summary>
+public sealed class PinWatchers
+{
+    (object Watcher, ulong Mask, Action Changed)[] entries = [];
+
+    /// <summary>The pins that any block follows.</summary>
+    public ulong Mask { get; private set; }
+
+    public void Set(object watcher, ulong mask, Action changed)
+    {
+        foreach (var entry in entries)
+            if (ReferenceEquals(watcher, entry.Watcher) && mask == entry.Mask) return;
+        if (0 == mask && Array.TrueForAll(entries, entry => !ReferenceEquals(watcher, entry.Watcher))) return;
+        // A new array, since a watcher may be called while another changes its pins.
+        var others = entries.Where(entry => !ReferenceEquals(watcher, entry.Watcher));
+        entries = [.. 0 == mask ? others : others.Append((watcher, mask, changed))];
+        Mask = entries.Aggregate(0UL, (all, entry) => all | entry.Mask);
+    }
+
+    public void Notify(ulong mask)
+    {
+        if (0 == (mask & Mask)) return;
+        foreach (var entry in entries)
+            if (0 != (mask & entry.Mask)) entry.Changed();
+    }
 }
 
 /// <summary>

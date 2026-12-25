@@ -133,19 +133,31 @@ public sealed class PeripheralSet
     {
         bool Has(int bit) => 0 != (blocks & (1u << bit));
         if (Has(resetBits.Dma)) Dma = new Dma(dmaBus, rp2350, arbiter) { DreqLevel = DreqLevel, DreqLevelNeeded = DreqLevelNeeded, CoreCycle = CoreTime, DreqCycle = dreq => ChipDreqCycle?.Invoke(dreq) ?? 0 };
-        if (Has(resetBits.Pwm)) Pwm = new Pwm(pins, rp2350) { Dreq = Dma, Cycle = () => AccessCycle };
+        if (Has(resetBits.Pwm))
+        {
+            if (null != Pwm) pins.Watch(Pwm, 0, () => { });
+            Pwm = new Pwm(pins, rp2350) { Dreq = Dma, Cycle = () => AccessCycle };
+        }
         if (Has(resetBits.Adc))
             Adc = new Adc(pins, rp2350, adcBasePin, Connections.AdcVoltages.Length, Connections.AdcVoltages)
             {
                 TemperatureCelsius = Connections.TemperatureCelsius,
             };
-        if (Has(resetBits.Spi0)) Spi[0] = new Spi(0, rp2350, Connections.Spi[0], pins);
-        if (Has(resetBits.Spi1)) Spi[1] = new Spi(1, rp2350, Connections.Spi[1], pins);
+        for (int i = 0; 2 > i; ++i)
+        {
+            if (!Has(0 == i ? resetBits.Spi0 : resetBits.Spi1)) continue;
+            if (null != Spi[i]) pins.Watch(Spi[i], 0, () => { });
+            Spi[i] = new Spi(i, rp2350, Connections.Spi[i], pins);
+        }
         for (int i = 0; 2 > i; ++i)
         {
             if (!Has(0 == i ? resetBits.I2c0 : resetBits.I2c1)) continue;
-            if (null != I2c[i]) I2c[i].Bus = new I2cBus();
-            I2c[i] = new I2c(i, rp2350) { Bus = Connections.I2c[i] };
+            if (null != I2c[i])
+            {
+                I2c[i].Bus = new I2cBus();
+                pins.Watch(I2c[i], 0, () => { });
+            }
+            I2c[i] = new I2c(i, rp2350, pins) { Bus = Connections.I2c[i] };
         }
         bool pioRebuilt = false;
         for (int i = 0; Pio.Length > i; ++i)
@@ -320,7 +332,7 @@ public sealed class PeripheralSet
             foreach (var spi in Spi)
                 if (spi.Busy || spi.TimingReceive) return true;
             foreach (var i2c in I2c)
-                if (i2c.Busy) return true;
+                if (i2c.Busy || i2c.BusyOnWires) return true;
             foreach (var uart in uarts)
                 if (uart.Active) return true;
             return Adc.Busy || Pwm.Busy || Pwm.SamplesInput || Connections.UsbHost.Busy;
@@ -360,7 +372,7 @@ public sealed class PeripheralSet
         if (paced && !fifoPaced) fifoTurn = 1;
         fifoPaced = paced;
         bool pinTurns = spiShifting && pioRunning;
-        ulong freeTurn = Pwm.SamplesInput || uarts[0].Active || uarts[1].Active ? InputSampleCycles : systemCycles;
+        ulong freeTurn = Pwm.SamplesInput || uarts[0].Active || uarts[1].Active || I2c[0].BusyOnWires || I2c[1].BusyOnWires ? InputSampleCycles : systemCycles;
         ulong chunk = pinTurns ? PinTurnCycles : paced ? fifoTurn : freeTurn;
         ulong cycles;
         for (ulong done = 0; systemCycles > done; done += cycles)
@@ -384,8 +396,8 @@ public sealed class PeripheralSet
             if (0 == (inReset & (1u << resetBits.Spi0))) Spi[0].Tick(peripheralCycles, firstCycle + done, ratio);
             if (0 == (inReset & (1u << resetBits.Spi1))) Spi[1].Tick(peripheralCycles, firstCycle + done, ratio);
             I2c[0].SystemHz = I2c[1].SystemHz = systemHz;
-            if (0 == (inReset & (1u << resetBits.I2c0))) I2c[0].Tick(cycles);
-            if (0 == (inReset & (1u << resetBits.I2c1))) I2c[1].Tick(cycles);
+            if (0 == (inReset & (1u << resetBits.I2c0))) I2c[0].Tick(cycles, firstCycle + done);
+            if (0 == (inReset & (1u << resetBits.I2c1))) I2c[1].Tick(cycles, firstCycle + done);
             if (0 == (inReset & (1u << resetBits.Pwm))) Pwm.Tick(cycles, firstCycle + done);
             UInt128 adcTotal = (UInt128)cycles * adcHz + adcRemainder;
             ulong adcCycles = (ulong)(adcTotal / systemHz);

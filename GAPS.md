@@ -485,11 +485,13 @@ and RP-1, RP-3, RP-4, RP-6, RP-8, RP-9, and RP-13 by a second program (tools/mea
   each SCL period is LCNT + 1 cycles low, the rise, and HCNT + SPKLEN + 7 cycles high, and STOP_DET follows SDA's rise
   at the STOP by 2 SPKLEN + 10 cycles. At 125 MHz that is 14053 cycles at 100 kHz and 3860 at 400 kHz, which leaves 5377
   and 604 cycles of software in the Pico's times. The first write runs on a cold XIP cache, whose misses (RP-1) are most
-  of the 5377. The simulator gives 19067 and 4612 cycles; the difference has not been traced on the Pico itself. Every
-  bus is taken to have only the pads' pull-ups. The SDA and SCL pins are not driven (the reference's I2C entry); 10-bit
-  addressing, general calls, IC_SLV_DATA_NACK_ONLY, MASTER_ON_HOLD, spike suppression, and SDA_HOLD and SDA_SETUP timing
-  are not modeled. After an abort the transmit FIFO accepts commands again at once, where the hardware holds it flushed
-  until IC_CLR_TX_ABRT is read. IC_TAR and the SCL counts take writes while the controller is enabled; the headers allow
+  of the 5377. The simulator gives 19067 and 4612 cycles; the difference has not been traced on the Pico itself. While
+  something in the circuit drives the pins, the block works them bit by bit (I2c.Lines.cs), as a controller with those times
+  and as a target: 10-bit addresses, general calls, arbitration, clock stretching, SDA_HOLD, SDA_SETUP, IC_SLV_DATA_NACK_ONLY,
+  the full FIFO's hold, and the user's abort follow the data sheets, unmeasured. On the wires a line rises at once, so
+  SCL is faster there than with a real bus's capacitance (by the 250 ns of the pads' pull-ups at most, less with a module's own
+  resistors); without wires the bus passes whole bytes and takes the pads' pull-ups' rise. Not modeled: spike suppression (the
+  delay it adds is), the START byte, SMBus, and the SDA stuck-at recovery. IC_TAR and the SCL counts take writes while the controller is enabled; the headers allow
   them only while IC_ENABLE[0] is 0.
 - **RP-14. ADC.** Free-running conversions were measured on a Pico 2 W (tools/measurements/rp2350_shared): they follow
   one another every 96 cycles with DIV 0, and otherwise start at the ticks of a timer whose mean period is 1 + INT +

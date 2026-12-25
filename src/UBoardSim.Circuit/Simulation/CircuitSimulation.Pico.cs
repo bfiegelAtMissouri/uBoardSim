@@ -73,6 +73,8 @@ public sealed partial class CircuitSimulation
         /// <summary>The time of the last round, or of an edge on a pin after it, within the round that runs.</summary>
         public override double TimeSeconds => inEdge ? lastEdge : Math.Max(RoundTime, lastEdge);
 
+        public override double SleepsUntil => held ? double.MaxValue : TimeSeconds + Board.SleepPicoseconds / 1e12;
+
         public override bool Halted => Board.Halted;
 
         public override void PowerOn()
@@ -93,7 +95,11 @@ public sealed partial class CircuitSimulation
                 wired[gpio] = driver;
                 mask |= 1UL << gpio;
             }
-            Board.PinChanged += (gpio, _) =>
+            Board.PinChanged += (gpio, _) => Follow(gpio);
+            Board.PadChanged += Follow;
+            Board.WatchedPins = mask;
+
+            void Follow(int gpio)
             {
                 if (held || !running || wired[gpio] is not { } driver) return;
                 ulong cycle = Board.PinChangeCycle;
@@ -101,8 +107,7 @@ public sealed partial class CircuitSimulation
                 (lastEdge, inEdge) = (Math.Max(lastEdge, time), true);
                 UpdatePin(gpio, driver);
                 inEdge = false;
-            };
-            Board.WatchedPins = mask;
+            }
         }
 
         private bool running, inEdge;
