@@ -71,7 +71,8 @@ bus keeper; the net reaches the pin through the RP2040 datasheet's thresholds (l
 Serial Monitor shows what the board sends over its USB serial port (Arduino's Serial) and UART0 (the Pico SDK's
 default console), and sends to both; Run > Press Reset resets the chip. The board runs a round of its chip at a time
 (64 cycles of each core, or every core asleep until its next event) in turns with the design's other
-microcontrollers and parts, so its pins change on the round boundaries, within about half a microsecond. GP23 to GP25
+microcontrollers and parts. An output changes its net at its own cycle of the round, so SPI, PIO programs (NeoPixels), and PWM have their real
+edges, and a part's answer is there before the next edge; another microcontroller sees them at its next turn. GP23 to GP25
 and GP29 are the board's own (the regulator's mode, VBUS sense, the LED, and VSYS / 3), and the LED on GP25 lights on
 the drawing. BOOTSEL is held while the mouse button is down on it, or, with Shift, until the next click; programs can read it, but
 holding it through a reset does not give the board its USB drive.
@@ -466,7 +467,7 @@ potentiometer's first slider.
 | Relay module | With 4 V or more on VCC, IN above 2.5 V (or below it, active low) joins COM to NO; otherwise COM joins NC. |
 | DPDT relay | A 178 Ω coil that pulls in at 3.75 V across it and drops out below 0.5 V. |
 | Quartz crystal | For a bare RP2040's or RP2350's XIN and XOUT, 1 to 50 MHz (12 MHz at first). It does nothing on another chip. |
-| W25Q SPI flash memory | Winbond's 8-pin flash of 1 to 16 MB, for a bare RP2040's or RP2350's QSPI pins. It does not answer on another chip's SPI pins. |
+| W25Q SPI flash memory | Winbond's 8-pin flash of 1 to 16 MB (W25QxxJV-IQ: QE is set, so /WP and /HOLD do nothing). On a bare RP2040's or RP2350's QSPI pins it holds that chip's program. On any other pins it answers SPI: read (03h, 0Bh), page program, sector, block, and chip erase, the status registers, the IDs, power-down, and reset. Programs and erases take their time, BUSY showing it, and the data stays from one run to the next. It answers with 2.7 V or more on VCC; more than 4.6 V is reported. 5 V signals work here but would damage a real one. |
 | USB connector breakout | 5 V on VBUS, and D+ and D- for a bare RP2040's or RP2350's USB. A click on it pulls the cable out (VBUS is then 0 V) or plugs it in, also while the design runs. |
 | Lithium polymer battery | One cell behind 0.15 Ω: 3.27 V empty, 3.82 V half full, and 4.2 V full. The charge is a setting, which a run does not change. In a design with no other ground, the first battery's − terminal is ground. |
 | AP2112K-3.3 regulator (virtual DIP) | 3.3 V to 600 mA, 0.42 Ω from VIN to VOUT when VIN is too low, and 50 mA into a short. EN turns it on at 1.5 V and off at 0.4 V, with 3 MΩ to GND. Off, or with VIN below 2.5 V, it discharges VOUT through 60 Ω. |

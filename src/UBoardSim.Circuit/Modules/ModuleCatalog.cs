@@ -307,9 +307,10 @@ public static class ModuleCatalog
             new(DipPart(Simulation.CircuitSimulation.QspiFlashChip, "W25Q SPI flash memory", Timing, 3,
                     ["/CS", "DO", "/WP", "GND", "DI", "CLK", "/HOLD", "VCC"], "W25Q"),
                 [],
-                "Winbond's serial flash, where a bare RP2040 or RP2350 keeps its program. Wire /CS to QSPI_SS, CLK to QSPI_SCLK, DI to QSPI_SD0, DO to " +
+                "Winbond's serial flash, on any microcontroller's SPI pins: /CS to a digital pin, CLK to SCK, DI to MOSI, DO to MISO. A bare " +
+                "RP2040 or RP2350 keeps its program in one: wire /CS to QSPI_SS, CLK to QSPI_SCLK, DI to QSPI_SD0, DO to " +
                 "QSPI_SD1, /WP to QSPI_SD2, and /HOLD to QSPI_SD3, VCC to 3.3 V, and GND to GND. The program you load for the microcontroller " +
-                "goes into this chip. It works on those QSPI pins only, not yet on another microcontroller's SPI pins.")
+                "goes into this chip then. More than 4.6 V on VCC damages a real one, and so do 5 V signals: an Uno needs a level shifter.")
             {
                 Settings = new Dictionary<string, object> { [Simulation.CircuitSimulation.FlashMegabytesParam] = 4.0 },
             },

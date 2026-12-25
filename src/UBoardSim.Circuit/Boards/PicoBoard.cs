@@ -154,7 +154,7 @@ public sealed class PicoBoard
 
     IPinBank Pins => null != rp2040 ? rp2040.Gpio : rp2350!.Gpio;
 
-    ulong SystemHz => null != rp2040 ? rp2040.Clocks.SysHz : rp2350!.Clocks.SystemHz;
+    public ulong SystemHz => null != rp2040 ? rp2040.Clocks.SysHz : rp2350!.Clocks.SystemHz;
 
     /// <summary>Emulated time since power-on, in seconds.</summary>
     public double Seconds => (null != rp2040 ? rp2040.TimePicoseconds : rp2350!.TimePicoseconds) / 1e12;
@@ -187,6 +187,12 @@ public sealed class PicoBoard
     /// <summary>True while a debugger holds the cores halted: <see cref="Run"/> runs neither core, while time and the
     /// peripherals go on.</summary>
     public bool Halted => DebugTarget.Execution.Halted;
+
+    /// <summary>The cycles of clk_sys since power-on, as of the last round.</summary>
+    public ulong SystemCycles => null != rp2040 ? rp2040.SystemCycles : rp2350!.SystemCycles;
+
+    /// <summary>The cycle of clk_sys that the pin change under way belongs to.</summary>
+    public ulong PinChangeCycle => Pins.CycleCount;
 
     /// <summary>Emulated time since power-on, in picoseconds.</summary>
     public ulong Picoseconds => null != rp2040 ? rp2040.TimePicoseconds : rp2350!.TimePicoseconds;

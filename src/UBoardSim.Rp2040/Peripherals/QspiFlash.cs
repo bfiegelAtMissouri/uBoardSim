@@ -8,7 +8,8 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// <summary>
 /// A Winbond W25Q16JV-style SPI flash, as the Raspberry Pi Pico carries: read (03h), fast read (0Bh), the status
 /// registers (05h, 35h, 15h, 01h, 31h), write enable and disable, page program (02h), sector, block, and chip erase,
-/// JEDEC ID (9Fh), unique ID (4Bh), and device ID (90h, ABh). Other commands are ignored. With
+/// JEDEC ID (9Fh), unique ID (4Bh), device ID (90h, ABh), power-down and release (B9h, ABh), and reset (66h then 99h).
+/// Other commands are ignored. With
 /// <see cref="TimePicoseconds"/> set, a program, erase, or status register write keeps status BUSY set for its
 /// duration and clears WEL when it ends, and the flash ignores every command but the status reads while BUSY;
 /// without it they finish at once.
@@ -18,7 +19,7 @@ public sealed class QspiFlash(int size = 2 << 20)
     public byte[] Data { get; } = Enumerable.Repeat((byte)0xFF, size).ToArray();
 
     byte status1, status2 = 0x02, status3 = 0x60;
-    bool selected;
+    bool selected, poweredDown, resetEnabled;
     int command = -1;
     int count;
     uint address;
@@ -81,6 +82,23 @@ public sealed class QspiFlash(int size = 2 << 20)
         operating = true;
     }
 
+    /// <summary>Whether a command is under way: from <see cref="Select"/> to <see cref="Deselect"/>.</summary>
+    public bool Selected => selected;
+
+    /// <summary>What a loss of power does: the command and any program or erase end, and the volatile bits clear.</summary>
+    public void PowerOff()
+    {
+        selected = false;
+        Reset();
+    }
+
+    void Reset()
+    {
+        command = -1;
+        status1 &= 0xFC;
+        operating = poweredDown = resetEnabled = false;
+    }
+
     public void Select()
     {
         if (selected || !Connected) return;
@@ -97,6 +115,14 @@ public sealed class QspiFlash(int size = 2 << 20)
         if (!selected) return;
         selected = false;
         if (0 > command) return;
+        bool reset = resetEnabled && 0x99 == command && 0 == count;
+        resetEnabled = 0x66 == command && 0 == count;
+        if (reset)
+        {
+            Reset();
+            return;
+        }
+        if (0xB9 == command || 0xAB == command) poweredDown = 0xB9 == command;
         if (!WriteEnabled)
         {
             command = -1;
@@ -132,18 +158,49 @@ public sealed class QspiFlash(int size = 2 << 20)
         StartOperation(picoseconds);
     }
 
-    /// <summary>Shifts one byte in and returns the byte shifted out at the same time.</summary>
+    /// <summary>The byte the flash shifts out next, or null while it does not drive its output. Reading it changes nothing.</summary>
+    public byte? Outgoing
+    {
+        get
+        {
+            if (!selected || !Connected || 0 > command) return null;
+            switch (command)
+            {
+                case 0x03: return 3 <= count ? Data[address % (uint)Data.Length] : null;
+                case 0x0B: return 4 <= count ? Data[address % (uint)Data.Length] : null;
+                case 0x05: return Busy ? (byte)(status1 | 1) : status1;
+                case 0x35: return status2;
+                case 0x15: return status3;
+                case 0x9F: return count switch { 0 => 0xEF, 1 => 0x40, 2 => CapacityCode, _ => null };
+                case 0x4B: return 4 <= count && 12 > count ? UniqueId[count - 4] : null;
+                case 0x90: return 3 > count ? null : 0 == (count - 3) % 2 ? (byte)0xEF : (byte)(CapacityCode - 1);
+                case 0xAB: return 3 > count ? null : (byte)(CapacityCode - 1);
+                default: return null;
+            }
+        }
+    }
+
+    /// <summary>Shifts one byte in and returns the byte shifted out at the same time, 0xFF when the flash drives nothing.</summary>
     public byte Exchange(byte input)
     {
-        if (!selected || !Connected) return 0xFF;
+        byte output = Outgoing ?? 0xFF;
+        Receive(input);
+        return output;
+    }
+
+    /// <summary>Takes one byte shifted in.</summary>
+    public void Receive(byte input)
+    {
+        if (!selected || !Connected) return;
         if (0 > command)
         {
             count = 0;
-            // While BUSY the flash takes only the status reads; it ignores the rest of a command it ignores.
-            if (Busy && 0x05 != input && 0x35 != input && 0x15 != input)
+            // While BUSY the flash takes only the status reads, and in power-down only the release; it ignores the rest of a
+            // command it ignores.
+            if ((poweredDown && 0xAB != input) || (Busy && 0x05 != input && 0x35 != input && 0x15 != input))
             {
                 command = IgnoredCommand;
-                return 0xFF;
+                return;
             }
             command = input;
             switch (input)
@@ -154,50 +211,32 @@ public sealed class QspiFlash(int size = 2 << 20)
                     writeCommand = true;
                     break;
             }
-            return 0xFF;
+            return;
         }
         int index = count++;
         switch (command)
         {
-            case 0x03:
-            case 0x0B:
-            {
-                if (3 > index)
-                {
-                    address = (address << 8) | input;
-                    return 0xFF;
-                }
-                if (0x0B == command && 3 == index) return 0xFF;
-                byte value = Data[address % (uint)Data.Length];
-                ++address;
-                return value;
-            }
-            case 0x05: return Busy ? (byte)(status1 | 1) : status1;
-            case 0x35: return status2;
-            case 0x15: return status3;
+            case 0x03: case 0x0B:
+                if (3 > index) address = (address << 8) | input;
+                else if (0x03 == command || 3 < index) ++address;
+                break;
             case 0x01: case 0x31:
                 statusWrite.Add(input);
-                return 0xFF;
+                break;
             case 0x02:
                 if (3 > index)
                 {
                     address = (address << 8) | input;
-                    return 0xFF;
                 }
-                if (WriteEnabled)
+                else if (WriteEnabled)
                 {
                     uint target = (address & ~0xFFu) | ((address + (uint)(index - 3)) & 0xFF);
                     if (target < Data.Length) Data[target] &= input;
                 }
-                return 0xFF;
+                break;
             case 0x20: case 0x52: case 0xD8:
                 if (3 > index) address = (address << 8) | input;
-                return 0xFF;
-            case 0x9F: return index switch { 0 => 0xEF, 1 => 0x40, 2 => CapacityCode, _ => 0xFF };
-            case 0x4B: return 4 <= index && 12 > index ? UniqueId[index - 4] : (byte)0xFF;
-            case 0x90: return 3 > index ? (byte)0xFF : 0 == (index - 3) % 2 ? (byte)0xEF : (byte)(CapacityCode - 1);
-            case 0xAB: return 3 > index ? (byte)0xFF : (byte)(CapacityCode - 1);
-            default: return 0xFF;
+                break;
         }
     }
 

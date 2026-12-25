@@ -64,10 +64,14 @@ public sealed partial class CircuitSimulation
 
         private readonly PicoBoard.PadDrive?[] applied = new PicoBoard.PadDrive?[PicoBoard.GpioPins];
         private ulong origin;
-        private double heldSeconds;
+        private double heldSeconds, roundStart, lastEdge;
+        private ulong roundStartCycle;
         private bool held;
 
-        public override double TimeSeconds => (Board.Picoseconds - origin) / 1e12 + heldSeconds;
+        private double RoundTime => (Board.Picoseconds - origin) / 1e12 + heldSeconds;
+
+        /// <summary>The time of the last round, or of an edge on a pin after it, within the round that runs.</summary>
+        public override double TimeSeconds => inEdge ? lastEdge : Math.Max(RoundTime, lastEdge);
 
         public override bool Halted => Board.Halted;
 
@@ -75,9 +79,33 @@ public sealed partial class CircuitSimulation
         {
             Board.Reset();
             origin = Board.Picoseconds;
-            heldSeconds = 0;
+            heldSeconds = lastEdge = 0;
             UpdatePins();
         }
+
+        /// <summary>Has each wired pin's net follow its pad at once, at the edge's own time in the round, as SPI and PIO outputs need.</summary>
+        public void FollowEdges()
+        {
+            var wired = new Driver?[PicoBoard.GpioPins];
+            ulong mask = 0;
+            foreach (var (gpio, driver) in WiredPins)
+            {
+                wired[gpio] = driver;
+                mask |= 1UL << gpio;
+            }
+            Board.PinChanged += (gpio, _) =>
+            {
+                if (held || !running || wired[gpio] is not { } driver) return;
+                ulong cycle = Board.PinChangeCycle;
+                double time = roundStart + (roundStartCycle < cycle ? (cycle - roundStartCycle) / (double)Board.SystemHz : 0);
+                (lastEdge, inEdge) = (Math.Max(lastEdge, time), true);
+                UpdatePin(gpio, driver);
+                inEdge = false;
+            };
+            Board.WatchedPins = mask;
+        }
+
+        private bool running, inEdge;
 
         /// <summary>Whether RUN is held low or the supply is missing: the chip is in reset, its pads at their reset settings, and
         /// starts again when this ends.</summary>
@@ -119,7 +147,9 @@ public sealed partial class CircuitSimulation
                     return;
                 }
                 Board.OutsideDeadlinePicoseconds = origin + (ulong)Math.Max(0, (Limit - heldSeconds) * 1e12);
+                (roundStart, roundStartCycle, running) = (RoundTime, Board.SystemCycles, true);
                 Board.RunRound();
+                running = false;
                 UpdatePins();
                 RoundEnded?.Invoke();
                 if (Board.Halted)
@@ -135,39 +165,44 @@ public sealed partial class CircuitSimulation
         {
             foreach (var (gpio, driver) in WiredPins)
             {
-                if (!Powered)
-                {
-                    driver.Release();
-                    continue;
-                }
-                var pad = Board.Pad(gpio);
-                bool keeper = pad is { Enable: false, PullUp: true, PullDown: true };
-                if (!keeper && applied[gpio] == pad)
-                {
-                    continue;
-                }
-                applied[gpio] = pad;
-                if (pad.Enable)
-                {
-                    driver.Drive(pad.Output ? IoVolts : 0, RpOutputOhms(pad.Milliamps));
-                }
-                else if (keeper)
-                {
-                    // Both pulls on: a bus keeper, which holds the level the pin has.
-                    driver.Drive(Board.Level(gpio) ? IoVolts : 0, RpPullOhms);
-                }
-                else if (pad.PullUp)
-                {
-                    driver.Drive(IoVolts, RpPullOhms);
-                }
-                else if (pad.PullDown)
-                {
-                    driver.Drive(0, RpPullOhms);
-                }
-                else
-                {
-                    driver.Release();
-                }
+                UpdatePin(gpio, driver);
+            }
+        }
+
+        private void UpdatePin(int gpio, Driver driver)
+        {
+            if (!Powered)
+            {
+                driver.Release();
+                return;
+            }
+            var pad = Board.Pad(gpio);
+            bool keeper = pad is { Enable: false, PullUp: true, PullDown: true };
+            if (!keeper && applied[gpio] == pad)
+            {
+                return;
+            }
+            applied[gpio] = pad;
+            if (pad.Enable)
+            {
+                driver.Drive(pad.Output ? IoVolts : 0, RpOutputOhms(pad.Milliamps));
+            }
+            else if (keeper)
+            {
+                // Both pulls on: a bus keeper, which holds the level the pin has.
+                driver.Drive(Board.Level(gpio) ? IoVolts : 0, RpPullOhms);
+            }
+            else if (pad.PullUp)
+            {
+                driver.Drive(IoVolts, RpPullOhms);
+            }
+            else if (pad.PullDown)
+            {
+                driver.Drive(0, RpPullOhms);
+            }
+            else
+            {
+                driver.Release();
             }
         }
     }
@@ -276,6 +311,7 @@ public sealed partial class CircuitSimulation
                 analogUpdates.Add(() => board.SetAdcVoltage(channel, node.Volts));
             }
         }
+        pico.FollowEdges();
         // RUN: the chip's pull-up (the RP2040 datasheet's RUN pin has one), and the line held low from outside holding
         // the chip in reset.
         var run = NodeOf(new PinRef(part.Id, "RUN"));

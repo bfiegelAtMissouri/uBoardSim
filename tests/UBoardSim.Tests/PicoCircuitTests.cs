@@ -137,4 +137,71 @@ public class PicoCircuitTests
         Assert.InRange(int.Parse(first[0]), 1236, 1246);
         Assert.InRange(long.Parse(second[1]) - long.Parse(first[1]), 199, 201);
     }
+
+    [Fact(DisplayName = "Pico: pico-examples' spi_flash erases, programs, and reads a W25Q flash on SPI0's pins")]
+    public void SerialFlash()
+    {
+        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_RP2040_ROM"), programs = Environment.GetEnvironmentVariable("UBOARDSIM_RP2040_PROGRAMS");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_RP2040_ROM does not name the boot ROM image.");
+        string program = Path.Combine(programs ?? "", "spi_flash.uf2");
+        Assert.SkipUnless(File.Exists(program), "UBOARDSIM_RP2040_PROGRAMS does not name a folder with spi_flash.uf2.");
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "pico", Type = PicoParts.Pico });
+        project.Parts.Add(new PartInstance { Id = "flash", Type = CircuitSimulation.QspiFlashChip, X = 100 });
+        foreach (var (pin, to) in new[] { ("VCC", "3V3"), ("GND", "GND"), ("DO", "GP16"), ("/CS", "GP17"), ("CLK", "GP18"), ("DI", "GP19") })
+        {
+            project.Wires.Add(new Wire { From = $"flash.{pin}", To = $"pico.{to}" });
+        }
+        byte[] romImage = File.ReadAllBytes(rom!);
+        var simulation = new CircuitSimulation(project, Library, picoRom: _ => romImage,
+            binaryPrograms: new Dictionary<string, byte[]> { ["pico"] = File.ReadAllBytes(program) });
+        Assert.Empty(simulation.Warnings);
+        var lines = new List<string>();
+        simulation.Terminal!.LineReceived += lines.Add;
+        simulation.PowerOn();
+        simulation.RunMilliseconds(330);
+        const int linesInPage = 16;
+        var pages = lines.Where(line => 3 * linesInPage - 1 == line.Trim().Length).Select(line => line.Trim()).Chunk(linesInPage).ToList();
+        Assert.Equal(3, pages.Count);
+        string erased = string.Join(' ', Enumerable.Repeat("ff", linesInPage));
+        Assert.All(pages[0].Concat(pages[2]), line => Assert.Equal(erased, line));
+        Assert.Equal(string.Join(' ', Enumerable.Range(0, 256).Select(value => $"{value:x2}")), string.Join(' ', pages[1]));
+    }
+
+    [Fact(DisplayName = "Pico: pico-examples' pio_ws2812 lights 16 WS2812 LEDs in its patterns' colors, its PIO's pulses read by their widths")]
+    public void Pixels()
+    {
+        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_RP2040_ROM"), programs = Environment.GetEnvironmentVariable("UBOARDSIM_RP2040_PROGRAMS");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_RP2040_ROM does not name the boot ROM image.");
+        string program = Path.Combine(programs ?? "", "pio_ws2812.uf2");
+        Assert.SkipUnless(File.Exists(program), "UBOARDSIM_RP2040_PROGRAMS does not name a folder with pio_ws2812.uf2.");
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "pico", Type = PicoParts.Pico });
+        project.Parts.Add(new PartInstance { Id = "ring", Type = "led-ring", X = 100 });
+        foreach (var (pin, to) in new[] { ("VCC", "VBUS"), ("GND", "GND"), ("DIN", "GP2") })
+        {
+            project.Wires.Add(new Wire { From = $"ring.{pin}", To = $"pico.{to}" });
+        }
+        byte[] romImage = File.ReadAllBytes(rom!);
+        var simulation = new CircuitSimulation(project, Library, picoRom: _ => romImage,
+            binaryPrograms: new Dictionary<string, byte[]> { ["pico"] = File.ReadAllBytes(program) });
+        var ring = simulation.Part<NeoPixelChain>("ring");
+        var frames = new List<string>();
+        ring.Changed += () => frames.Add(string.Join(' ', Enumerable.Range(0, ring.Count).Select(index => $"{ring.Color(index):x6}")));
+        simulation.PowerOn();
+        simulation.RunMilliseconds(120);
+        // The first pattern sends newlib's rand() from its start, after the two numbers that chose the pattern and its direction: green, red, and blue in
+        // bits 23 to 0. Each frame has 150 LEDs, and the ring takes the first 16.
+        ulong state = 1;
+        uint Random()
+        {
+            state = unchecked(state * 6364136223846793005 + 1);
+            return (uint)(state >> 32);
+        }
+        Random();
+        Random();
+        const int ledsInFrame = 150;
+        var sent = Enumerable.Range(0, 2 * ledsInFrame).Select(_ => Random()).Select(value => $"{value >> 8 & 0xFF:x2}{value >> 16 & 0xFF:x2}{value & 0xFF:x2}").ToList();
+        Assert.Equal([string.Join(' ', sent[..16]), string.Join(' ', sent[ledsInFrame..(ledsInFrame + 16)])], frames);
+    }
 }

@@ -694,8 +694,7 @@ public sealed class OneWireThermometer : IPartControls
 /// 0.8 µs for a 1 (a pulse longer than 0.6 µs reads 1), and each LED takes the first 24 bits that reach it (green, red,
 /// blue, most significant bit first) and passes the rest on, so a part's DOUT drives the next part's DIN with the bits
 /// its LEDs did not take. A low of 50 µs or more latches the colors taken and starts the next frame. It needs 3.5 V
-/// or more from VSS to VDD. The pulse widths are measured with the design's time, so they need a microcontroller that
-/// runs alone in the design.
+/// or more from VSS to VDD.
 /// </summary>
 public sealed class NeoPixelChain
 {

@@ -578,11 +578,12 @@ public class Lsm6dsoxTests
         Assert.Equal(3500 / 0.140, (short)(Read(0x22) | Read(0x23) << 8), 1.0);
     }
 
-    [Theory(DisplayName = "LSM6DSR: on a breadboard it answers on I2C with CS high, at the address SA0 gives")]
-    [InlineData("3V3", "3V3", 0x6B)]
-    [InlineData("GND2", "3V3", 0x6A)]
-    [InlineData("GND2", "GND2", 0)]
-    public void Lsm6dsrOnBreadboard(string addressPin, string select, int expected)
+    [Theory(DisplayName = "LSM6DSR: on a breadboard it answers on I2C with CS high, at the address SA0 gives, and not without pull-up resistors")]
+    [InlineData("3V3", "3V3", true, 0x6B)]
+    [InlineData("GND2", "3V3", true, 0x6A)]
+    [InlineData("GND2", "GND2", true, 0)]
+    [InlineData("3V3", "3V3", false, 0)]
+    public void Lsm6dsrOnBreadboard(string addressPin, string select, bool pullUps, int expected)
     {
         var program = UBoardSim.Avr.AvrAssembler.Assemble("""
             ; Looks for a device at 0x6A, then at 0x6B, and leaves the address that answers in r20.
@@ -622,15 +623,16 @@ public class Lsm6dsoxTests
         var project = new Project();
         project.Parts.Add(new PartInstance { Id = "uno", Type = "arduino-uno-r3", X = 0, Y = 20 });
         project.Parts.Add(new PartInstance { Id = "imu", Type = CircuitSimulation.Lsm6dsr, X = 100, Y = 0 });
-        foreach (var (id, x) in new[] { ("up1", 200), ("up2", 300) })
+        foreach (var (id, x) in pullUps ? new[] { ("up1", 200), ("up2", 300) } : [])
         {
             project.Parts.Add(new PartInstance
             {
                 Id = id, Type = "resistor", X = x, Y = 0, Legs = new() { ["1"] = new(x, 0), ["2"] = new(x + 4, 0) }, Params = new() { ["ohms"] = Project.Value(4700) },
             });
         }
+        var pullUpWires = new[] { ("up1.1", "3V3"), ("up1.2", "A4"), ("up2.1", "3V3"), ("up2.2", "A5") };
         foreach (var (from, to) in new[] { ("imu.VDD", "3V3"), ("imu.VDDIO", "3V3"), ("imu.GND", "GND1"), ("imu.SDA", "A4"), ("imu.SCL", "A5"), ("imu.SA0", addressPin),
-            ("imu.CS", select), ("up1.1", "3V3"), ("up1.2", "A4"), ("up2.1", "3V3"), ("up2.2", "A5") })
+            ("imu.CS", select) }.Concat(pullUps ? pullUpWires : []))
         {
             project.Wires.Add(new Wire { From = from, To = $"uno.{to}" });
         }

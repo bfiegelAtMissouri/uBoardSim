@@ -1655,7 +1655,8 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   - The RP2350's: the same, but that its core draws 14 mA, whatever it does (table 1693's USB boot mode). The regulator's square wave is its average, its soft start,
     current limit, and thermal shutdown are missing, and VREG_STS does not follow the circuit. QSPI_SD1 high in BOOTSEL does not start the UART boot. From the
     data sheet, not compared with a board.
-  - The W25Q flash answers only on an RP2040's or RP2350's QSPI pins, not on another microcontroller's SPI.
+  - The W25Q flash on SPI: its dual and quad reads, block protection, SFDP table, status register 3's write, and erase suspend are missing, it draws no current,
+    and its times are those fitted to a Pico's W25Q16JV, whatever its size.
 - **P9. A development board as a packaged part.** Built (docs/manual/own-board.md): packaged parts have pins in two rows or at any place, and
   the example is a Feather-shaped RP2040 board with USB, a battery, and a charger. Open:
   - The battery's charge stays as set. The MCP73831's filters (about 1 ms) and its limit on its own temperature are not modeled, nor are the AP2112K's
@@ -1663,7 +1664,8 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   - The LSM6DSR's SPI, auxiliary pins, and finite state machine (C13).
   - The bare AVR chips, the logic chips, and most linear ICs still take their supply only from a net that is a supply itself, not from one
     behind a diode or an AP2112K.
-  - A design cannot check a circuit board: missing decoupling capacitors do nothing, and the example has none.
+  - A design cannot check a circuit board: missing decoupling capacitors do nothing, and the example has none. Wires have no capacitance, so a signal behind a
+    weak pull-up rises at once: a bus that would be too slow on a real board works here.
 - **P5. DC motor.** Built, narrowed to what it leaves out: the `dc-motor` part (docs/reference, "DC motor") is the Mabuchi
   RF-300FA-12350 "solar motor" that the Lab 8 H-bridge drives, and the `lab8-h-bridge` example builds that H-bridge.
   Its figures are the datasheet's, at the nominal 3 V: no load, 3500 r/min at 0.022 A; stall, 2.51 mN·m at 0.39 A
@@ -1833,7 +1835,7 @@ accuracy or appearance.
 What the simulator's own code still needs, first to last. Items 1 to 5 need no board that is not at hand; items 6 to 8 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. The other bare chips (P8), and the W25Q flash on other chips' SPI.
+1. The other bare chips (P8).
 2. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
    The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
 3. The ESP32-S3: the other S3 entries.

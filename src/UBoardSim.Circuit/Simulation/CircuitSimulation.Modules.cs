@@ -420,6 +420,9 @@ public sealed partial class CircuitSimulation
                 cards[part.Id] = card;
                 break;
             }
+            case QspiFlashChip:
+                AddSpiFlash(part);
+                break;
             case "rfid-rc522":
             {
                 var reader = new Mfrc522(InputPin(part, "SDA"), InputSignal(part, "RST"), () => Time);

@@ -60,6 +60,13 @@ public class SpiModuleTests
             return this;
         }
 
+        /// <summary>A pause of a few milliseconds, at the Uno's 16 MHz.</summary>
+        public Program Wait(int milliseconds)
+        {
+            steps.AppendLine($"ldi r19, {milliseconds}").AppendLine("call wait");
+            return this;
+        }
+
         public override string ToString() => $"""
                   ldi r28, 0x00
                   ldi r29, 0x02
@@ -89,6 +96,13 @@ public class SpiModuleTests
                   lsl r16
                   dec r18
                   brne bit
+                  ret
+            wait: ldi r26, 0xA0       ; 4000 rounds of 4 cycles
+                  ldi r27, 0x0F
+            more: sbiw r26, 1
+                  brne more
+                  dec r19
+                  brne wait
                   ret
             """;
     }
@@ -743,5 +757,51 @@ public class SpiModuleTests
         Write(0x08, 0x00);
         Assert.Null(Command(0x0C, 7, 0x26));
         Assert.Equal([0x04, 0x00], Command(0x0C, 7, 0x52)!);
+    }
+
+    [Fact(DisplayName = "SPI modules: a W25Q flash gives its ID, erases and programs in its time, and keeps its data for the next run")]
+    public void SerialFlash()
+    {
+        (string, string)[] wires = [("VCC", "3V3"), ("GND", "GND1"), ("DI", "D11"), ("DO", "D12"), ("CLK", "D13"), ("/CS", "D10")];
+        var simulation = Bench(CircuitSimulation.QspiFlashChip, new() { ["megabytes"] = 8 }, wires);
+        var log = Run(simulation, new Program()
+            .Select(true).Send(0x9F, 0, 0, 0).Select(false)
+            .Select(true).Send(0x02, 0, 0x10, 0, 0x55).Select(false)                    // without a write enable: ignored
+            .Select(true).Send(0x06).Select(false)
+            .Select(true).Send(0x20, 0, 0x10, 0).Select(false)
+            .Select(true).Send(0x05, 0).Select(false)                                   // busy with the erase
+            .Wait(40)
+            .Select(true).Send(0x05, 0).Select(false)
+            .Select(true).Send(0x06).Select(false)
+            .Select(true).Send(0x02, 0, 0x10, 0xFF, 0x12, 0x34).Select(false)           // the page's last byte, then its first
+            .Wait(2)
+            .Select(true).Send(0x03, 0, 0x10, 0xFF, 0).Select(false)
+            .Select(true).Send(0x0B, 0, 0x10, 0, 0, 0, 0).Select(false), 60);
+        Assert.Equal([0xEF, 0x40, 0x17], log[1..4]);
+        Assert.Equal(0x03, log[15]);
+        Assert.Equal(0x00, log[17]);
+        Assert.Equal(0x12, log[29]);
+        Assert.Equal([0x34, 0xFF], log[35..37]);
+        var memory = simulation.Memories()["m"];
+        Assert.Equal(8 << 20, memory.Bytes.Length);
+        Assert.Equal([0x34, 0xFF], memory.Bytes[0x1000..0x1002]);
+        Assert.Equal(0x12, memory.Bytes[0x10FF]);
+    }
+
+    [Theory(DisplayName = "SPI modules: a W25Q flash without power does not answer, and 5 V on it is reported")]
+    [InlineData("GND2", 0x00, "no 3.3 V")]
+    [InlineData("5V", 0xEF, "damage")]
+    public void SerialFlashSupply(string supply, int identifier, string warning)
+    {
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "uno", Type = "arduino-uno-r3", X = 0, Y = 20 });
+        project.Parts.Add(new PartInstance { Id = "m", Type = CircuitSimulation.QspiFlashChip, X = 100, Y = 0 });
+        foreach (var (pin, to) in new[] { ("VCC", supply), ("GND", "GND1"), ("DI", "D11"), ("DO", "D12"), ("CLK", "D13"), ("/CS", "D10") })
+        {
+            project.Wires.Add(new Wire { From = $"m.{pin}", To = $"uno.{to}" });
+        }
+        var simulation = new CircuitSimulation(project, Library);
+        Assert.Contains(simulation.Warnings, text => text.Contains(warning));
+        Assert.Equal(identifier, Run(simulation, new Program().Select(true).Send(0x9F, 0).Select(false))[1]);
     }
 }
