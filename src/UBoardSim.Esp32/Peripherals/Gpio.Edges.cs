@@ -16,7 +16,8 @@ namespace UBoardSim.Esp32.Peripherals;
 /// </summary>
 public sealed partial class Gpio
 {
-    readonly HashSet<int> listeningInputs = [];
+    readonly HashSet<int> listeningInputs = [], answeringInputs = [];
+    ulong answeringPins;
     readonly List<(double Age, int Order, int Pin, bool Level, bool Carried)> edges = [];
     readonly ulong[] watchedSignals = new ulong[8];
     bool routesChanged = true, collecting;
@@ -63,6 +64,37 @@ public sealed partial class Gpio
         routesChanged = true;
     }
 
+    /// <summary>Names the input signals of a peripheral that answers their edges by itself, as an SPI slave does (<see cref="AnswersOn"/>).
+    /// </summary>
+    public void AnswerOn(IEnumerable<int> signals)
+    {
+        foreach (int signal in signals)
+        {
+            listeningInputs.Add(signal);
+            answeringInputs.Add(signal);
+        }
+        routesChanged = true;
+    }
+
+    /// <summary>Ends what <see cref="AnswerOn"/> began.</summary>
+    public void StopAnswering(IEnumerable<int> signals)
+    {
+        foreach (int signal in signals)
+        {
+            listeningInputs.Remove(signal);
+            answeringInputs.Remove(signal);
+        }
+        routesChanged = true;
+    }
+
+    /// <summary>Whether a pin's edges bring an answer from a peripheral without the program: another chip that makes them may need it
+    /// before its next edge.</summary>
+    public bool AnswersOn(int pin)
+    {
+        Refresh();
+        return 0 != (answeringPins & 1ul << pin);
+    }
+
     /// <summary>Whether a peripheral is to report the edges of its output signal <paramref name="signal"/>: a pin carries it
     /// that something listens to or follows.</summary>
     public bool Watched(uint signal)
@@ -94,6 +126,9 @@ public sealed partial class Gpio
             if (0 != (select & Matrix.InputThroughMatrix) && Matrix.PinCount > (select & Matrix.InputPinMask))
                 listened |= 1ul << (int)(select & Matrix.InputPinMask);
         }
+        answeringPins = 0;
+        foreach (int signal in answeringInputs)
+            if (Signal(signal) is (int pin and >= 0, _) || DirectInput?.Invoke((uint)signal) is int direct && 0 <= (pin = direct)) answeringPins |= 1ul << pin;
         Array.Clear(watchedSignals);
         for (int pin = 0; Matrix.PinCount > pin; ++pin)
         {

@@ -73,17 +73,32 @@ public static class GdmaTransfers
         if (gdma.InFor(TriggerAdc) is { } input) ScatterIn(input, BitConverter.GetBytes(result), endOfFrame, memory);
     };
 
+    /// <summary>Has an SPI slave's data taken from the OUT channel bound to it and stored through its IN channel.</summary>
+    public static void Connect(GpSpi spi, Gdma gdma, IRiscVBus memory)
+    {
+        spi.PullDma = wanted => gdma.OutFor(TriggerSpi2) is { } output ? Gather(output, wanted, memory) : [];
+        spi.PushDma = (data, endOfFrame) =>
+        {
+            if (gdma.InFor(TriggerSpi2) is not { } input) return false;
+            bool ready = input.Running && 0 != input.Descriptor;
+            ScatterIn(input, data, endOfFrame, memory);
+            return ready;
+        };
+    }
+
+    /// <summary>Takes up to <paramref name="wanted"/> bytes from an OUT channel's descriptors, whatever frames they belong to.</summary>
+    static byte[] Gather(Gdma.Half channel, int wanted, IRiscVBus memory)
+    {
+        var data = new List<byte>(wanted);
+        while (wanted > data.Count && channel.Running && 0 != channel.Descriptor && GatherOut(channel, wanted, data, memory, out _)) { }
+        return [.. data];
+    }
+
     /// <summary>Has an I2S controller's samples taken from the OUT channel bound to it and stored through its IN channel.</summary>
     public static void Connect(I2s i2s, Gdma gdma, IRiscVBus memory)
     {
         int sinceEof = 0;
-        i2s.PullTx = wanted =>
-        {
-            var data = new List<byte>(wanted);
-            if (gdma.OutFor(TriggerI2s) is { } output)
-                while (wanted > data.Count && output.Running && 0 != output.Descriptor && GatherOut(output, wanted, data, memory, out _)) { }
-            return [.. data];
-        };
+        i2s.PullTx = wanted => gdma.OutFor(TriggerI2s) is { } output ? Gather(output, wanted, memory) : [];
         i2s.PushRx = (data, eofEvery) =>
         {
             if (gdma.InFor(TriggerI2s) is not { } input) return;

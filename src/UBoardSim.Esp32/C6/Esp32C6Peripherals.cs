@@ -236,7 +236,7 @@ public sealed class Esp32C6Peripherals
         // PCR_SPI2_CLKM_CONF SPI2_CLKM_SEL (bits 20 and 21): 0 the crystal, 1 80 MHz, 2 RC_FAST.
         Spi2 = new()
         {
-            RawWritable = true, Timed = true, LeastBitFirst = (1u << 26, 1u << 25), LinesSwapped = (0, 0),
+            RawWritable = true, Timed = true, ErrorsPastBufferOnly = true,
             SourceTicks = () => (Clocks.Ram.Read(PcrSpiClock) >> 20 & 3) switch { 0 => 2, 1 => 1, _ => 80 / 17.5 },
         };
         Mcpwm = new((uint)PwmSignal0, PwmCaptureSignal0, PwmSignal0) { SourceHz = PwmHz };
@@ -428,7 +428,7 @@ public sealed class Esp32C6Peripherals
         // Its function 0 is UART0's.
         Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? Uart0Signal : 2 != MuxFunction(pin) ? null : pin switch
             { 2 => SpiMisoSignal, 4 => SpiHoldSignal, 5 => SpiProtectSignal, 6 => SpiClockSignal, 7 => SpiMosiSignal, 16 => SpiSelectSignal, _ => null };
-        Gpio.DirectInput = signal => Uart0Signal == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin : signal switch { SpiMisoSignal => (int?)2, SpiMosiSignal => 7, SpiHoldSignal => 4, SpiProtectSignal => 5, _ => null }
+        Gpio.DirectInput = signal => Uart0Signal == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin : signal switch { SpiMisoSignal => (int?)2, SpiMosiSignal => 7, SpiHoldSignal => 4, SpiProtectSignal => 5, SpiClockSignal => 6, SpiSelectSignal => 16, _ => null }
             is int pin && 2 == MuxFunction(pin) ? pin : null;
         uint[] selects = [SpiSelectSignal, .. Enumerable.Range((int)SpiSelect1Signal, 5).Select(signal => (uint)signal)];
         Spi2.Connect(Gpio, new(SpiClockSignal, SpiMisoSignal, SpiMosiSignal, selects, SpiHoldSignal, SpiProtectSignal), 80_000_000);
@@ -454,6 +454,7 @@ public sealed class Esp32C6Peripherals
             I2s.PinChanged(Gpio, pin);
             Mcpwm.Edge(Gpio, pin, level);
             I2c.FollowLines(Gpio.EdgeAge);
+            Spi2.FollowSlave(Gpio.EdgeAge);
             foreach (var twai in Twai) twai.FollowLine(Gpio.EdgeAge);
         };
     }

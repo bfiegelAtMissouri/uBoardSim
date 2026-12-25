@@ -284,9 +284,15 @@ public sealed partial class CircuitSimulation
 
         /// <summary>Applies a net's level to its pin at the time it changed, unless the pin drives the net itself: an
         /// output reads its own level back. The microcontrollers run in turns, so the change can be some time ago for this
-        /// one, or still to come.</summary>
+        /// one, or still to come. A peripheral that answers the pin's edges by itself, an SPI slave, hears them at once: its answer has to be
+        /// there before the other microcontroller's next edge.</summary>
         public void Apply(int gpio, bool level, double time)
         {
+            if (Gpio.AnswersOn(gpio) && !arrivals.Any(arrival => null == arrival.Other && gpio == arrival.Gpio))
+            {
+                Arrive(gpio, level, time);
+                return;
+            }
             if (0 < arrivals.Count || time > TimeSeconds + 1e-12)
             {
                 arrivals.Enqueue((time, gpio, level, null));

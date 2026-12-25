@@ -1,0 +1,317 @@
+SpiDevice
+registers 00000000 00000000 00000000 00000000 00000001 b8410007 78000000 00000000 0000003e 00000000 00000000 00000000 00000003 00000000 00000000 slave 06800000
+mode 0, 16 bits 9A6D
+  before the end: usr 1 raw 000000 slave1 00000000
+  MISO z 0 00000000000000000000000000000000 z
+  after: usr 0 raw 001000 slave1 00000010
+  words 81c56d9a 82c6a0f3
+mode 1, 16 bits 9A6D
+  before the end: usr 1 raw 000000 slave1 00000010
+  MISO z 0 11000011110011000011110011110011 z
+  after: usr 0 raw 001000 slave1 00000010
+  words 81c56d9a 82c6a0f3
+mode 2, 16 bits 9A6D
+  before the end: usr 1 raw 000000 slave1 00000010
+  MISO z 1 10000111100110000111100111100111 z
+  after: usr 0 raw 001000 slave1 00000010
+  words 81c56d9a 82c6a0f3
+mode 3, 16 bits 9A6D
+  before the end: usr 1 raw 000000 slave1 00000010
+  MISO z 1 11000011110011000011110011110011 z
+  after: usr 0 raw 001000 slave1 00000010
+  words 81c56d9a 82c6a0f3
+0 bits of B5C396
+  before the end: usr 1 raw 000000 slave1 00000010
+  MISO z 1  z
+  after: usr 0 raw 001000 slave1 00000010
+  words 81c5a3f0 82c6a0f3
+1 bits of B5C396
+  MISO z 1 11 z
+  after: usr 0 raw 001000 slave1 00000000
+  words 81c5a3f0 82c6a0f3
+2 bits of B5C396
+  MISO z 1 1111 z
+  after: usr 0 raw 001000 slave1 00000002
+  words 81c5a36e 82c6a0f3
+3 bits of B5C396
+  MISO z 0 011110 z
+  after: usr 0 raw 001000 slave1 00000003
+  words 81c5a375 82c6a0f3
+5 bits of B5C396
+  MISO z 0 0111111001 z
+  after: usr 0 raw 001000 slave1 00000005
+  words 81c5a3b6 82c6a0f3
+8 bits of B5C396
+  MISO z 1 1001111001111001 z
+  after: usr 0 raw 001000 slave1 00000008
+  words 81c5a3b5 82c6a0f3
+9 bits of B5C396
+  before the end: usr 1 raw 000000 slave1 00000008
+  MISO z 1 100111100110011110 z
+  after: usr 0 raw 001000 slave1 00000009
+  words 81c56bb5 82c6a0f3
+12 bits of B5C396
+  before the end: usr 1 raw 000000 slave1 00000009
+  MISO z 1 100111100110011001111001 z
+  after: usr 0 raw 001000 slave1 0000000c
+  words 81c55cb5 82c6a0f3
+17 bits of B5C396
+  before the end: usr 1 raw 000000 slave1 0000000c
+  MISO z 1 1001111001100110011001111110000111 z
+  after: usr 0 raw 001000 slave1 00000011
+  words 8187c3b5 82c6a0f3
+24 bits of B5C396
+  before the end: usr 1 raw 000000 slave1 00000011
+  MISO z 1 100111100110011111100000000111111000000001111111 z
+  after: usr 0 raw 001000 slave1 00000018
+  words 8196c3b5 82c6a0f3
+66 bytes from 41
+  MISO z 1  z
+  after: usr 0 raw 009000 slave1 00000210
+  words 44434241 48474645 4c4b4a49 504f4e4d 54535251 58575655 5c5b5a59 605f5e5d 64636261 68676665 6c6b6a69 706f6e6d 74737271 78777675 7c7b7a79 827f7e7d
+least bit first, 16 bits 9A6D
+  before the end: usr 1 raw 000000 slave1 00000210
+  MISO z 1 10000000000110000110000000011001 z
+  after: usr 0 raw 001000 slave1 00000010
+  words 81c5b659 82c6a0f3
+least bit first, 12 bits 9A6
+  before the end: usr 1 raw 000000 slave1 00000010
+  MISO z 1 100001111001100001111001 z
+  after: usr 0 raw 001000 slave1 0000000c
+  words 81c56559 82c6a0f3
+USR_MOSI_HIGHPART, 16 bits 9A6D
+  before the end: usr 1 raw 000000 slave1 0000000c
+  MISO z 0 01100111100001100111100001100111 z
+  after: usr 0 raw 001000 slave1 00000010
+  words 81c56d9a 82c6a0f3 83c7a1f2 84c0a6f5 85c1a7f4 86c2a4f7 87c3a5f6 88ccaaf9 89cdabf8 8acea8fb
+USR_MISO_HIGHPART, 16 bits 9A6D
+  before the end: usr 1 raw 000000 slave1 00000010
+  MISO z 1 10000111100110000111100111100111 z
+  after: usr 0 raw 001000 slave1 00000010
+  words 81c56d9a 82c6a0f3 83c7a1f2 84c0a6f5 85c1a7f4 86c2a4f7 87c3a5f6 88ccaaf9 89cdabf8 8acea8fb
+Q_POL, 8 bits 9A
+  MISO z 1 1000011110011000 z
+  after: usr 0 raw 001000 slave1 00000008
+CS0_DIS, 8 bits 9A
+  MISO z 1 1000011110011001 z
+  after: usr 0 raw 001000 slave1 00000008
+  words 81c5a39a
+not armed, 8 bits 9A
+  not armed: usr 0 raw 000000 slave1 00000008
+  MISO z 1 1000011110011001 z
+  after: usr 0 raw 001000 slave1 00000008
+  words 81c5a39a
+a second transaction without arming again
+  first, 8 bits 9A
+  MISO z 1 1000011110011001 z
+  after: usr 0 raw 001000 slave1 00000008
+  MISO z 11000011110011001
+  after: usr 0 raw 001000 slave1 00000008
+  words 0000003c
+armed after 4 of 12 bits
+  MISO z 00001111111110000000000000
+  after: usr 0 raw 001000 slave1 0000000c
+  words 81c5a69a
+words written after 4 of 16 bits
+  words 00006d9a
+  MISO z 110000111100110011001100001111001
+  after: usr 0 raw 001000 slave1 00000010
+  words 00006d9a
+clocks while not selected
+  MISO z zzzzzzzzzzzzzzzz11000011110011000
+  after: usr 0 raw 001000 slave1 00000008
+  words 81c5a39a
+without USR_MISO and USR_MOSI, 8 bits 9A
+  MISO z 11000011110011001
+  after: usr 0 raw 001000 slave1 00000008
+  words 81c5a39a
+the buffer, then BUF_AFIFO_RST
+  MISO bytes 19 7f 5b 3d 1a 7c 58 3e 1b 7d 59 3f 1c 7a 5e 38 1d 7b 5f 39 1e 78 5c 3a
+BUF_AFIFO_RST, then the buffer
+  MISO bytes f0 a3 c5 81 f3 a0 c6 82 1b 7d 59 3f 1c 7a 5e 38 1d 7b 5f 39 1e 78 5c 3a
+the buffer alone
+  MISO bytes f0 a3 c5 81 f3 a0 c6 82 1b 7d 59 3f 1c 7a 5e 38 1d 7b 5f 39 1e 78 5c 3a
+the buffer after 1 byte
+  MISO bytes f0
+  MISO bytes a3 c5 81 f3 a0 c6 82 f2 7d 59 3f 1c 7a 5e 38 1d 7b 5f 39 1e 78 5c 3a 1f
+SOFT_RESET, then the buffer
+  MISO bytes f0 a3 c5 81 f3 a0 c6 82 19 7f 5b 3d 1a 7c 58 3e 1b 7d 59 3f 1c 7a 5e 38
+the buffer, then SOFT_RESET
+  MISO bytes f0 a3 c5 81 f3 a0 c6 82 19 7f 5b 3d 1a 7c 58 3e 1b 7d 59 3f 1c 7a 5e 38
+70 bytes
+  MISO bytes 90 90 90 90 90 90
+  words 44434241 48474645 4c4b4a49 504f4e4d 54535251 58575655 5c5b5a59 605f5e5d 64636261 68676665 6c6b6a69 706f6e6d 74737271 78777675 7c7b7a79 867f7e7d
+write buffer, command 01 address 05
+  after: usr 0 raw 001800 slave1 14040018
+  words 81c5a3f0 fccb9af3 83c7a1f2 84c0a6f5
+write buffer, command 01 address 3e
+  after: usr 0 raw 009800 slave1 f8040018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+read buffer, command 02 address 05
+  data 10100000 11000110 10000010
+  after: usr 0 raw 001400 slave1 14080018
+read buffer, command 02 address 3e
+  data 11010100 10010000 10010000
+  after: usr 0 raw 009400 slave1 f8080018
+write buffer, two lines, command 11 address 05
+  after: usr 0 raw 001800 slave1 14440018
+  words 81c5a3f0 544110f3 83c7a1f2 84c0a6f5
+read buffer, two lines, command 12 address 05
+  data 10100000 11000110 10000010
+  after: usr 0 raw 001400 slave1 14480018
+read buffer, address on two too, command 52 address 05
+  data 10100000 11000110 10000010
+  after: usr 0 raw 001400 slave1 15480018
+write buffer, four lines, command 21 address 05
+  after: usr 0 raw 001800 slave1 14840018
+  words 81c5a3f0 dcc998f3 83c7a1f2 84c0a6f5
+read buffer, four lines, command 22 address 05
+  data 10100000 11000110 10000010
+  after: usr 0 raw 001400 slave1 14880018
+write buffer, address on four too, command a1 address 05
+  after: usr 0 raw 001800 slave1 16840018
+  words 81c5a3f0 fccb9af3 83c7a1f2 84c0a6f5
+read buffer, address on four too, command a2 address 05
+  data 10100000 11000110 10000010
+  after: usr 0 raw 001400 slave1 16880018
+other, command 05 address 05
+  after: usr 0 raw 003000 slave1 14140018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+other, command 07 address 05
+  after: usr 0 raw 001010 slave1 141c0018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+other, command 08 address 05
+  after: usr 0 raw 001020 slave1 14200018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+other, command 09 address 05
+  after: usr 0 raw 001040 slave1 14240018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+other, command 0a address 05
+  after: usr 0 raw 001080 slave1 14280018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+other, command 00 address 05
+  after: usr 0 raw 011000 slave1 14280018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+other, command 0b address 05
+  after: usr 0 raw 011000 slave1 14280018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+other, command 31 address 05
+  after: usr 0 raw 011000 slave1 14280018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+other, command 72 address 05
+  after: usr 0 raw 011000 slave1 14280018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+other, command 38 address 05
+  after: usr 0 raw 011000 slave1 14280018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+other, command f1 address 05
+  after: usr 0 raw 011000 slave1 14280018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+to four lines throughout, command 06 address 05
+  after: usr 0 raw 001008 slave1 14180018
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+  user f8000008
+read buffer, four lines throughout, command a2 address 05
+  data 10100000 11000110
+  after: usr 0 raw 001400 slave1 16880010
+back to one line, command dd address 05
+  after: usr 0 raw 001004 slave1 17740010
+  words 81c5a3f0 82c6a0f3 83c7a1f2 84c0a6f5
+  user f8000000
+read buffer, command 02 address 05
+  data 10100000
+  after: usr 0 raw 001400 slave1 14080008
+the driver without DMA: ESP_OK
+  before the end: usr 1 raw 000000 slave1 00000000
+  64 bits given, 64 clocked: ESP_OK, trans_len 64
+  MISO z 1 11100000000111111111100000000001111111111110011000000111100110000001111001111110011001100110000001111110000001111000000111111000
+  received 9a 6d 35 b1 9b 6f 38 b5 ee ee ee ee
+  after: usr 0 raw 001000 slave1 00000040
+  before the end: usr 1 raw 000000 slave1 00000040
+  64 bits given, 96 clocked: ESP_OK, trans_len 96
+  MISO z 1 111000000001111111111000000000011111111111100110000001111001100000011110011111100110011001100000011111100000011110000001111110000000000000000000000000000000000000000000000000000000000000000000
+  received 9a 6d 35 b1 9b 6f 38 b5 ee ee ee ee
+  after: usr 0 raw 001000 slave1 00000060
+  before the end: usr 1 raw 000000 slave1 00000060
+  64 bits given, 24 clocked: ESP_OK, trans_len 24
+  MISO z 1 111000000001111111111000000000011111111111100110
+  received 9a 6d 35 ee ee ee ee ee ee ee ee ee
+  after: usr 0 raw 001000 slave1 00000018
+  before the end: usr 1 raw 000000 slave1 00000018
+  64 bits given, 20 clocked: ESP_OK, trans_len 20
+  MISO z 1 1110000000011111111110000000000111111111
+  received 9a 6d d3 ee ee ee ee ee ee ee ee ee
+  after: usr 0 raw 001000 slave1 00000014
+  before the end: usr 1 raw 000000 slave1 00000014
+  64 bits given, 160 clocked: ESP_OK, trans_len 160
+  MISO z 1 11100000000111111111100000000001111111111110011000000111100110000001111001111110011001100110000001111110000001111000000111111001100001111110000001111110000001100001111110011111100111111000011000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+  received 9a 6d 35 b1 9b 6f 38 b5 ee ee ee ee
+  after: usr 0 raw 001000 slave1 000000a0
+  before the end: usr 1 raw 000000 slave1 000000a0
+  512 bits given, 512 clocked: ESP_OK, trans_len 512
+  received 9a 6d 35 b1 9b 6f 38 b5 9c 71 3b b9 9d 73 3e bd 9e 75 41 c1 9f 77 44 c5
+  after: usr 0 raw 009000 slave1 00000200
+  before the end: usr 1 raw 008000 slave1 00000200
+  32 bits given, 0 clocked: ESP_OK, trans_len 512
+  MISO z 1 
+  received c3 e0 fd 1a ee ee ee ee
+  after: usr 0 raw 009000 slave1 00000200
+the driver with DMA: ESP_OK
+  before the end: usr 1 raw 000000 slave1 00000000
+  64 bits given, 64 clocked: ESP_OK, trans_len 64
+  MISO z 1 11100000000111111111100000000001111111111110011000000111100110000001111001111110011001100110000001111110000001111000000111111001
+  received 9a 6d 35 b1 9b 6f 38 b5 ee ee ee ee
+  after: usr 0 raw 001000 slave1 00000040
+  before the end: usr 1 raw 000000 slave1 00000040
+  64 bits given, 96 clocked: ESP_OK, trans_len 96
+  MISO z 1 111000000001111111111000000000011111111111100110000001111001100000011110011111100110011001100000011111100000011110000001111110011110000000011111111000000001111111100000000111111110000000011111
+  received 9a 6d 35 b1 9b 6f 38 b5 ee ee ee ee
+  after: usr 0 raw 001001 slave1 00000060
+  before the end: usr 1 raw 000000 slave1 00000060
+  64 bits given, 24 clocked: ESP_OK, trans_len 24
+  MISO z 1 111000000001111111111000000000011111111111100110
+  received 9a 6d 35 ee ee ee ee ee ee ee ee ee
+  after: usr 0 raw 001000 slave1 00000018
+  before the end: usr 1 raw 000000 slave1 00000018
+  64 bits given, 20 clocked: ESP_OK, trans_len 20
+  MISO z 1 1110000000011111111110000000000111111111
+  received 9a 6d d3 ee ee ee ee ee ee ee ee ee
+  after: usr 0 raw 001000 slave1 00000014
+  before the end: usr 1 raw 000001 slave1 00000014
+  64 bits given, 160 clocked: ESP_OK, trans_len 160
+  MISO z 1 11100000000111111111100000000001111111111110011000000111100110000001111001111110011001100110000001111110000001111000000111111001111000000001111111100000000111111110000000011111111000000001111111100000000111111110000000011111111000000001111111100000000111111110000000011111111000000001111111100000000111111110000000011111
+  received 9a 6d 35 b1 9b 6f 38 b5 ee ee ee ee
+  after: usr 0 raw 001001 slave1 000000a0
+  before the end: usr 1 raw 000000 slave1 000000a0
+  512 bits given, 512 clocked: ESP_OK, trans_len 512
+  received 9a 6d 35 b1 9b 6f 38 b5 9c 71 3b b9 9d 73 3e bd 9e 75 41 c1 9f 77 44 c5
+  after: usr 0 raw 001000 slave1 00000200
+  before the end: usr 1 raw 000000 slave1 00000200
+  32 bits given, 0 clocked: ESP_OK, trans_len 512
+  MISO z 1 
+  received ee ee ee ee ee ee ee ee
+  after: usr 0 raw 001000 slave1 00000200
+the half-duplex driver: ESP_OK
+ command 04, 6 bytes
+  MISO bytes c3 e0 fd 1a 37 54
+  after: usr 0 raw 001100 slave1 14100030
+ command 04, 4 bytes
+  MISO bytes 71 8e ab c8
+  after: usr 0 raw 001100 slave1 14100020
+ command 03, 5 bytes
+  MISO bytes ff ff ff ff ff
+  after: usr 0 raw 001300 slave1 140c0028
+ command 03, 3 bytes
+  MISO bytes ff ff ff
+  after: usr 0 raw 001300 slave1 140c0018
+ command 07, 0 bytes
+  after: usr 0 raw 001310 slave1 141c0018
+  receiving done, 8 bytes
+ command 04, 6 bytes
+  MISO bytes e5 02 1f 3c 59 76
+  after: usr 0 raw 001310 slave1 14100030
+ command 08, 0 bytes
+  after: usr 0 raw 001330 slave1 14200030
+  sending done, 0 bytes
+  received 41 42 43 44 45 41 42 43 ee ee ee ee ee ee ee ee ee ee ee ee
+end

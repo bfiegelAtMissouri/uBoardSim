@@ -190,9 +190,12 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
         {
             uint trigger = (uint)h;
             Peripherals.GpSpi[h].PullDma = wanted => gdma.OutFor(trigger) is { } output ? GatherStream(output, wanted) : [];
-            Peripherals.GpSpi[h].PushDma = data =>
+            Peripherals.GpSpi[h].PushDma = (data, endOfFrame) =>
             {
-                if (gdma.InFor(trigger) is { } input) ScatterIn(input, data);
+                if (gdma.InFor(trigger) is not { } input) return false;
+                bool ready = input.Running && 0 != input.Descriptor;
+                ScatterFrame(input, data, endOfFrame);
+                return ready;
             };
         }
         var lcd = Peripherals.LcdCam;

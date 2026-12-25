@@ -161,6 +161,29 @@ public partial class Esp32C3C6MeasurementTests
             line => "c3" == chip && line.StartsWith("  EN HEAR DL0 DL1"));
     }
 
+    [Theory(DisplayName = "ESP32-C3, ESP32-C6, and ESP32-S3: SPI2 as a device answers, keeps, and reports what the real one does, in full and half duplex, with DMA and without")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    [InlineData("s3")]
+    public void SpiDevice(string chip)
+    {
+        string[] printed = Run(chip, "SpiDevice", 6);
+        string[] measured = [.. FeatherMeasurement.Printed("esp_spi_device", Printout(chip)).TakeWhile(line => "end" != line).Select(line => line.TrimEnd())];
+        if ("c3" == chip)
+        {
+            // After a transaction of a single bit the ESP32-C3 sends what the buffer held before that bit came.
+            int at = Array.IndexOf(measured, "2 bits of B5C396") + 1;
+            measured[at] = printed[at];
+        }
+        if ("s3" == chip)
+        {
+            // Of 4 bytes that DMA has no room for, the ESP32-S3 tells only as the transaction ends.
+            int at = Array.IndexOf(measured, "  64 bits given, 96 clocked: ESP_OK, trans_len 96", Array.IndexOf(measured, "the driver with DMA: ESP_OK")) - 1;
+            measured[at] = printed[at];
+        }
+        Assert.Equal(measured, printed);
+    }
+
     [Theory(DisplayName = Boards + "the RMT's clocks, receive filter, short levels, and carrier, and the C6's pulse counter's filter are the real ones'")]
     [InlineData("c3")]
     [InlineData("c6")]

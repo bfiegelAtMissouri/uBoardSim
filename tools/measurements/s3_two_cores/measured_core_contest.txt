@@ -1,0 +1,78 @@
+CoreContest
+code 0x40377e00 0x4037fd40 0x40387c80 0x4038fbc0, words 0x3fcba400 0x3fcba800 0x3fcc2400 0x3fcca400
+add A 0, alone                  12002  12002  12002
+add A 0, add A 0                14003  14003  14003
+add A 0, add B 0                12002  12002  12002
+add A 0, add C 0                12002  12002  12002
+add A 0, narrow A 0             14003  14003  14003
+add A 0, narrow C 0             12002  12002  12002
+add A 0, load C 0               12002  12002  12002
+add A 0, store C 0              12002  12002  12002
+add A 0, sparse C 0             12002  12002  12002
+narrow A 0, alone               12002  12002  12002
+narrow A 0, add A 0             14003  14003  14003
+narrow A 0, add B 0             12002  12002  12002
+narrow A 0, add C 0             12002  12002  12002
+narrow A 0, narrow A 0          14003  14003  14003
+narrow A 0, narrow C 0          12002  12002  12002
+narrow A 0, load C 0            12002  12002  12002
+narrow A 0, store C 0           12002  12002  12002
+narrow A 0, sparse C 0          12002  12002  12002
+load A 0, alone                 12002  12002  12002
+load A 0, add A 0               14003  14003  14003
+load A 0, add B 0               12002  12002  12002
+load A 0, add C 0               12002  12002  12002
+load A 0, narrow A 0            14003  14003  14003
+load A 0, narrow C 0            12002  12002  12002
+load A 0, load C 0              12002  12002  12002
+load A 0, store C 0             12002  12002  12002
+load A 0, sparse C 0            12002  12002  12002
+store A 0, alone                12002  12002  12002
+store A 0, add A 0              14003  14003  14003
+store A 0, add B 0              12002  12002  12002
+store A 0, add C 0              12002  12002  12002
+store A 0, narrow A 0           14003  14003  14003
+store A 0, narrow C 0           12002  12002  12002
+store A 0, load C 0             12002  12002  12002
+store A 0, store C 0            12002  12002  12002
+store A 0, sparse C 0           12002  12002  12002
+sparse A 0, alone               14002  14002  14002
+sparse A 0, add A 0             15003  15003  15003
+sparse A 0, add B 0             14002  14002  14002
+sparse A 0, add C 0             14002  14002  14002
+sparse A 0, narrow A 0          15003  15003  15003
+sparse A 0, narrow C 0          14002  14002  14002
+sparse A 0, load C 0            14002  14002  14002
+sparse A 0, store C 0           14002  14002  14002
+sparse A 0, sparse C 0          14002  14002  14002
+add A 0, load C 1               12002  12002  12002
+add A 0, load C 2               12002  12002  12002
+add A 0, load C 3               12002  12002  12002
+add A 0, store C 1              12002  12002  12002
+add A 0, store C 2              12002  12002  12002
+add A 0, store C 3              12002  12002  12002
+narrow A 0, load C 1            12002  12002  12002
+narrow A 0, load C 2            12002  12002  12002
+narrow A 0, load C 3            12002  12002  12002
+narrow A 0, store C 1           12002  12002  12002
+narrow A 0, store C 2           12002  12002  12002
+narrow A 0, store C 3           12002  12002  12002
+load A 0, load C 1              12002  12002  12002
+load A 0, load C 2              12002  12002  12002
+load A 0, load C 3              12002  12002  12002
+load A 0, store C 1             12002  12002  12002
+load A 0, store C 2             12002  12002  12002
+load A 0, store C 3             12002  12002  12002
+store A 0, load C 1             12002  12002  12002
+store A 0, load C 2             12002  12002  12002
+store A 0, load C 3             12002  12002  12002
+store A 0, store C 1            12002  12002  12002
+store A 0, store C 2            12002  12002  12002
+store A 0, store C 3            12002  12002  12002
+sparse A 0, load C 1            14002  14002  14002
+sparse A 0, load C 2            14002  14002  14002
+sparse A 0, load C 3            14002  14002  14002
+sparse A 0, store C 1           14002  14002  14002
+sparse A 0, store C 2           14002  14002  14002
+sparse A 0, store C 3           14002  14002  14002
+end

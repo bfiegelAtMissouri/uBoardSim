@@ -10,9 +10,8 @@ namespace UBoardSim.Esp32.Peripherals;
 /// address and MOSI data phases are gathered into bytes and handed to <see cref="Device"/>, whose reply fills the
 /// buffer words for a MISO phase (the bytes past it keep their values), and TRANS_DONE is raised when the transaction's clocks have passed at the rate of
 /// SPI_CLOCK (<see cref="Timed"/>). A transaction whose MOSI data comes by DMA waits for the DMA controller to supply the
-/// data. GpSpi.Lines.cs has the lines, which carry the transaction bit by bit when something on them follows it. As a
-/// full-duplex slave (SPI_SLAVE SLAVE_MODE), setting USR arms a transaction
-/// that the next <see cref="SlaveExchange"/> completes.
+/// data. GpSpi.Lines.cs has the lines, which carry the transaction bit by bit when something on them follows it, and GpSpi.Slave.cs the
+/// controller as a slave.
 /// </summary>
 public sealed partial class GpSpi : EspDevice
 {
@@ -24,7 +23,6 @@ public sealed partial class GpSpi : EspDevice
     readonly uint[] buffer = new uint[16];
     uint interruptRaw, interruptEnable;
     Transfer? pending;
-    bool slaveArmed;
     int dmaDataBits;
 
     sealed class Transfer
@@ -61,18 +59,19 @@ public sealed partial class GpSpi : EspDevice
 
     protected override void Clear()
     {
+        ClearSlave();
         registers.ModuleReset();
         Array.Clear(buffer);
         interruptRaw = interruptEnable = 0;
         pending = running = null;
-        slaveArmed = onLines = keptSelected = false;
+        onLines = keptSelected = false;
         dmaDataBits = 0;
         DmaRx = null;
     }
 
     // The registers that Write only keeps matter when a transaction starts.
     public override bool IsQuiet(uint offset, bool write) =>
-        !write || (null == pending && null == running && !slaveArmed && offset is not (0x00 or SlaveConf or (>= 0x34 and <= 0x44)));
+        !SlaveMode && (!write || (null == pending && null == running && offset is not (0x00 or SlaveConf or (>= 0x34 and <= 0x44))));
 
     public override uint Read(uint offset) => offset switch
     {
@@ -96,10 +95,9 @@ public sealed partial class GpSpi : EspDevice
                 else if (0 != (value & UserBit) && null == pending && null == running) Start();
                 break;
             case SlaveConf:
-                // SOFT_RESET (bit 27) returns at once and drops an armed transaction.
-                registers.Write(offset, value & ~(1u << 27));
-                if (0 != (value & (1u << 27))) slaveArmed = false;
+                WriteSlaveConf(value);
                 break;
+            case DmaConf: WriteDmaConf(value); break;
             case 0x34: interruptEnable = value; break;
             case 0x38: interruptRaw &= ~value; break;
             case 0x3C when RawWritable: interruptRaw = value; break;
@@ -194,45 +192,6 @@ public sealed partial class GpSpi : EspDevice
     }
 
     const uint SlaveConf = 0xE0, SlaveStatus = 0xE4;
-
-    /// <summary>SPI_SLAVE SLAVE_MODE (bit 26).</summary>
-    public bool SlaveMode => 0 != (registers.Read(SlaveConf) & (1u << 26));
-
-    /// <summary>Takes up to the given number of MISO bytes from the bound GDMA OUT channel (slave mode).</summary>
-    public Func<int, byte[]>? PullDma { get; set; }
-
-    /// <summary>Hands MOSI bytes to the bound GDMA IN channel, ending a DMA frame (slave mode).</summary>
-    public Action<byte[]>? PushDma { get; set; }
-
-    /// <summary>
-    /// An external master clocks a full-duplex transaction: returns the bytes the slave sends (MISO) for the
-    /// <paramref name="mosi"/> bytes it receives. The MISO bytes come from DMA when DMA_TX_ENA is set, otherwise from
-    /// the buffer words; the MOSI bytes go to DMA when DMA_RX_ENA is set, otherwise to the buffer words. SLAVE1
-    /// DATA_BITLEN records the bits transferred and TRANS_DONE is raised. With no armed transaction, or not in slave
-    /// mode, the controller does not answer: MISO reads 0xFF.
-    /// </summary>
-    public byte[] SlaveExchange(ReadOnlySpan<byte> mosi)
-    {
-        var miso = new byte[mosi.Length];
-        Array.Fill(miso, (byte)0xFF);
-        if (!SlaveMode || !slaveArmed) return miso;
-        slaveArmed = false;
-        uint dma = registers.Read(0x30);
-        if (0 != (dma & (1u << 28))) (PullDma?.Invoke(mosi.Length) ?? []).CopyTo(miso, 0);
-        else
-            for (int i = 0; Math.Min(mosi.Length, 64) > i; ++i) miso[i] = (byte)(buffer[i / 4] >> (8 * (i % 4)));
-        if (0 != (dma & (1u << 27))) PushDma?.Invoke(mosi.ToArray());
-        else
-            for (int i = 0; Math.Min(mosi.Length, 64) > i; ++i)
-            {
-                int shift = 8 * (i % 4);
-                buffer[i / 4] = (buffer[i / 4] & ~(0xFFu << shift)) | (uint)mosi[i] << shift;
-            }
-        registers.Write(SlaveStatus, (registers.Read(SlaveStatus) & ~0x3FFFFu) | (uint)(8 * mosi.Length) & 0x3FFFF);
-        ++Transfers;
-        interruptRaw |= TransDone;
-        return miso;
-    }
 
     static byte[] PadRx(byte[] rx, int length)
     {

@@ -460,23 +460,6 @@ public class Esp32S3Tests
         Assert.Equal(0xFFFF_FFFEu, rsa.Read(0x204));
     }
 
-    [Fact(DisplayName = "ESP32-S3: a general-purpose SPI controller in slave mode answers an armed transaction from its buffer")]
-    public void SpiSlave()
-    {
-        var spi = new GpSpi();
-        spi.Write(0xE0, 1u << 26);                         // SLAVE_MODE
-        spi.Write(0x98, 0x4433_2211);                      // W0: the reply
-        Assert.Equal(new byte[] { 0xFF, 0xFF }, spi.SlaveExchange([1, 2])); // not armed
-        spi.Write(0x34, 1u << 12);                         // TRANS_DONE interrupt
-        spi.Write(0x00, 1u << 24);                         // USR: arm
-        Assert.Equal(1u << 24, spi.Read(0x00) & (1u << 24));
-        Assert.Equal(new byte[] { 0x11, 0x22, 0x33 }, spi.SlaveExchange([0xA1, 0xB2, 0xC3]));
-        Assert.Equal(0u, spi.Read(0x00) & (1u << 24));
-        Assert.Equal(0x00C3_B2A1u, spi.Read(0x98) & 0x00FF_FFFF); // received into W0
-        Assert.Equal(24u, spi.Read(0xE4) & 0x3FFFF);       // SLAVE1 DATA_BITLEN
-        Assert.Equal(1ul, ((EspDevice)spi).InterruptSources);
-    }
-
     [Fact(DisplayName = "ESP32-S3: a timer group watchdog interrupts, then resets unless fed, and takes writes only when unlocked")]
     public void TimerGroupWatchdog()
     {

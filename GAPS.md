@@ -813,8 +813,14 @@ measurement; the others follow from the manual and the headers.
   next instruction boundary (the hardware's entry latency is unverified). The two cores run together
   (`XtensaCorePair`): their loads, stores, and register accesses happen in the order of their cycles, and an interrupt from one reaches
   the other up to 16 cycles late when that one only computes. The peripherals see each register access at its cycle, and a round ends at the cycle
-  a device has something due, so its interrupt comes then. `tools/measurements/s3_two_cores` prints how fast the cores hand a word, a lock, and an interrupt to each other; it has not run
-  on the Feather yet, which needs its BOOT button held for it.
+  a device has something due, so its interrupt comes then. `tools/measurements/s3_two_cores` prints how fast the cores hand a word, a lock, and an interrupt to each other. On the Feather all of it is
+  slower than here: a word goes there and back in 27 cycles (16 to 19 here), 2000 turns of a lock take 53121 (40053), an interrupt is answered
+  in 325 (255), 256 loads take 519 alone and 552 to 562 while the other core loads or adds (517 always), and a loop of additions in IRAM
+  takes 1.5 times as long while both cores run it (no longer here). The rule is partly known (CoreContest and JumpContest, in the same folder): alone, all
+  45 loops take the same cycles here as on the Feather; data never makes one core wait for the other, whatever block it is in; and code does
+  only when both cores run it from the same 32 KB block of internal memory, mostly in fetching again after a jump, 0 to 2 cycles a turn by how the
+  two loops' fetches fall. Code from flash through the cache was not measured. Not modeled yet: a model with one 4-byte fetch a cycle for
+  the two cores gives all the loops alone, and from 16 to 35 of the 40 side by side.
 - **S3-2. Processor Instruction Extensions (PIE).** All 217 EE instructions of chapter 1 (manual version 1.8, section
   1.8) and the compiler's LD.QR, ST.QR, and MV.QR are modeled on the ESP32-S3's cores, with the state of section 1.5:
   the eight QR registers, ACCX, QACC_H and QACC_L, SAR_BYTE, FFT_BIT_WIDTH, and UA_STATE (user registers 0 to 11 and
@@ -985,10 +991,18 @@ measurement; the others follow from the manual and the headers.
   CS_KEEP_ACTIVE, the bit orders, dual and quad phases, the lines' idle levels (D_POL and the like), and which lines
   are let go in each phase. Data one bit longer than whole bytes (8n + 1 bits) goes out with a last bit that is often wrong
   on the board, by no rule that was found; the simulator sends the right one. Not modeled: segmented transfers, DTR and octal
-  phases, DIN_MODE's and DOUT_MODE's delays, and SPI3 differing from SPI2. A slave works only in full duplex, and exchanges
-  whole transactions with no lines. The ESP32-C3's SPI2 uses the same rules, unmeasured there.
-- **S3-17. I2C, I2S, TWAI, LCD_CAM, and the SD/MMC host.** SPI2 and SPI3 are in S3-16. The ESP32-C6's SPI2 still
-  completes at once. As slaves I2C0 and I2C1 do what a Feather ESP32-S3 TFT's I2C0 did
+  phases, DIN_MODE's and DOUT_MODE's delays, and SPI3 differing from SPI2. The ESP32-C3's and C6's SPI2 use the same rules as
+  masters, unmeasured there.
+  As slaves (`GpSpi.Slave.cs`) they do edge by edge what SPI2 did on a Feather ESP32-S3 TFT, a XIAO ESP32C3, and an ESP32-C6
+  (`tools/measurements/esp_spi_device`): full duplex in the four modes, armed or not, the 8 bytes fetched ahead, lengths that are not
+  whole bytes, half duplex with its commands on one, two, and four lines, and DMA under ESP-IDF's spi_slave and spi_slave_hd drivers.
+  Two boards in a design exchange 1 to 200 bytes in every mode up to 20 MHz (`tests/Sketches/SpiBoards`). Left out: after a transaction of
+  a single bit the ESP32-C3 sends what the buffer held before that bit; and the ESP32-S3 raises DMA_INFIFO_FULL_ERR only at the end of a transaction
+  with 4 bytes too many, the simulator with the second of them. Not measured: the time from a clock edge to MISO's change (none here, so a master
+  too fast for a real slave still reads it), a slave's segmented configuration, and SPI_SLAVE's lengths without their enables. A slave of
+  these chips answers another board's clock at once; a Pico's or a classic ESP32's answers in its board's turn, so a fast
+  master on another board may read it late (not tried).
+- **S3-17. I2C, I2S, TWAI, LCD_CAM, and the SD/MMC host.** SPI2 and SPI3 are in S3-16. As slaves I2C0 and I2C1 do what a Feather ESP32-S3 TFT's I2C0 did
   (`tools/measurements/s3_i2c_slave`): 7-bit and 10-bit addresses, the general call, the registers after each edge, the
   FIFOs' ends, and SCL held low for each cause. Left there: with FIFO_ADDR_CFG_EN the bytes go to and come from the
   memory as on the board, but FIFO_ST and the memory's own registers read other values there, by no rule that was found.

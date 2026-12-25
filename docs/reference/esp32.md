@@ -36,7 +36,7 @@ repository.
   signature block (decrypting its parameters as ESP-IDF's configure_ds.py encrypts them), eFuse programming and
   reading (keys and their purposes kept across resets), the analog I2C master, the RMT transmitters (finished frames
   are reported as WS2812 bits, which is how a NeoPixel reads them) and receivers (recording a pin's levels as
-  symbols), SPI2 and SPI3 as masters (each transaction takes its time at SPI_CLOCK's rate, and its chip selects, clock, and one, two, or four data lines are on their pins as measured, `tools/measurements/s3_spi`) and as full-duplex slaves, I2C0 and I2C1 as masters (the command list, the
+  symbols), SPI2 and SPI3 as masters (each transaction takes its time at SPI_CLOCK's rate, and its chip selects, clock, and one, two, or four data lines are on their pins as measured, `tools/measurements/s3_spi`) and as slaves that follow the clock and chip select on their pins, in full duplex and with the half-duplex commands (`tools/measurements/esp_spi_device`), I2C0 and I2C1 as masters (the command list, the
   FIFOs, and the bus time from the SCL timing registers), I2S0 and I2S1 as masters (standard, TDM, and PDM modes, with
   PCM samples on the memory side, and their lines and master clock on the pins), TWAI (CAN 2.0 bit by bit on its TX and RX signals: synchronization, stuff bits, arbitration, acknowledgment, error
   and overload flags, error counters, bus-off, the acceptance filter, and the 64-byte receive buffer, as measured on a XIAO ESP32C3 and
@@ -91,7 +91,7 @@ repository.
   on GPIO1 and RX on GPIO2 (`SerialTransmitted`, `SendSerial`; what the board sends takes its time at the baud
   rate, and what it is sent arrives at once), I2S frames on the pin an I2S
   controller's data output is routed to and samples for a microphone on its data input (`AudioFrameSent`,
-  `AudioInput`), a transaction from an external SPI master (`SpiSlaveExchange`), the LCD controller's output and a camera's frames (`LcdTransaction`, `LcdFrameSent`,
+  `AudioInput`), the LCD controller's output and a camera's frames (`LcdTransaction`, `LcdFrameSent`,
   `SendCameraFrame`), microSD cards on the SD/MMC host (`InsertSdCard`) or on the SPI bus (`AttachSpiSdCard`), the
   MAX17048 fuel gauge
   (`Battery`), the USB port, and the CIRCUITPY drive in flash (`OpenFatPartition`), which can be prepared before

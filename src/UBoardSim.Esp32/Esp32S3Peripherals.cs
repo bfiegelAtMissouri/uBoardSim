@@ -297,10 +297,12 @@ public sealed class Esp32S3Peripherals
                 13 => 2 == MuxFunction(16) ? 16 : null,
                 15 => 2 == MuxFunction(18) ? 18 : null,
                 16 => 2 == MuxFunction(20) ? 20 : null,
+                101 => 4 == MuxFunction(12) ? 12 : 2 == MuxFunction(36) ? 36 : null,
                 102 => 4 == MuxFunction(13) ? 13 : 2 == MuxFunction(37) ? 37 : null,
                 103 => 4 == MuxFunction(11) ? 11 : 2 == MuxFunction(35) ? 35 : null,
                 104 => 4 == MuxFunction(9) ? 9 : 2 == MuxFunction(33) ? 33 : null,
                 105 => 4 == MuxFunction(14) ? 14 : 2 == MuxFunction(38) ? 38 : null,
+                110 => 4 == MuxFunction(10) ? 10 : 2 == MuxFunction(34) ? 34 : null,
                 _ => null,
             };
         // SPI's and the RMT's lines, whose edges come faster than the chip's rounds: each is reported with its age.
@@ -372,6 +374,7 @@ public sealed class Esp32S3Peripherals
                 Rmt.Edge(Gpio, pin, level);
                 foreach (var unit in Mcpwm) unit.Edge(Gpio, pin, level);
                 foreach (var i2c in I2c) i2c.FollowLines(Gpio.EdgeAge);
+                foreach (var spi in GpSpi) spi.FollowSlave(Gpio.EdgeAge);
                 foreach (var i2s in I2s) i2s.PinChanged(Gpio, pin);
                 Twai.FollowLine(Gpio.EdgeAge);
                 LcdCam.PinChanged();

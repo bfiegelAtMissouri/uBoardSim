@@ -224,18 +224,6 @@ public sealed class FeatherEsp32S3Tft
         }
     }
 
-    /// <summary>
-    /// An external SPI master runs a full-duplex transaction with a general-purpose SPI controller in slave mode
-    /// (<paramref name="controller"/> 0 is SPI2, 1 is SPI3): returns the bytes the chip sends for
-    /// <paramref name="mosi"/>. The pins are not checked.
-    /// </summary>
-    public byte[] SpiSlaveExchange(int controller, ReadOnlySpan<byte> mosi)
-    {
-        var miso = Chip.Bus.Peripherals.GpSpi[controller].SlaveExchange(mosi);
-        Chip.Bus.InterruptsDirty = true;
-        return miso;
-    }
-
     /// <summary>An i80 transaction of the LCD controller: the command, or null, and the data.</summary>
     public event Action<uint?, byte[]>? LcdTransaction;
 

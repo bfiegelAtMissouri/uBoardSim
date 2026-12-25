@@ -64,6 +64,8 @@ public sealed partial class GpSpi
             var line = (SpiLine)n;
             gpio.ConnectSignal(numbers[n], () => Level(line), () => Drives(line));
         }
+        slavePins = gpio;
+        slaveInputs = [.. numbers[..6].Select(number => (int)number)];
         LinesWatched = () => numbers.Any(gpio.Watched);
         LineChanged = (line, age) =>
         {
@@ -211,6 +213,7 @@ public sealed partial class GpSpi
     /// has the level of SPI_CTRL's D_POL, Q_POL, WP_POL, or HOLD_POL.</summary>
     public bool Level(SpiLine line)
     {
+        if (SlaveMode) return SlaveLevel(line);
         uint misc = registers.Read(MiscRegister);
         if (SpiLine.Select0 <= line)
         {
@@ -248,6 +251,7 @@ public sealed partial class GpSpi
     /// too while it sends; and it lets go of the lines it reads and, without SPI_DUMMY_OUT, of all of them in a dummy phase.</summary>
     public bool Drives(SpiLine line)
     {
+        if (SlaveMode) return SlaveDrives(line);
         if (SpiLine.Clock == line || SpiLine.Select0 <= line) return true;
         if (Current(out _) is not { } phase) return SpiLine.Miso != line;
         bool fullDuplex = running!.FullDuplex;
@@ -282,14 +286,18 @@ public sealed partial class GpSpi
         if (0 < step && 2 * cycles >= step && 0 == step % 2) Sample(step / 2 - 1);
         uint levels = Levels(), changed = levels ^ lastLevels;
         lastLevels = levels;
+        // Without a setup time chip select falls as the first cycle begins: the device is selected for that edge.
+        if (0 == step && !keptSelected) ReportSelects(age);
         for (var line = SpiLine.Clock; SpiLine.Hold >= line; ++line)
             if (0 != (changed >> (2 * (int)line) & 3)) LineChanged?.Invoke(line, age);
-        if ((0 == step && !keptSelected) || (2 * cycles + 2 == step && !KeepsSelected))
-        {
-            uint misc = registers.Read(MiscRegister);
-            for (int n = 0; 6 > n; ++n)
-                if (0 == (misc & 1u << n)) LineChanged?.Invoke(SpiLine.Select0 + n, age);
-        }
+        if (2 * cycles + 2 == step && !KeepsSelected) ReportSelects(age);
+    }
+
+    void ReportSelects(double age)
+    {
+        uint misc = registers.Read(MiscRegister);
+        for (int n = 0; 6 > n; ++n)
+            if (0 == (misc & 1u << n)) LineChanged?.Invoke(SpiLine.Select0 + n, age);
     }
 
     void Sample(int cycle)

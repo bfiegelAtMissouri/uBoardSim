@@ -137,7 +137,7 @@ public sealed class Esp32C3Peripherals
     public readonly DigitalSignature DigitalSignature;
     public readonly Ledc Ledc = new(LedcLayout.Esp32C3);
     public readonly I2c I2c = new() { OnLines = true };
-    public readonly GpSpi Spi2 = new() { RawWritable = true, Timed = true, LeastBitFirst = (1u << 26, 1u << 25), LinesSwapped = (0, 0) };
+    public readonly GpSpi Spi2 = new() { RawWritable = true, Timed = true, RepeatsWholeByte = true, LeastBitFirst = (1u << 26, 1u << 25), LinesSwapped = (0, 0) };
     public readonly Twai Twai = new(TwaiLayout.Esp32C3);
     public readonly Gdma Gdma = new(GdmaLayout.Esp32C3);
     /// <summary>What the GDMA moves data for.</summary>
@@ -273,7 +273,7 @@ public sealed class Esp32C3Peripherals
         Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? Uart0Signal
             : 2 != MuxFunction(pin) ? null : pin switch { 2 => SpiMisoSignal, 4 => SpiHoldSignal, 5 => SpiProtectSignal, 6 => SpiClockSignal, 7 => SpiMosiSignal, 10 => SpiSelectSignal, _ => null };
         Gpio.DirectInput = signal => Uart0Signal == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin
-            : signal switch { SpiMisoSignal => (int?)2, SpiMosiSignal => 7, SpiHoldSignal => 4, SpiProtectSignal => 5, _ => null } is int pin && 2 == MuxFunction(pin) ? pin : null;
+            : signal switch { SpiMisoSignal => (int?)2, SpiMosiSignal => 7, SpiHoldSignal => 4, SpiProtectSignal => 5, SpiClockSignal => 6, SpiSelectSignal => 10, _ => null } is int pin && 2 == MuxFunction(pin) ? pin : null;
         // SPI's and the RMT's lines, whose edges come faster than the chip's rounds: each is reported with its age.
         Spi2.Connect(Gpio, new(SpiClockSignal, SpiMisoSignal, SpiMosiSignal, [SpiSelectSignal, 69, 70, 71, 72, 73], SpiHoldSignal, SpiProtectSignal), 80_000_000);
         Rmt.Model.Connect(Gpio, RmtSignal0, 80_000_000, 2);
@@ -345,6 +345,7 @@ public sealed class Esp32C3Peripherals
             I2s.PinChanged(Gpio, pin);
             Rtc.PinChanged();
             I2c.FollowLines(Gpio.EdgeAge);
+            Spi2.FollowSlave(Gpio.EdgeAge);
             Twai.FollowLine(Gpio.EdgeAge);
         };
         Rtc.PinLevel = Gpio.Level;
