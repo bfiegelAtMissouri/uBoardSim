@@ -4,12 +4,12 @@
 namespace UBoardSim.Esp32.Peripherals;
 
 /// <summary>
-/// An I2S controller in master mode. Each running half moves frames at its sample rate: the transmitter reads samples
+/// An I2S controller. As a master, each running half moves frames at its sample rate: the transmitter reads samples
 /// from its GDMA OUT channel and reports each frame through <see cref="FrameSent"/>; the receiver takes samples from
 /// <see cref="ReceiveSample"/> and writes them to its GDMA IN channel, ending a DMA frame every RX_EOF_NUM bytes. In
 /// the PDM modes with the converters the memory side holds PCM samples, and the frames are reported or
 /// supplied as PCM. The bit clock, word select, and data are on the pins (I2s.Lines.cs), as are the PDM modes' lines and
-/// the master clock (I2s.Pdm.cs). Slave mode moves no frames. The ESP32-C3 and ESP32-C6 have the same controller, but for a converter from
+/// the master clock (I2s.Pdm.cs). I2s.Device.cs has the halves as slaves. The ESP32-C3 and ESP32-C6 have the same controller, but for a converter from
 /// PDM to PCM.
 /// </summary>
 public sealed partial class I2s : EspDevice
@@ -77,6 +77,7 @@ public sealed partial class I2s : EspDevice
         txFramesOwed = rxFramesOwed = 0;
         txStarved = false;
         (tx, rx) = (new(), new());
+        UpdateFollowers();
         sent = [];
         waiting.Clear();
         BeginPdm(false);
@@ -201,6 +202,7 @@ public sealed partial class I2s : EspDevice
                     BeginPdm(true);
                 }
                 if (0 != (value & (ResetBit | 1u << 1))) ReceiverReset?.Invoke();
+                UpdateFollowers();
                 break;
             case TxConf:
                 registers.Write(offset, value & ~(UpdateBit | ResetBit | 1u << 1));
@@ -210,6 +212,7 @@ public sealed partial class I2s : EspDevice
                     txStarved = false;
                 }
                 if (0 == (value & StartBit)) txStarved = false;
+                UpdateFollowers();
                 break;
             default: registers.Write(offset, value); break;
         }
@@ -254,7 +257,7 @@ public sealed partial class I2s : EspDevice
 
     /// <summary>
     /// Sends frames from memory. Samples are signed integers of the data width, little-endian unless BIG_ENDIAN is set.
-    /// In mono mode with CHAN_EQUAL each frame's one sample goes to every enabled slot; a slot with no data sends
+    /// In mono mode with CHAN_EQUAL each frame's one sample goes to every slot, enabled or not; a slot with no data sends
     /// SINGLE_DATA. In the PDM modes a frame is a 16-bit sample, or two. When the DMA has no more data the frames carry SINGLE_DATA and TX_DONE is raised; with STOP_EN the
     /// transmitter then stops.
     /// </summary>
@@ -286,8 +289,7 @@ public sealed partial class I2s : EspDevice
                 for (int a = 0; active.Length > a; ++a)
                     frame[active[a]] = Decode(data.AsSpan(at + a * bytes, bytes), bits, bigEndian);
                 if (equal && 1 == active.Length)
-                    for (int s = 0; slots > s; ++s)
-                        if (0 != (tdm & (1u << s))) frame[s] = frame[active[0]];
+                    Array.Fill(frame, frame[active[0]]);
             }
             else if (!txStarved)
             {
@@ -317,13 +319,12 @@ public sealed partial class I2s : EspDevice
     }
 
     /// <summary>Takes frames from <see cref="ReceiveSample"/> into memory (little-endian, data width), raising
-    /// RX_DONE.</summary>
+    /// RX_DONE. The enabled slots are kept in mono mode too.</summary>
     void Receive(int frames, Func<int, int>? heard = null)
     {
         uint conf = registers.Read(RxConf);
         int slots = RxSlots, bits = RxDataBits, bytes = BytesPerSample(bits);
-        bool mono = 0 != (conf & MonoBit);
-        var active = ActiveSlots(registers.Read(RxTdmCtrl), slots, mono);
+        var active = ActiveSlots(registers.Read(RxTdmCtrl), slots, false);
         var data = new byte[frames * active.Length * bytes];
         int at = 0;
         for (int f = 0; frames > f; ++f)

@@ -184,6 +184,12 @@ public partial class Esp32C3C6MeasurementTests
         Assert.Equal(measured, printed);
     }
 
+    [Theory(DisplayName = Boards + "I2S as a device sends and takes the bits that the real chips did, whatever the controller's slots")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void I2sDevice(string chip) =>
+        Assert.Equal(FeatherMeasurement.Printed("esp_i2s_device", Printout(chip)).TakeWhile(line => "end" != line).Select(line => line.TrimEnd()), Run(chip, "I2sDevice", 6));
+
     [Theory(DisplayName = Boards + "the RMT's clocks, receive filter, short levels, and carrier, and the C6's pulse counter's filter are the real ones'")]
     [InlineData("c3")]
     [InlineData("c6")]

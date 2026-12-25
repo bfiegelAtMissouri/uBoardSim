@@ -1028,8 +1028,11 @@ measurement; the others follow from the manual and the headers.
   step), the receiver's clock is taken to be high for 3 of 8 master clocks as the transmitter's was, and that share was
   measured at a bit clock divider of 8 only. When the data changes between the PDM clock's edges, and the raw modes (words sent and
   received without the converters), are as a Feather ESP32-S3 TFT, a XIAO ESP32C3, and an ESP32-C6 had them (`tools/measurements/c3_c6_pads_and_sound`);
-  at 1 MHz, a raw receiver's second slot was a clock late on the latter two when it took the transmitter's own line, which it is not here. A slave moves no frames unless it shares its own transmitter's clocks
-  (SIG_LOOPBACK). TWAI sends and hears each bit on its TX and RX signals (`Twai` and `CanProtocol`, for the S3, the
+  at 1 MHz, a raw receiver's second slot was a clock late on the latter two when it took the transmitter's own line, which it is not here. As slaves (`I2s.Device.cs`) the two halves
+  follow the bit clock and word select on their pins, and send and take the bits that a XIAO ESP32C3 and an ESP32-C6 did, which were the same
+  (`tools/measurements/esp_i2s_device`): the Philips, MSB, and PCM formats, 8 to 32 bits, a controller whose slots are longer or shorter than the
+  program's, and clocks before the first frame. The ESP32-S3 is taken to act as they do. Not measured: a slave in the TDM mode with more than two
+  slots, and at clocks near its limit; a slave does nothing in the PDM modes. TWAI sends and hears each bit on its TX and RX signals (`Twai` and `CanProtocol`, for the S3, the
   classic ESP32, the C3, and the C6), and does what a XIAO ESP32C3 and an ESP32-C6 did in 60 cases of good and
   disturbed frames (`tools/measurements/can_lines`); the S3 and the classic ESP32 are taken to act as the C3. Left
   there: CLKOUT and the C6's STANDBY signal, the wake-up of ESP-IDF's sleep, writes to the frame registers while a
@@ -1880,15 +1883,16 @@ accuracy or appearance.
 What the simulator's own code still needs, first to last. Items 1 to 6 need no board that is not at hand; items 7 to 9 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. The Picos: what is left of the RP and RP2350 entries, small differences in timing and settings that few programs use; as they come up.
-2. The ESP32-S3: the other S3 entries.
-3. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-4. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
-   circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
-5. A check of every microcontroller's features against its data sheet's and reference manual's own lists, block by block: what is modeled,
+1. A check of every microcontroller's features against its data sheet's and reference manual's own lists, block by block: what is modeled,
    what a program that uses it does here, and which test runs it (the Picos' PIO, the ESP32s' low-power processors, and so on). What is
    missing becomes an entry, and a table in docs/reference shows each chip's blocks. The lists of what other open-source simulators of
-   these chips support are compared with ours for anything overlooked (their features only; no code is taken from them).
+   these chips support are compared with ours for anything overlooked (their features only; no code is taken from them). It comes first so that
+   what a program would meet is done before the smaller differences in the items after it.
+2. The Picos: what is left of the RP and RP2350 entries, small differences in timing and settings that few programs use; as they come up.
+3. The ESP32-S3: the other S3 entries.
+4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+5. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
+   circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
 6. uCSim: what the modern processors have that it does not show yet, from the same check (the two cores, low-power processors, caches,
    and perhaps how instructions pass through the pipeline).
 7. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the

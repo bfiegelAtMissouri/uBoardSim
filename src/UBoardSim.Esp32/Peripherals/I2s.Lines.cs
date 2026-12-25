@@ -64,6 +64,7 @@ public sealed partial class I2s
         LineChanged = (receiver, line, age) => gpio.Report(receiver ? 0 == line ? signals.RxClock : signals.RxSelect
             : line switch { 0 => signals.TxClock, 1 => signals.TxSelect, 2 => signals.TxData, _ => secondLine }, age);
         dataSignal = (int)signals.RxData;
+        ConnectFollowers(gpio, signals);
         gpio.ListenOn(dataSignal);
         // A pin that only the board model's audio input feeds has no level of its own.
         DataLine = () => (null != ReceiveSample && false != TakesSamples?.Invoke()) || gpio.Signal((int)signals.RxData) is not var (_, level) ? null : level;
@@ -168,6 +169,7 @@ public sealed partial class I2s
     /// <summary>A pin's level has changed: if it is the receiver's data line, the bits from before are taken.</summary>
     internal void PinChanged(Gpio gpio, int pin)
     {
+        if (txFollower.Active || rxFollower.Active) FollowClocks(gpio.EdgeAge);
         if (gpio.Signal(dataSignal) is not var (dataPin, level) || pin != dataPin) return;
         TakeBits(gpio.EdgeAge);
         dataInput = level;
