@@ -87,7 +87,7 @@ public sealed partial class CortexM33
         ExternalInterrupts = externalInterrupts;
         exceptionCount = ExternalBase + externalInterrupts;
         int exceptions = exceptionCount + ExternalBase;
-        pending = new bool[exceptions];
+        pending = new WideExceptionSet(exceptions);
         active = new bool[exceptions];
         priority = new byte[exceptions];
         interruptEnable = new uint[(externalInterrupts + 31) / 32];
@@ -125,7 +125,7 @@ public sealed partial class CortexM33
     public uint Vtor { get => bank.Vtor; set => bank.Vtor = value; }
 
     readonly int exceptionCount;
-    readonly bool[] pending;
+    readonly WideExceptionSet pending;
     readonly bool[] active;
     readonly byte[] priority;
     readonly uint[] interruptEnable;
@@ -230,13 +230,13 @@ public sealed partial class CortexM33
 
     bool UsingPsp => !HandlerMode && 0 != (bank.Control & 2);
 
-    int Exceptions => pending.Length;
+    int Exceptions => pending.Count;
 
     /// <summary>Resets the core: the main stack pointer and PC from the vector table at <paramref name="vectorTable"/>,
     /// thread mode, privileged, on MSP.</summary>
     public void Reset(uint vectorTable = 0)
     {
-        Array.Clear(pending);
+        pending.Clear();
         Array.Clear(active);
         Array.Clear(priority);
         Array.Clear(interruptEnable);
@@ -370,9 +370,8 @@ public sealed partial class CortexM33
     {
         int best = 0, bestPriority = int.MaxValue;
         anyPending = false;
-        for (int e = 1; Exceptions > e; ++e)
+        for (int e = pending.Next(1); 0 <= e; e = pending.Next(e + 1))
         {
-            if (!pending[e]) continue;
             anyPending = true;
             if (!Enabled(e)) continue;
             int p = Priority(e);
@@ -754,14 +753,14 @@ public sealed partial class CortexM33
 
     uint VisibleInterrupts(int word) => scsNonSecure ? interruptTargets[word] : uint.MaxValue;
 
-    uint ExternalBits(bool[] flags, int word)
+    uint ExternalBits(Func<int, bool> flags, int word)
     {
         uint bits = 0;
         if (interruptTargets.Length <= word) return 0;
         for (int i = 0; 32 > i; ++i)
         {
             int e = ExternalBase + word * 32 + i;
-            if (exceptionCount > e && flags[e]) bits |= 1u << i;
+            if (exceptionCount > e && flags(e)) bits |= 1u << i;
         }
         return bits & VisibleInterrupts(word);
     }
@@ -785,9 +784,9 @@ public sealed partial class CortexM33
             case 0x01C: return SysTickCalibration;
             case >= 0x100 and < 0x140: return (offset - 0x100) / 4 < words ? interruptEnable[(offset - 0x100) / 4] & VisibleInterrupts((int)(offset - 0x100) / 4) : 0;
             case >= 0x180 and < 0x1C0: return (offset - 0x180) / 4 < words ? interruptEnable[(offset - 0x180) / 4] & VisibleInterrupts((int)(offset - 0x180) / 4) : 0;
-            case >= 0x200 and < 0x240: return ExternalBits(pending, (int)(offset - 0x200) / 4);
-            case >= 0x280 and < 0x2C0: return ExternalBits(pending, (int)(offset - 0x280) / 4);
-            case >= 0x300 and < 0x340: return ExternalBits(active, (int)(offset - 0x300) / 4);
+            case >= 0x200 and < 0x240: return ExternalBits(e => pending[e], (int)(offset - 0x200) / 4);
+            case >= 0x280 and < 0x2C0: return ExternalBits(e => pending[e], (int)(offset - 0x280) / 4);
+            case >= 0x300 and < 0x340: return ExternalBits(e => active[e], (int)(offset - 0x300) / 4);
             case >= 0x380 and < 0x3C0: return !scsNonSecure && (offset - 0x380) / 4 < words ? interruptTargets[(offset - 0x380) / 4] : 0;
             case >= 0x400 and < 0x5F0: return PriorityWord(ExternalBase + (int)(offset - 0x400));
             case 0xD00: return CpuId;

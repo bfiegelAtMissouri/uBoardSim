@@ -29,7 +29,7 @@ public static class DebugSetup
     private static Debugger DebuggerOf(string type) => type switch
     {
         PicoParts.Pico or PicoParts.Rp2040 => new("arm-none-eabi-gdb", "rp2040", "pqt-gcc", "rp2040:rp2040:rpipico"),
-        PicoParts.Pico2 => new("arm-none-eabi-gdb", "rp2040", "pqt-gcc", "rp2040:rp2040:rpipico2"),
+        PicoParts.Pico2 or PicoParts.Rp2350 => new("arm-none-eabi-gdb", "rp2040", "pqt-gcc", "rp2040:rp2040:rpipico2"),
         EspParts.XiaoEsp32C3 => new("riscv32-esp-elf-gdb", "esp32", "riscv32-esp-elf-gdb", "esp32:esp32:XIAO_ESP32C3"),
         EspParts.XiaoEsp32C6 => new("riscv32-esp-elf-gdb", "esp32", "riscv32-esp-elf-gdb", "esp32:esp32:XIAO_ESP32C6"),
         EspParts.FeatherS3Tft => new("xtensa-esp32s3-elf-gdb", "esp32", "xtensa-esp-elf-gdb", "esp32:esp32:adafruit_feather_esp32s3_tft"),
@@ -62,7 +62,7 @@ public static class DebugSetup
                 "Arduino IDE, turn on Sketch > Optimize for Debugging, choose Sketch > Export Compiled Binary, and load the program from " +
                 "the sketch's build folder.");
         }
-        var debugger = PicoParts.Pico2 == type && IsRiscV(elf) ? Pico2RiscV : DebuggerOf(type);
+        var debugger = type is PicoParts.Pico2 or PicoParts.Rp2350 && IsRiscV(elf) ? Pico2RiscV : DebuggerOf(type);
         if (FindDebugger(debugger, arduinoFolder ?? ArduinoFolder, programFolders ?? ProgramFolders) is not { } gdb)
         {
             return new(false, 0 < debugger.Package.Length

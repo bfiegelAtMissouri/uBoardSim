@@ -82,9 +82,11 @@ public sealed class Qmi(QspiFlash flash) : IRpDevice
     /// <summary>A byte of the flash through the XIP window (0xFF where the translation or the flash ends).</summary>
     public byte ReadXip(uint windowOffset)
     {
-        if (Translate(windowOffset) is not uint offset || offset >= (uint)flash.Data.Length) return 0xFF;
-        return flash.Data[offset];
+        return Translate(windowOffset) is uint offset ? ReadStorage(offset) : (byte)0xFF;
     }
+
+    /// <summary>A byte of the flash at its own address (0xFF where it ends, or without a flash that answers).</summary>
+    public byte ReadStorage(uint address) => flash.Connected && (uint)flash.Data.Length > address ? flash.Data[address] : (byte)0xFF;
 
     /// <summary>The address after the last transfer's, where a read can go on in the same burst, the cycle the last
     /// transfer ended, and the cycle its chip select is released.</summary>

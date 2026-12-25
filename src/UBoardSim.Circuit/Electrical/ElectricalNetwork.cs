@@ -423,6 +423,7 @@ public sealed class ElectricalNetwork
         public readonly Element[] Elements = elements;
         public readonly Diode[] Diodes = elements.OfType<Diode>().ToArray();
         public readonly Capacitor[] Capacitors = elements.OfType<Capacitor>().ToArray();
+        public readonly Inductor[] Inductors = elements.OfType<Inductor>().ToArray();
         public readonly OpAmp[] OpAmps = elements.OfType<OpAmp>().ToArray();
         public readonly Bjt[] Bjts = elements.OfType<Bjt>().ToArray();
         public readonly DcMotor[] Motors = elements.OfType<DcMotor>().ToArray();
@@ -430,8 +431,8 @@ public sealed class ElectricalNetwork
         public readonly LinearRegulator[] LinearRegulators = elements.OfType<LinearRegulator>().ToArray();
         public readonly Mosfet[] Mosfets = elements.OfType<Mosfet>().ToArray();
 
-        /// <summary>Whether a capacitor can charge or a motor can change speed: time moves the island.</summary>
-        public bool Dynamic => 0 < Capacitors.Length || 0 < Motors.Length;
+        /// <summary>Whether a capacitor can charge, a coil's current change, or a motor change speed: time moves the island.</summary>
+        public bool Dynamic => 0 < Capacitors.Length || 0 < Motors.Length || 0 < Inductors.Length;
 
         public bool Settled;
         public readonly double[,] G = new double[nodes.Length, nodes.Length];
@@ -468,8 +469,8 @@ public sealed class ElectricalNetwork
     /// <summary>The time now, in seconds, for stepping capacitors. Without a clock, time stands still.</summary>
     public Func<double>? Clock { get; set; }
 
-    /// <summary>Whether any island has a capacitor that can charge or discharge (not between two supply nets) or a
-    /// motor.</summary>
+    /// <summary>Whether any island has a capacitor that can charge or discharge (not between two supply nets), a
+    /// coil, or a motor.</summary>
     public bool HasDynamics
     {
         get
@@ -629,10 +630,10 @@ public sealed class ElectricalNetwork
             var islandElements = members.SelectMany(node => node.Elements).Distinct().ToArray();
             islands.Add(new Island([.. members], islandElements));
         }
-        // A motor straight across supply nets has no node to solve, but still turns: an island of its own.
-        foreach (var motor in elements.OfType<DcMotor>().Where(motor => motor.Terminals.All(node => null != node.FixedVolts)))
+        // A motor or a coil straight across supply nets has no node to solve, but its current still changes: an island of its own.
+        foreach (var element in elements.Where(element => element is DcMotor or Inductor && element.Terminals.All(node => null != node.FixedVolts)))
         {
-            islands.Add(new Island([], [motor]));
+            islands.Add(new Island([], [element]));
         }
     }
 
@@ -788,6 +789,10 @@ public sealed class ElectricalNetwork
             {
                 motor.Rest(now);
             }
+            foreach (var coil in island.Inductors)
+            {
+                coil.Rest(now);
+            }
         }
         bool converged = false;
         for (int iteration = 0; MaxIterations > iteration; ++iteration)
@@ -849,6 +854,12 @@ public sealed class ElectricalNetwork
                     {
                         var (siemens, offset) = motor.Companion(motor.StepAt(now));
                         Between(island, motor.Plus, motor.Minus, siemens, offset);
+                        break;
+                    }
+                    case Inductor coil:
+                    {
+                        var (siemens, offset) = coil.Companion(now);
+                        Between(island, coil.A, coil.B, siemens, offset);
                         break;
                     }
                     case Diode diode:
@@ -979,6 +990,10 @@ public sealed class ElectricalNetwork
         foreach (var motor in island.Motors)
         {
             settled &= motor.Advance(now);
+        }
+        foreach (var coil in island.Inductors)
+        {
+            settled &= coil.Advance(now);
         }
         island.Settled = settled;
         for (int i = 0; n > i; ++i)

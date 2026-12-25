@@ -10,16 +10,18 @@ using UBoardSim.Circuit.Simulation;
 
 namespace UBoardSim.App.Tests;
 
-/// <summary>A bare RP2040 in the app: the example design around it, and its properties.</summary>
+/// <summary>The bare RP2040 and RP2350 in the app: the example designs around them, and their properties.</summary>
 public class VirtualDipViewTests
 {
-    [Fact(DisplayName = "RP2040 example: every leg is in a hole, and the chip's properties say that it is a virtual DIP")]
-    public void Example() => Gui.Run(window =>
+    [Theory(DisplayName = "Bare chip example: every leg is in a hole, and the chip's properties say that it is a virtual DIP")]
+    [InlineData("rp2040-chip", "QFN-56")]
+    [InlineData("rp2350-chip", "QFN-60")]
+    public void Example(string name, string package) => Gui.Run(window =>
     {
         window.Width = 2400;
         window.Height = 1300;
         var view = window.View;
-        view.OpenExample("rp2040-chip");
+        view.OpenExample(name);
         Gui.Settle();
         Assert.Empty(view.Board.Nets!.UnconnectedLegs);
         var nets = view.Board.Nets;
@@ -28,9 +30,9 @@ public class VirtualDipViewTests
         view.Board.Select(view.Board.Project.Part("u1"));
         Gui.Settle();
         var texts = view.FindControl<Panel>("PropertiesPanel")!.Children.OfType<TextBlock>().Select(text => text.Text ?? "").ToList();
-        Assert.Contains(texts, text => text.Contains("A virtual DIP", StringComparison.Ordinal));
+        Assert.Contains(texts, text => text.Contains("A virtual DIP", StringComparison.Ordinal) && text.Contains(package, StringComparison.Ordinal));
         view.Board.FitToView();
-        Gui.Screenshot(window, "rp2040-chip");
+        Gui.Screenshot(window, name);
     });
 
     [Fact(DisplayName = "A board of your own: the example's board sits in the breadboard with its battery beside it, and its design opens")]

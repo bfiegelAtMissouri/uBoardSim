@@ -133,6 +133,9 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     /// <summary>The number of chip resets since the chip was made.</summary>
     public int ResetCount { get; private set; }
 
+    /// <summary>The crystal between XIN and XOUT, in hertz, or 0 for none. Takes effect at the next reset.</summary>
+    public ulong CrystalHertz { get; set; } = Xosc.CrystalHz;
+
     bool resetRequested;
     uint resetReason = 1u << 16;
     const uint WatchdogReset = 1u << 28, GlitchDetectorReset = 1u << 26;
@@ -211,7 +214,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         Bus.AccessControl.Changed += ApplyPermissions;
         rom.CopyTo(Bus.Rom, 0);
         sram?.CopyTo(Bus.Sram, 0);
-        Xosc = new Xosc();
+        Xosc = new Xosc(CrystalHertz);
         Rosc = new Rosc();
         PllSys = new Pll();
         PllUsb = new Pll();
@@ -692,7 +695,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         return elapsed;
     }
 
-    ulong XoscHz => Xosc.Enabled ? UBoardSim.Rp2350.Peripherals.Xosc.CrystalHz : 0;
+    ulong XoscHz => Xosc.Hertz;
 
     /// <summary>Picoseconds until a timer's next alarm (the always-on timer's too, with its interrupt enabled), or
     /// null.</summary>

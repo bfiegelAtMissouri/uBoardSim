@@ -119,7 +119,7 @@ public sealed class SchematicLayout
     {
         switch (part.Type)
         {
-            case "resistor" or "led" or "capacitor" or "capacitor-electrolytic" or "dc-supply" or "dc-motor":
+            case "resistor" or "led" or "capacitor" or "capacitor-electrolytic" or CircuitSimulation.Inductor or "dc-supply" or "dc-motor":
             {
                 var pins = new List<SchematicPin>
                 {

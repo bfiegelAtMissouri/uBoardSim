@@ -30,6 +30,7 @@ public sealed class PartLibrary
         library.Add(Categorized(TwoLeads("resistor", "Resistor", "1", "2", 4), "Basic parts"));
         library.Add(Categorized(TwoLeads("capacitor", "Ceramic capacitor", "1", "2", 1), "Basic parts"));
         library.Add(Categorized(TwoLeads("capacitor-electrolytic", "Electrolytic capacitor", "+", "-", 2), "Basic parts"));
+        library.Add(Categorized(TwoLeads(Simulation.CircuitSimulation.Inductor, "Inductor", "1", "2", 2), "Basic parts"));
         // A bench supply's two binding posts, 0.4 in apart; wires start and end at them.
         library.Add(new PartDefinition
         {
@@ -84,6 +85,7 @@ public sealed class PartLibrary
             });
         }
         library.Add(Rp2040());
+        library.Add(Rp2350());
         // The ATtiny25, ATtiny45, and ATtiny85 in their 8-pin DIP, pin 1 first (datasheet "Pin Configurations"): pin 1
         // is RESET (PB5, ADC0).
         foreach (var (type, name) in new[] { ("attiny85", "ATtiny85"), ("attiny45", "ATtiny45"), ("attiny25", "ATtiny25") })
@@ -382,6 +384,28 @@ public sealed class PartLibrary
             "IOVDD5", "ADC_AVDD", "VREG_VIN", "VREG_VOUT", "USB_DM", "USB_DP", "USB_VDD", "IOVDD6", "DVDD2", "QSPI_SD3", "QSPI_SCLK", "QSPI_SD0",
             "QSPI_SD2", "QSPI_SD1", "QSPI_SS",
         ], MicrocontrollerChips, "RP2040");
+        return new PartDefinition
+        {
+            Type = dip.Type, Title = dip.Title, Pins = dip.Pins, Category = dip.Category, Marking = dip.Marking,
+            InternalConnections = [["GND", "GND2"]],
+        };
+    }
+
+    /// <summary>
+    /// A bare RP2350A as a virtual DIP: the 60 pins of its QFN-60 package in order around the chip (RP2350 datasheet, section 1.2.1.1), 1 to
+    /// 30 along one side and 31 to 60 along the other, 0.6 in apart, and the ground pad under the chip (pin 61) at the end of both sides.
+    /// </summary>
+    private static PartDefinition Rp2350()
+    {
+        var dip = Dip(Boards.PicoParts.Rp2350, "RP2350A microcontroller (QFN-60, virtual DIP)", 6,
+        [
+            "IOVDD", "GPIO0", "GPIO1", "GPIO2", "GPIO3", "DVDD", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "IOVDD2", "GPIO8", "GPIO9", "GPIO10", "GPIO11",
+            "GPIO12", "GPIO13", "GPIO14", "GPIO15", "IOVDD3", "XIN", "XOUT", "DVDD2", "SWCLK", "SWDIO", "RUN", "GPIO16", "GPIO17", "GPIO18", "IOVDD4",
+            "GND", "GND2",
+            "GPIO19", "GPIO20", "GPIO21", "GPIO22", "GPIO23", "GPIO24", "GPIO25", "IOVDD5", "DVDD3", "GPIO26", "GPIO27", "GPIO28", "GPIO29",
+            "ADC_AVDD", "IOVDD6", "VREG_AVDD", "VREG_PGND", "VREG_LX", "VREG_VIN", "VREG_FB", "USB_DM", "USB_DP", "USB_OTP_VDD", "QSPI_IOVDD",
+            "QSPI_SD3", "QSPI_SCLK", "QSPI_SD0", "QSPI_SD2", "QSPI_SD1", "QSPI_SS",
+        ], MicrocontrollerChips, "RP2350");
         return new PartDefinition
         {
             Type = dip.Type, Title = dip.Title, Pins = dip.Pins, Category = dip.Category, Marking = dip.Marking,

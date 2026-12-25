@@ -779,6 +779,12 @@ public sealed partial class CircuitSimulation
         };
     }
 
+    /// <summary>A coil, with its inductance and its winding's resistance.</summary>
+    public const string Inductor = "inductor", HenriesParam = "henries", WindingOhmsParam = "ohms";
+
+    /// <summary>The coil that Raspberry Pi gives an RP2350: 3.3 µH.</summary>
+    public const double DefaultHenries = 3.3e-6, DefaultWindingOhms = 0.1;
+
     private void AddPart(PartInstance part)
     {
         Node N(string pin) => NodeOf(new PinRef(part.Id, pin));
@@ -793,6 +799,10 @@ public sealed partial class CircuitSimulation
                 break;
             case "capacitor-electrolytic":
                 Network.Add(new Capacitor(N("+"), N("-"), Param(part, "farads", 1e-5)));
+                break;
+            case Inductor:
+                var coil = Network.Add(new Electrical.Inductor(N("1"), N("2"), Param(part, HenriesParam, DefaultHenries), Param(part, WindingOhmsParam, DefaultWindingOhms)));
+                currentElements[part.Id] = (() => coil.Amps, (new PinRef(part.Id, "1"), new PinRef(part.Id, "2")));
                 break;
             case "dc-motor":
                 var motor = new MotorState(Network.Add(new DcMotor(N("+"), N("-"), DcMotorSpec.Rf300fa)), () => Time);

@@ -11,7 +11,7 @@ namespace UBoardSim.Rp2350.Peripherals;
 /// The power manager's registers: a write must carry the password 0x5AFE in its upper half (an atomic set or clear
 /// too), or it is ignored and BADPASSWD is set, except to the 32-bit scratch and boot registers; a power state request (STATE.REQ) takes effect at once; the scratch
 /// and boot registers keep their values across a chip reset; CHIP_RESET reports a power-on reset. The voltage
-/// regulator and brown-out detector are registers only. The always-on timer counts milliseconds while TIMER.RUN is set,
+/// regulator and brown-out detector are registers, whose settings a circuit around a bare chip reads. The always-on timer counts milliseconds while TIMER.RUN is set,
 /// from the low-power oscillator (<see cref="LposcHz"/>) or, after USE_XOSC, the crystal, at the rate the
 /// LPOSC_FREQ_KHZ or XOSC_FREQ_KHZ registers give for that source; setting RUN loads SET_TIME, CLEAR zeroes the time,
 /// and with ALARM_ENAB a time at or past ALARM_TIME sets TIMER.ALARM and INTR.TIMER (POWMAN_IRQ_TIMER). The USING bits
@@ -44,6 +44,33 @@ public sealed class Powman : IRpAtomicDevice
     /// <summary>Whether a watchdog reset resets the whole switched core power domain (WDSEL's RESET_SWCORE, RESET_POWMAN, or
     /// RESET_POWMAN_ASYNC) and not only the power-on state machine.</summary>
     public bool WatchdogResetsSwitchedCore => 0 != (registers[0x30] & 0x111);
+
+    const uint RegulatorControl = 0x04, Regulator = 0x0C, BrownOut = 0x1C;
+
+    /// <summary>The core voltages that VREG.VSEL selects.</summary>
+    static readonly double[] RegulatorVolts =
+    [
+        0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.00, 1.05, 1.10, 1.15, 1.20, 1.25, 1.30,
+        1.35, 1.40, 1.50, 1.60, 1.65, 1.70, 1.80, 1.90, 2.00, 2.35, 2.50, 2.65, 2.80, 3.00, 3.15, 3.30,
+    ];
+
+    /// <summary>The voltage that the regulator holds, 0 while its output is released (VREG.HIZ). VREG has no effect until VREG_CTRL.UNLOCK is set, and
+    /// goes no higher than 1.30 V unless VREG_CTRL.DISABLE_VOLTAGE_LIMIT is.</summary>
+    public double RegulatorOutputVolts
+    {
+        get
+        {
+            const uint unlock = 1u << 13, noLimit = 1u << 8, highImpedance = 1u << 1;
+            const double startVolts = 1.10, limitVolts = 1.30;
+            if (0 == (registers[RegulatorControl] & unlock)) return startVolts;
+            if (0 != (registers[Regulator] & highImpedance)) return 0;
+            double volts = RegulatorVolts[(registers[Regulator] >> 4) & 0x1F];
+            return 0 != (registers[RegulatorControl] & noLimit) ? volts : Math.Min(limitVolts, volts);
+        }
+    }
+
+    /// <summary>The core voltage below which the brown-out detector resets the chip; null while it is off.</summary>
+    public double? BrownOutVolts => 0 == (registers[BrownOut] & 1) ? null : 0.473 + 0.043 * ((registers[BrownOut] >> 4) & 0x1F);
 
     /// <summary>POWMAN_IRQ_TIMER.</summary>
     public bool TimerInterruptRaised => 0 != (ReadInterrupts() & registers[InterruptEnable] & TimerInterrupt);

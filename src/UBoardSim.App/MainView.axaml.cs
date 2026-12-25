@@ -286,6 +286,7 @@ public partial class MainView : UserControl
         ("tic-tac-toe", "_Tic-Tac-Toe"),
         ("feather-i2c-sensors", "_Feather: six Adafruit I2C boards on STEMMA QT cables, in CircuitPython"),
         ("rp2040-chip", "_RP2040 chip: the circuit it needs around it, for a Pico's program"),
+        ("rp2350-chip", "RP23_50 chip: the circuit it needs around it, for a Pico 2's program"),
         ("rp2040-feather-shaped-board", "_A board of your own: an RP2040 board made into a part"),
         ("lab1-555-clock", "Lab 1: 555 clock, too fast to see blink"),
         ("lab2-binary-counter", "Lab 2: Slow 555 clock counting in binary on four LEDs"),
@@ -879,7 +880,7 @@ public partial class MainView : UserControl
         // A UF2 block starts with the magic numbers 0x0A324655 ("UF2\n") and 0x9E5D5157.
         if (512 > file.Length || 0x0A324655 != BitConverter.ToUInt32(file, 0) || 0x9E5D5157 != BitConverter.ToUInt32(file, 4))
         {
-            Message($"{name} is not a UF2 file. Build the program for the {(PicoParts.Pico2 == ProgramType(board) ? "pico2" : "pico")} board and load its .uf2 file.");
+            Message($"{name} is not a UF2 file. Build the program for the {(PicoModel.Pico2 == PicoParts.Model(ProgramType(board)) ? "pico2" : "pico")} board and load its .uf2 file.");
             BottomTabs.SelectedIndex = 1;
             return false;
         }
@@ -2007,6 +2008,12 @@ public partial class MainView : UserControl
                     Field("Color", colors);
                     Note("Forward voltage: 1.8 V red, 2.0 V yellow and green, 3.0 V blue and white.");
                     break;
+                case CircuitSimulation.Inductor:
+                    NumberField(part, editing, "Inductance", CircuitSimulation.HenriesParam, CircuitSimulation.DefaultHenries, PartArt.FormatHenries, ParseHenries,
+                        "An inductance such as 3.3u, 100uH, or 1mH.");
+                    NumberField(part, editing, "Winding resistance", CircuitSimulation.WindingOhmsParam, CircuitSimulation.DefaultWindingOhms, ohms => $"{ohms:0.###} Ω",
+                        ParseOhms, "A resistance above 0 Ω, such as 0.1.");
+                    break;
                 case "capacitor" or "capacitor-electrolytic":
                     NumberField(part, editing, "Capacitance", "farads", "capacitor" == part.Type ? 1e-7 : 1e-5,
                         PartArt.FormatFarads, ParseFarads, "A capacitance such as 100n, 0.1u, or 10uF.");
@@ -2025,7 +2032,7 @@ public partial class MainView : UserControl
                         "A voltage from 0 to 30 V.");
                     Note("Connect − to GND (or + to GND for a negative supply).");
                     break;
-                case PicoParts.Rp2040:
+                case var type when PicoParts.IsBareChip(type):
                     Field("Program", new TextBlock
                     {
                         Text = programNames.TryGetValue(part.Id, out string? uf2Name) ? uf2Name : "No program", TextWrapping = TextWrapping.Wrap,
@@ -2033,13 +2040,19 @@ public partial class MainView : UserControl
                     var loadUf2 = new Button { Content = "Load program..." };
                     loadUf2.Click += OnLoadProgram;
                     PropertiesPanel.Children.Add(loadUf2);
-                    Note("A virtual DIP: the RP2040 is made only in a QFN-56, 7 by 7 mm, which does not fit a breadboard. The number at each leg is the " +
-                        "pin's number on the real package; 57 is the ground pad under the chip. On a circuit board, use the package's own drawing.");
-                    Note("The chip runs only with what its board gives it elsewhere: 3.3 V on every IOVDD pin and on VREG_VIN, USB_VDD, and ADC_AVDD; " +
-                        "VREG_VOUT, the chip's own 1.1 V, to both DVDD pins; GND and TESTEN to GND; a 12 MHz crystal between XIN and XOUT; and a W25Q " +
+                    string bareName = PicoParts.ChipName(PicoParts.Model(type));
+                    int packagePins = PicoParts.PackagePins(type);
+                    Note($"A virtual DIP: the {bareName} is made only in a QFN-{packagePins}, 7 by 7 mm, which does not fit a breadboard. The number at each leg is the " +
+                        $"pin's number on the real package; {packagePins + 1} is the ground pad under the chip. On a circuit board, use the package's own drawing.");
+                    Note("The chip runs only with what its board gives it elsewhere: 3.3 V on every IOVDD pin and on " + (PicoParts.Rp2040 == type
+                            ? "VREG_VIN, USB_VDD, and ADC_AVDD; VREG_VOUT, the chip's own 1.1 V, to both DVDD pins; GND and TESTEN to GND; "
+                            : "VREG_VIN, VREG_AVDD, USB_OTP_VDD, QSPI_IOVDD, and ADC_AVDD; VREG_LX, the output of its switching regulator, through a 3.3 µH inductor " +
+                                "to VREG_FB and all three DVDD pins, which are then at 1.1 V; GND and VREG_PGND to GND; ") +
+                        "a 12 MHz crystal between XIN and XOUT; and a W25Q " +
                         "flash on the QSPI pins, which keeps the program. For the Serial Monitor over USB, add a USB connector. A button from QSPI_SS " +
                         "to GND through 1 kΩ is BOOTSEL; one from RUN to GND is reset. The Messages tab says what is missing.");
-                    Note("A real one also needs a 100 nF capacitor beside each supply pin and 1 µF at VREG_VIN and VREG_VOUT. The simulator runs without them.");
+                    Note("A real one also needs a 100 nF capacitor beside each supply pin and " + (PicoParts.Rp2040 == type ? "1 µF at VREG_VIN and VREG_VOUT."
+                        : "4.7 µF at VREG_VIN, VREG_AVDD, and the inductor's 1.1 V side.") + " The simulator runs without them.");
                     break;
                 case var type when BoardKinds.IsBoard(type):
                     if (BoardKinds.HasClockFuses(part.Type))
@@ -2196,6 +2209,9 @@ public partial class MainView : UserControl
         };
         Field(label, box);
     }
+
+    /// <summary>Henries from text such as 3.3u, 100uH, 4.7 µH, or 1m; null if it isn't one.</summary>
+    public static double? ParseHenries(string text) => ParseFarads(text.Replace("H", "").Replace("h", ""));
 
     /// <summary>Farads from text such as 100n, 0.1u, 10uF, 4.7 µF, or 1e-6; null if it isn't one.</summary>
     public static double? ParseFarads(string text)

@@ -16,12 +16,25 @@ public static class PicoParts
     /// </summary>
     public const string Rp2040 = "rp2040-virtual-dip";
 
-    /// <summary>The number on the QFN-56 package of the pin at <paramref name="index"/> among the virtual DIP's: the ground pad under the
-    /// chip, pin 57, has a leg at the end of each side.</summary>
-    public static int Rp2040PinNumber(int index) => 28 > index ? index + 1 : 30 <= index ? index - 1 : 57;
+    /// <summary>A bare RP2350A on a breakout for the breadboard, its 60 pins in two rows (a virtual DIP).</summary>
+    public const string Rp2350 = "rp2350-virtual-dip";
+
+    /// <summary>The number on the package of the pin at <paramref name="index"/> among a bare chip's virtual DIP's: the ground pad under the
+    /// chip, whose number follows the last pin's, has a leg at the end of each side.</summary>
+    public static int PackagePinNumber(string type, int index)
+    {
+        int pins = PackagePins(type), side = pins / 2;
+        return side > index ? index + 1 : side + 2 <= index ? index - 1 : pins + 1;
+    }
+
+    /// <summary>The number of pins of a bare chip's package, a QFN, without the ground pad.</summary>
+    public static int PackagePins(string type) => Rp2040 == type ? 56 : 60;
+
+    /// <summary>Whether <paramref name="type"/> is a bare chip.</summary>
+    public static bool IsBareChip(string type) => Rp2040 == type || Rp2350 == type;
 
     /// <summary>Whether <paramref name="type"/> is a Raspberry Pi board or a bare chip, which runs a UF2 file.</summary>
-    public static bool IsPico(string type) => IsBoard(type) || Rp2040 == type;
+    public static bool IsPico(string type) => IsBoard(type) || IsBareChip(type);
 
     /// <summary>Whether <paramref name="type"/> is a Raspberry Pi board.</summary>
     public static bool IsBoard(string type) => Pico == type || Pico2 == type;
@@ -30,7 +43,7 @@ public static class PicoParts
     public static PicoModel Model(string type) => type switch
     {
         Pico or Rp2040 => PicoModel.Pico,
-        Pico2 => PicoModel.Pico2,
+        Pico2 or Rp2350 => PicoModel.Pico2,
         _ => throw new ArgumentException($"{type} is not a Raspberry Pi board.", nameof(type)),
     };
 

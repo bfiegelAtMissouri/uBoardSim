@@ -110,7 +110,7 @@ public sealed class PicoBoard
 
     /// <param name="model">The board.</param>
     /// <param name="rom">The chip's boot ROM image.</param>
-    /// <param name="bareFlashBytes">For a bare RP2040 without a board, its flash chip's size; null for a board.</param>
+    /// <param name="bareFlashBytes">For a bare chip without a board, its flash chip's size; null for a board.</param>
     public PicoBoard(PicoModel model, byte[] rom, int? bareFlashBytes = null)
     {
         Model = model;
@@ -122,7 +122,7 @@ public sealed class PicoBoard
         }
         else
         {
-            rp2350 = new Rp2350Chip(4 << 20);
+            rp2350 = new Rp2350Chip(bareFlashBytes ?? 4 << 20);
             rp2350.LoadRom(rom);
             rp2350.ConsoleWritten += value => UartWritten?.Invoke(value);
         }
@@ -138,6 +138,12 @@ public sealed class PicoBoard
 
     /// <summary>The RP2040, or null on a Pico 2.</summary>
     public Rp2040Chip? Rp2040 => rp2040;
+
+    /// <summary>The RP2350, or null on a Pico.</summary>
+    public Rp2350Chip? Rp2350 => rp2350;
+
+    /// <summary>The flash chip on the QSPI pins.</summary>
+    public QspiFlash FlashChip => null != rp2040 ? rp2040.Flash : rp2350!.Flash;
 
     /// <summary>The devices and voltages connected to the chip's peripherals, and the computer on the USB cable.
     /// </summary>
@@ -161,7 +167,7 @@ public sealed class PicoBoard
     public int LoadUf2(byte[] file) => null != rp2040 ? rp2040.LoadUf2(file) : rp2350!.LoadUf2(file);
 
     /// <summary>The flash chip's contents.</summary>
-    public byte[] Flash => (null != rp2040 ? rp2040.Flash : rp2350!.Flash).Data;
+    public byte[] Flash => FlashChip.Data;
 
     /// <summary>Resets the chip, as the RUN pin does. The flash keeps its program.</summary>
     public void Reset()

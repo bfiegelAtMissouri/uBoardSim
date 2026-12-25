@@ -18,38 +18,46 @@ public readonly record struct RegisterSpec(uint Offset, uint Reset, uint Writabl
 /// </summary>
 public sealed class RegisterBlock : IRpDevice
 {
-    readonly Dictionary<uint, RegisterSpec> specs = [];
-    readonly Dictionary<uint, uint> values = [];
+    /// <summary>The registers, and their values, at a quarter of their offsets; null where there is none.</summary>
+    readonly RegisterSpec?[] specs;
+    readonly uint[] values;
 
     public RegisterBlock(RegisterSpec[] table)
     {
-        foreach (var spec in table) specs[spec.Offset] = spec;
+        int words = 0 == table.Length ? 0 : (int)table.Max(spec => spec.Offset) / 4 + 1;
+        specs = new RegisterSpec?[words];
+        values = new uint[words];
+        foreach (var spec in table) specs[spec.Offset / 4] = spec;
         Reset();
     }
 
     public void Reset()
     {
-        foreach (var spec in specs.Values) values[spec.Offset] = spec.Reset;
+        foreach (var spec in specs)
+            if (spec is { } register) values[register.Offset / 4] = register.Reset;
     }
+
+    /// <summary>The place of a register among <see cref="values"/>, or -1 where there is none.</summary>
+    int Place(uint offset) => 0 == (offset & 3) && (uint)specs.Length > offset / 4 && null != specs[offset / 4] ? (int)(offset / 4) : -1;
 
     /// <summary>The register's value, read and written without the write masks (for the peripheral itself).</summary>
     public uint this[uint offset]
     {
-        get => values.GetValueOrDefault(offset);
+        get => Read(offset);
         set
         {
-            if (specs.ContainsKey(offset)) values[offset] = value;
+            if (Place(offset) is >= 0 and int place) values[place] = value;
         }
     }
 
-    public uint Read(uint offset) => values.GetValueOrDefault(offset);
+    // The value where there is no register is always 0.
+    public uint Read(uint offset) => 0 == (offset & 3) && (uint)values.Length > offset / 4 ? values[offset / 4] : 0;
 
     public void Write(uint offset, uint value)
     {
-        if (!specs.TryGetValue(offset, out var spec)) return;
-        uint current = values[offset];
-        current = (current & ~spec.Writable) | (value & spec.Writable);
-        current &= ~(value & spec.WriteOneClears);
-        values[offset] = current;
+        if (Place(offset) is not (>= 0 and int place)) return;
+        var spec = specs[place]!.Value;
+        uint current = (values[place] & ~spec.Writable) | (value & spec.Writable);
+        values[place] = current & ~(value & spec.WriteOneClears);
     }
 }

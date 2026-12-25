@@ -98,6 +98,35 @@ public class AnalogTests
         Assert.InRange(V(simulation, "c1.+"), 4.99, 5.0);
     }
 
+    [Fact(DisplayName = "Analog: an inductor's current rises through a resistor with the time constant L / R, to what its winding lets pass, and falls on through a diode")]
+    public void InductorCurrent()
+    {
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("sw", "pushbutton")
+            .Part("l1", "inductor", ("henries", 0.1), ("ohms", 10))
+            .Part("r1", "resistor", ("ohms", 90))
+            .Part("d1", "1n5817")
+            .Wire("supply.+", "sw.1").Wire("sw.3", "l1.1", "d1.K").Wire("l1.2", "r1.1").Wire("r1.2", "supply.-", "d1.A")
+            .Build();
+        Assert.Empty(simulation.Warnings);
+        double Amps() => V(simulation, "r1.1") / 90;
+        simulation.RunMilliseconds(5);
+        Assert.Equal(0, Amps(), 6);
+        simulation.Part<PushbuttonState>("sw").Press();
+        simulation.RunMilliseconds(1); // L / R = 1 ms
+        Assert.InRange(Amps(), 0.049 * (1 - Math.Exp(-1)), 0.051 * (1 - Math.Exp(-1)));
+        simulation.RunMilliseconds(20);
+        Assert.Equal(0.05, Amps(), 3);
+        // The current cannot stop at once: it goes on through the diode, which holds the coil's end below ground.
+        simulation.Part<PushbuttonState>("sw").Release();
+        simulation.RunMilliseconds(0.1);
+        Assert.InRange(Amps(), 0.043, 0.0455);
+        Assert.InRange(V(simulation, "l1.1"), -0.36, -0.3);
+        simulation.RunMilliseconds(20);
+        Assert.Equal(0, Amps(), 5);
+    }
+
     [Fact(DisplayName = "Analog: a capacitor that finished charging long ago discharges from its full voltage along its RC curve when a button connects a resistor across it")]
     public void SettledCapacitorDischarges()
     {

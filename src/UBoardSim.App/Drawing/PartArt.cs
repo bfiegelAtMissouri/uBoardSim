@@ -90,7 +90,7 @@ public static partial class PartArt
         {
             case var type when Boards.ContainsKey(type):
                 return Boards[definition.Type].Body;
-            case PicoParts.Rp2040:
+            case var type when PicoParts.IsBareChip(type):
                 return VirtualDipBody(definition);
             case var type when PicoParts.IsPico(type):
                 return PicoBody;
@@ -151,8 +151,8 @@ public static partial class PartArt
             case var type when Boards.ContainsKey(type):
                 DrawBoard(context, part, definition, Boards[definition.Type], run);
                 return;
-            case PicoParts.Rp2040:
-                DrawVirtualDip(context, definition, "QFN-56", PicoParts.Rp2040PinNumber);
+            case var type when PicoParts.IsBareChip(type):
+                DrawVirtualDip(context, definition, $"QFN-{PicoParts.PackagePins(type)}", index => PicoParts.PackagePinNumber(type, index));
                 return;
             case var type when PicoParts.IsPico(type):
                 DrawPico(context, part, definition, run);
@@ -468,8 +468,8 @@ public static partial class PartArt
         context.DrawRectangle(ChipBrush, new Pen(Brushes.Silver, 0.12) { DashStyle = new DashStyle([0.8, 0.8], 0) }, chip);
         context.DrawEllipse(Brushes.DimGray, null, new Point(chip.X + 0.25, chip.Bottom - 0.25), 0.1, 0.1);
         Label(context, definition.Marking!, new Point(chip.X + 0.12, chip.Center.Y - 0.25), 0.4, Brushes.White);
-        Label(context, "VIRTUAL DIP", new Point(body.X + 5.5, body.Center.Y - 0.75), 0.75, Brushes.White);
-        Label(context, $"no such chip: a {package}", new Point(body.X + 5.5, body.Center.Y + 0.25), 0.42, Brushes.White);
+        Label(context, "VIRTUAL DIP", new Point(body.X + 5.5, body.Center.Y - 0.4), 0.75, Brushes.White);
+        Label(context, $"no such chip: a {package}", new Point(body.X + 5.5, body.Center.Y + 0.55), 0.42, Brushes.White);
         for (int i = 0; definition.Pins.Count > i; ++i)
         {
             var pin = definition.Pins[i];
@@ -542,6 +542,13 @@ public static partial class PartArt
     }
 
     /// <summary>Capacitance as it is written: 100 nF, 10 µF.</summary>
+    public static string FormatHenries(double henries) => henries switch
+    {
+        >= 1e-3 => $"{henries * 1e3:0.###} mH",
+        >= 1e-6 => $"{henries * 1e6:0.###} µH",
+        _ => $"{henries * 1e9:0.###} nH",
+    };
+
     public static string FormatFarads(double farads) => farads switch
     {
         >= 1e-6 => $"{farads * 1e6:0.###} µF",
@@ -690,6 +697,14 @@ public static partial class PartArt
                 context.DrawGeometry(Brushes.Black, null, arrow);
                 context.DrawLine(new Pen(Brushes.Black, 0.09), new Point(0.18, -0.3), new Point(0.18, 0.3));
                 Label(context, "+", new Point(-1.05, -0.75), 0.8, Brushes.Black);
+                break;
+            case CircuitSimulation.Inductor:
+                // A choke of the axial kind: a green body with three turns showing.
+                context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x5E, 0x8C, 0x61)), Outline, new Rect(-0.7, -0.4, 1.4, 0.8), 0.35, 0.35);
+                for (double x = -0.35; 0.4 > x; x += 0.35)
+                {
+                    context.DrawLine(new Pen(Brushes.SaddleBrown, 0.12), new Point(x, -0.38), new Point(x, 0.38));
+                }
                 break;
             case "capacitor":
                 context.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xE8, 0x9A, 0x30)), Outline, new Point(0, 0),

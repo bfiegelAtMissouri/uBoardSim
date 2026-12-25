@@ -216,7 +216,7 @@ public sealed partial class CircuitSimulation
                 "Pico window (Boards > Raspberry Pi Pico and Pico 2) fetches or chooses it.");
             return;
         }
-        bool bare = PicoParts.Rp2040 == part.Type;
+        bool bare = PicoParts.IsBareChip(part.Type);
         var flash = bare ? FlashOf(part) : null;
         var board = new PicoBoard(model, rom, bare ? null == flash ? FlashSector : FlashBytes(flash) : null);
         byte[]? program = null;
@@ -237,7 +237,7 @@ public sealed partial class CircuitSimulation
         }
         else if (bare && null == flash)
         {
-            // Nowhere to put the program: the chip has no flash of its own. WireBareRp2040 says what is missing.
+            // Nowhere to put the program: the chip has no flash of its own. WireBareRp says what is missing.
         }
         else if (bare && !Fits(program, board.Flash.Length))
         {
@@ -283,7 +283,7 @@ public sealed partial class CircuitSimulation
         var runLevel = RpGpio.Input(run);
         if (bare)
         {
-            WireBareRp2040(part, pico, flash, runPullUp, runLevel);
+            WireBareRp(part, pico, flash, runPullUp, runLevel);
         }
         else
         {

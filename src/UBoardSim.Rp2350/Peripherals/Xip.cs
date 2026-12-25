@@ -120,7 +120,7 @@ public sealed class Xip
             default:
                 if (0 != (control & NoUntranslatedSecure)) return null;
                 uint storage = offset % ChipSelectSize;
-                return ChipSelectSize > offset && storage < (uint)qmi.Flash.Data.Length ? qmi.Flash.Data[storage] : (byte)0xFF;
+                return ChipSelectSize > offset ? qmi.ReadStorage(storage) : (byte)0xFF;
         }
         return Memory(offset);
     }
@@ -250,7 +250,7 @@ public sealed class Xip
                 streamStart = streamWordReady;
             }
             byte[] flash = qmi.Flash.Data;
-            stream.Enqueue(offset + 3 < flash.Length ? BitConverter.ToUInt32(flash, (int)offset) : 0xFFFF_FFFF);
+            stream.Enqueue(qmi.Flash.Connected && offset + 3 < flash.Length ? BitConverter.ToUInt32(flash, (int)offset) : 0xFFFF_FFFF);
             streamWordReady = 0;
             registers[0x14] = (address + 4) & 0x03FF_FFFC;
             registers[0x18] -= 1;

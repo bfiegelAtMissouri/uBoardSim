@@ -1602,7 +1602,7 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     (tools/measurements/xiao_bus); the wired line is not checked on a XIAO.
   - The board is always powered from USB. How BOOT pulls GPIO9 low (here straight to ground) was not checked against a schematic.
 - **B2. Speed.** In a Release build a sketch that polls in a loop without sleeping runs about 3 times slower than
-  real time on the Pico and about 10 times slower on the Pico 2 (the chips' own speed: the breadboard adds 10 to 15%).
+  real time on the Pico and about 7 times slower on the Pico 2 (the chips' own speed: the breadboard adds 10 to 15%).
   A sketch that waits in delay() sleeps its cores, which the simulator skips ahead. The XIAO ESP32C3 ran its
   blinking sketch at 9% of real time in the app's Debug build; its idle rounds last at most 3.2 µs, so a sketch in
   delay() is not skipped ahead as the Pico's is.
@@ -1646,13 +1646,16 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     camera mode (I2S0) is missing (ESP32-15).
   - The computer's camera, microphone, and speakers are to be tried on a Windows PC and in a browser, and the first two on a Mac. Linux has none of them.
   - A PDM or I2S microphone at 16 kHz takes most of real time on a fast computer (0.75 to 1.05 s a second on an M1).
-- **P8. Bare chips that are not DIPs.** The RP2040 is there as a virtual DIP (docs/reference/breadboard.md), which runs only from the supplies,
-  crystal, flash, and USB wired to it. Open:
-  - The other chips: the RP2350 (its core supply comes from a switching regulator with an inductor), ESP32-S3, ESP32-C3, ESP32-C6, and ATmega4809.
+- **P8. Bare chips that are not DIPs.** The RP2040 and the RP2350A are there as virtual DIPs (docs/reference/breadboard.md), which run only from the
+  supplies, crystal, flash, and USB wired to them. Open:
+  - The other chips: the RP2350B (QFN-80, 48 GPIOs), the RP2354 (flash inside), ESP32-S3, ESP32-C3, ESP32-C6, and ATmega4809.
   - The RP2040's own circuit: capacitors are not missed, the chip draws no current from its supplies, its inputs' thresholds are those at 3.3 V at any
     IOVDD, and its flash, crystal, and USB signals stay out of the circuit, so a logic analyzer sees none of them. Two exchanged QSPI wires make the flash
     silent; a real one could answer wrongly instead.
-  - The W25Q flash answers only on an RP2040's QSPI pins, not on another microcontroller's SPI.
+  - The RP2350's: the same, but that its core draws 14 mA, whatever it does (table 1693's USB boot mode). The regulator's square wave is its average, its soft start,
+    current limit, and thermal shutdown are missing, and VREG_STS does not follow the circuit. QSPI_SD1 high in BOOTSEL does not start the UART boot. From the
+    data sheet, not compared with a board.
+  - The W25Q flash answers only on an RP2040's or RP2350's QSPI pins, not on another microcontroller's SPI.
 - **P9. A development board as a packaged part.** Built (docs/manual/own-board.md): packaged parts have pins in two rows or at any place, and
   the example is a Feather-shaped RP2040 board with USB, a battery, and a charger. Open:
   - The battery's charge stays as set. The MCP73831's filters (about 1 ms) and its limit on its own temperature are not modeled, nor are the AP2112K's
@@ -1830,7 +1833,7 @@ accuracy or appearance.
 What the simulator's own code still needs, first to last. Items 1 to 5 need no board that is not at hand; items 6 to 8 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. The other bare chips (P8), the RP2350 first, and the W25Q flash on other chips' SPI.
+1. The other bare chips (P8), and the W25Q flash on other chips' SPI.
 2. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
    The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
 3. The ESP32-S3: the other S3 entries.

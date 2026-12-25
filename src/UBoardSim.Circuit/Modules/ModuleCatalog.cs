@@ -297,8 +297,8 @@ public static class ModuleCatalog
                     Pins = [new PinDefinition("1", 0, 0, PinContact.Leg), new PinDefinition("2", 2, 0, PinContact.Leg)],
                 },
                 [],
-                "Between a bare RP2040's XIN and XOUT, with a capacitor of about 15 to 33 pF from each lead to GND and, on Raspberry Pi's " +
-                "own designs, 1 kΩ in series at XOUT. The RP2040's USB and most of its programs need 12 MHz. The capacitors are not " +
+                "Between a bare RP2040's or RP2350's XIN and XOUT, with a capacitor of about 15 to 33 pF from each lead to GND and, on Raspberry Pi's " +
+                "own designs, 1 kΩ in series at XOUT. Their USB and most of their programs need 12 MHz. The capacitors are not " +
                 "simulated: without them a real crystal starts badly or runs off its frequency. An ATmega's or ATtiny's crystal is a " +
                 "setting of the chip; this part does nothing there.")
             {
@@ -307,17 +307,17 @@ public static class ModuleCatalog
             new(DipPart(Simulation.CircuitSimulation.QspiFlashChip, "W25Q SPI flash memory", Timing, 3,
                     ["/CS", "DO", "/WP", "GND", "DI", "CLK", "/HOLD", "VCC"], "W25Q"),
                 [],
-                "Winbond's serial flash, where a bare RP2040 keeps its program. Wire /CS to QSPI_SS, CLK to QSPI_SCLK, DI to QSPI_SD0, DO to " +
-                "QSPI_SD1, /WP to QSPI_SD2, and /HOLD to QSPI_SD3, VCC to 3.3 V, and GND to GND. The program you load for the RP2040 goes " +
-                "into this chip. It works on an RP2040's QSPI pins only, not yet on another microcontroller's SPI pins.")
+                "Winbond's serial flash, where a bare RP2040 or RP2350 keeps its program. Wire /CS to QSPI_SS, CLK to QSPI_SCLK, DI to QSPI_SD0, DO to " +
+                "QSPI_SD1, /WP to QSPI_SD2, and /HOLD to QSPI_SD3, VCC to 3.3 V, and GND to GND. The program you load for the microcontroller " +
+                "goes into this chip. It works on those QSPI pins only, not yet on another microcontroller's SPI pins.")
             {
                 Settings = new Dictionary<string, object> { [Simulation.CircuitSimulation.FlashMegabytesParam] = 4.0 },
             },
             new(Row(Simulation.CircuitSimulation.UsbConnector, "USB connector breakout, to this computer", "Power", "VBUS", "D-", "D+", "GND"),
                 [new ControlSpec(Simulation.CircuitSimulation.PluggedInParam, "Cable plugged in", ControlKind.Toggle, 1)],
-                "A USB cable from the computer: 5 V on VBUS, and the data lines for a bare RP2040. Wire D+ to USB_DP and D- to USB_DM, each " +
-                "through a 27 Ω resistor. The RP2040 needs 3.3 V, so put a regulator (an LD1117V33) after VBUS. The Serial Monitor is then the " +
-                "RP2040's USB serial port. With the cable out, VBUS is 0 V."),
+                "A USB cable from the computer: 5 V on VBUS, and the data lines for a bare RP2040 or RP2350. Wire D+ to USB_DP and D- to USB_DM, each " +
+                "through a 27 Ω resistor. Those chips need 3.3 V, so put a regulator (an LD1117V33) after VBUS. The Serial Monitor is then the " +
+                "chip's USB serial port. With the cable out, VBUS is 0 V."),
             new(Row(Simulation.CircuitSimulation.LithiumBattery, "Lithium polymer battery, 3.7 V", "Power", "+", "-"),
                 [
                     new ControlSpec(Simulation.CircuitSimulation.BatteryChargeParam, "Charge", ControlKind.Slider, 60) { Minimum = 0, Maximum = 100, Unit = "%" },

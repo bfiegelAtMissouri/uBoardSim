@@ -21,6 +21,7 @@ How each board, chip, and part of the parts list behaves in a design. [The app](
   - [ATtiny2313A and 4313](#attiny2313a-and-4313)
   - [The USI](#the-usi)
   - [RP2040, a virtual DIP](#rp2040-a-virtual-dip)
+  - [RP2350, a virtual DIP](#rp2350-a-virtual-dip)
 - [Parts catalog](#parts-catalog)
 - [Potentiometers and pushbuttons](#potentiometers-and-pushbuttons)
 - [Contact bounce](#contact-bounce)
@@ -352,7 +353,7 @@ The RP2040 is made only in a QFN-56 of 7 by 7 mm. For the breadboard it is a "vi
 29 to 56 along the other, 0.6 in apart, with the ground pad under the chip (pin 57) at the end of both sides. The parts list, the drawing, and the
 properties say that no such DIP exists, and each leg shows its pin number on the real package. **File > Examples > RP2040 chip** has the whole circuit.
 
-The chip has none of what a Pico has around it (`CircuitSimulation.Rp2040.cs`):
+The chip has none of what a Pico has around it (`CircuitSimulation.BareRp.cs`):
 
 | Pins | What the chip needs there |
 |:--|:--|
@@ -368,6 +369,23 @@ The chip has none of what a Pico has around it (`CircuitSimulation.Rp2040.cs`):
 QSPI_SS held low at reset, as by a button through 1 kΩ, is BOOTSEL. Messages names each supply, crystal, and flash wire that is missing when the design
 starts. The signals between the chip and its flash, crystal, and USB connector do not go through the circuit: only their wiring counts. The capacitors that a real
 chip needs beside its supply pins and its crystal are not missed. SWCLK and SWDIO do nothing (a debugger connects without them).
+
+### RP2350, a virtual DIP
+
+The RP2350A, a QFN-60 of 7 by 7 mm, is a virtual DIP in the same way: pins 1 to 30 along one side, 31 to 60 along the other, and the ground pad (pin 61) at the
+end of both. **File > Examples > RP2350 chip** has its circuit. It takes a program built for the Pico 2, for its Arm or its RISC-V cores, and needs what the RP2040
+does, with these differences:
+
+| Pins | What the chip needs there |
+|:--|:--|
+| VREG_VIN, VREG_AVDD, VREG_PGND | 2.7 to 5.5 V, 3.135 to 3.63 V, and GND, for the regulator of the core supply. The chip does not start without VREG_AVDD, even with a core supply from outside. |
+| VREG_LX, VREG_FB, DVDD (three pins) | The regulator switches VREG_LX between VREG_VIN and GND at 3 MHz. An inductor (3.3 µH) from there to DVDD, with a capacitor (4.7 µF) to GND, makes 1.1 V of it, and VREG_FB on that side lets the regulator see its output. Without the inductor the chip does not start; without VREG_FB there the regulator raises its output without limit. |
+| USB_OTP_VDD | 3.135 to 3.63 V, even for a program without USB: it also supplies the one-time memory that the boot ROM reads. |
+| QSPI_IOVDD | 1.62 to 3.63 V for the QSPI pins. |
+
+DVDD can also come from a 1.1 V supply, with VREG_LX open and VREG_FB at GND. The core draws 14 mA. A program that unlocks the regulator (POWMAN's VREG_CTRL) sets
+the voltage with VREG, up to 1.30 V, or more with the limit off; releasing the output resets the chip once DVDD has fallen to the brown-out detector's level (BOD).
+VREG_LX is driven at the average of its square wave, so the logic analyzer shows a steady voltage there. The RP2350 has no TESTEN pin.
 
 ## Parts catalog
 
@@ -447,9 +465,9 @@ potentiometer's first slider.
 | MP34DT01-M PDM microphone (Adafruit 3492) | A second-order sigma-delta modulator's bit for each clock, while CLK is low, or high with SEL high, with DAT open for the other half. 94 dB is 26 dB under full scale. It sleeps with CLK under 230 kHz and starts in 10 ms. |
 | Relay module | With 4 V or more on VCC, IN above 2.5 V (or below it, active low) joins COM to NO; otherwise COM joins NC. |
 | DPDT relay | A 178 Ω coil that pulls in at 3.75 V across it and drops out below 0.5 V. |
-| Quartz crystal | For a bare RP2040's XIN and XOUT, 1 to 50 MHz (12 MHz at first). It does nothing on another chip. |
-| W25Q SPI flash memory | Winbond's 8-pin flash of 1 to 16 MB, for a bare RP2040's QSPI pins. It does not answer on another chip's SPI pins. |
-| USB connector breakout | 5 V on VBUS, and D+ and D- for a bare RP2040's USB. A click on it pulls the cable out (VBUS is then 0 V) or plugs it in, also while the design runs. |
+| Quartz crystal | For a bare RP2040's or RP2350's XIN and XOUT, 1 to 50 MHz (12 MHz at first). It does nothing on another chip. |
+| W25Q SPI flash memory | Winbond's 8-pin flash of 1 to 16 MB, for a bare RP2040's or RP2350's QSPI pins. It does not answer on another chip's SPI pins. |
+| USB connector breakout | 5 V on VBUS, and D+ and D- for a bare RP2040's or RP2350's USB. A click on it pulls the cable out (VBUS is then 0 V) or plugs it in, also while the design runs. |
 | Lithium polymer battery | One cell behind 0.15 Ω: 3.27 V empty, 3.82 V half full, and 4.2 V full. The charge is a setting, which a run does not change. In a design with no other ground, the first battery's − terminal is ground. |
 | AP2112K-3.3 regulator (virtual DIP) | 3.3 V to 600 mA, 0.42 Ω from VIN to VOUT when VIN is too low, and 50 mA into a short. EN turns it on at 1.5 V and off at 0.4 V, with 3 MΩ to GND. Off, or with VIN below 2.5 V, it discharges VOUT through 60 Ω. |
 | MCP73831 battery charger (virtual DIP) | The -2ACI: 1000 times PROG's current (1 V across its resistor) into VBAT until it is at 4.2 V, then that voltage until the current is 7.5 % of the set one. A cell under 2.79 V gets a tenth of the current. It charges again under 4.05 V. STAT is low while charging, high when done, and open with no battery, or no supply. |
@@ -584,6 +602,9 @@ design runs, each placed part is replaced by the parts inside it, under ids that
 user's application data folder (uBoardSim/parts), or the folder the UBOARDSIM_PARTS environment variable names.
 
 ## Analog parts
+
+Inductors have an inductance and a winding resistance (3.3 µH and 0.1 Ω at first), and their current is stepped through time as a capacitor's voltage is. The core does
+not saturate. In a circuit that swings faster than the 10 µs time step, such as an LC circuit above a few kHz, the swing dies out too soon.
 
 Capacitors (ceramic and electrolytic, with their capacitance set in the part's settings) charge
 and discharge: while any capacitor can, the design runs in time steps of 10 µs, and each capacitor is stepped by the

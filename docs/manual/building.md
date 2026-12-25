@@ -20,7 +20,7 @@ Places that connect are marked in lime green.
 
 Some microcontrollers, such as the RP2040 on a Raspberry Pi Pico, are not made in a package that fits a breadboard. The parts list has the RP2040 as a
 **virtual DIP**: the same chip with its pins spread out in two rows. You cannot buy it that way. Use it to learn what a chip needs around it before you design a
-circuit board: open **File > Examples > RP2040 chip**, load a program built for the Pico, and run it. Take a wire away, and the Messages tab says what the
+circuit board: open **File > Examples > RP2040 chip** (or **RP2350 chip**), load a program built for the Pico (or the Pico 2), and run it. Take a wire away, and the Messages tab says what the
 chip is missing. The number at each leg is the pin's number on the real chip.
 
 ## Wires

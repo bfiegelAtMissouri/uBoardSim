@@ -7,20 +7,24 @@ using UBoardSim.Rp2040.Peripherals;
 
 namespace UBoardSim.Rp2350.Peripherals;
 
-/// <summary>The crystal oscillator: stable as soon as it is enabled (CTRL.ENABLE 0xFAB).</summary>
-public sealed class Xosc : IRpDevice
+/// <summary>The crystal oscillator: stable as soon as it is enabled (CTRL.ENABLE 0xFAB), or never without a crystal.</summary>
+public sealed class Xosc(ulong crystalHertz = Xosc.CrystalHz) : IRpDevice
 {
+    /// <summary>The frequency of a Raspberry Pi Pico 2's crystal, which the boot ROM's USB drive expects.</summary>
     public const ulong CrystalHz = 12_000_000;
     readonly RegisterBlock registers = new(RegisterTables.Xosc);
 
     public bool Enabled => 0xFAB == ((registers[0x00] >> 12) & 0xFFF);
+
+    /// <summary>The oscillator's output.</summary>
+    public ulong Hertz => Enabled ? crystalHertz : 0;
 
     public void Reset() => registers.Reset();
 
     public uint Read(uint offset) => offset switch
     {
         // STATUS: STABLE and ENABLED, FREQ_RANGE 1-15 MHz.
-        0x04 => Enabled ? 0x8000_1000u : 0,
+        0x04 => !Enabled ? 0 : 0 == crystalHertz ? 0x1000u : 0x8000_1000,
         _ => registers.Read(offset),
     };
 
@@ -119,7 +123,7 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
 
     public void Reset() => registers.Reset();
 
-    ulong XoscHz => xosc.Enabled ? Xosc.CrystalHz : 0;
+    ulong XoscHz => xosc.Hertz;
 
     /// <summary>clk_ref: ROSC, the auxiliary source (PLL_USB), XOSC, or the low-power oscillator, over an 8-bit
     /// divisor.</summary>

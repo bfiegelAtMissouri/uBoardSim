@@ -596,7 +596,8 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "arduino-nano" or "arduino-nano-every" or "arduino-nano-esp32" => "nano",
             "raspberry-pi-pico" or "raspberry-pi-pico-2" => "pico",
             "seeed-xiao-esp32c3" => "xiao",
-            PicoParts.Rp2040 => "u",
+            CircuitSimulation.Inductor => "l",
+            _ when PicoParts.IsBareChip(type) => "u",
             CircuitSimulation.Crystal => "y",
             CircuitSimulation.QspiFlashChip => "flash",
             CircuitSimulation.UsbConnector => "usb",
@@ -662,6 +663,11 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             "resistor" => new Dictionary<string, JsonElement> { ["ohms"] = Project.Value(330) },
             "led" => new Dictionary<string, JsonElement> { ["color"] = Project.Value("red") },
+            CircuitSimulation.Inductor => new Dictionary<string, JsonElement>
+            {
+                [CircuitSimulation.HenriesParam] = Project.Value(CircuitSimulation.DefaultHenries),
+                [CircuitSimulation.WindingOhmsParam] = Project.Value(CircuitSimulation.DefaultWindingOhms),
+            },
             "capacitor" => new Dictionary<string, JsonElement> { ["farads"] = Project.Value(1e-7) },
             "capacitor-electrolytic" => new Dictionary<string, JsonElement> { ["farads"] = Project.Value(1e-5) },
             "dc-supply" => new Dictionary<string, JsonElement> { ["volts"] = Project.Value(12) },

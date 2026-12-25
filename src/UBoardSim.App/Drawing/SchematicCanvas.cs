@@ -188,6 +188,26 @@ public sealed class SchematicCanvas : Control, ICustomHitTest
                 Text(context, title, new Point(4, -2.0), 0.7, Brushes.Black, false, true);
                 break;
             }
+            case CircuitSimulation.Inductor:
+            {
+                context.DrawLine(LinePen, new Point(2, 1), new Point(2.8, 1));
+                context.DrawLine(LinePen, new Point(5.2, 1), new Point(6, 1));
+                var turns = new StreamGeometry();
+                using (var path = turns.Open())
+                {
+                    path.BeginFigure(new Point(2.8, 1), false);
+                    for (int turn = 1; 4 >= turn; ++turn)
+                    {
+                        path.ArcTo(new Point(2.8 + 0.6 * turn, 1), new Size(0.3, 0.4), 0, false, SweepDirection.Clockwise);
+                    }
+                    path.EndFigure(false);
+                }
+                context.DrawGeometry(null, LinePen, turns);
+                Text(context, title, new Point(4, -1.0), 0.7, Brushes.Black, false, true);
+                Text(context, PartArt.FormatHenries(PartArt.Parameter(symbol.Part, CircuitSimulation.HenriesParam, CircuitSimulation.DefaultHenries)),
+                    new Point(4, 1.4), 0.7, Brushes.DimGray, false, true);
+                break;
+            }
             case "capacitor" or "capacitor-electrolytic":
             {
                 bool polarized = "capacitor-electrolytic" == symbol.Part.Type;
@@ -262,7 +282,7 @@ public sealed class SchematicCanvas : Control, ICustomHitTest
 
     private string ShortTitle(SchematicSymbol symbol) => symbol.Part.Type switch
     {
-        "resistor" or "led" or "capacitor" or "capacitor-electrolytic" or "dc-supply" or "dc-motor" => "",
+        "resistor" or "led" or "capacitor" or "capacitor-electrolytic" or CircuitSimulation.Inductor or "dc-supply" or "dc-motor" => "",
         "kyx-3102as" => "KYX-3102AS",
         "kyx-3101b" => "KYX-3101B",
         "keypad-4x4" => "keypad",
