@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.Esp32.C3;
+using UBoardSim.Esp32.C6;
 using UBoardSim.Xtensa;
 
 namespace UBoardSim.Esp32.Network;
@@ -29,6 +30,9 @@ public sealed class RadioChip
     public required uint InstructionRamLow { get; init; }
 
     public required uint InstructionRamHigh { get; init; }
+
+    /// <summary>Where flash is mapped for a program's read-only data.</summary>
+    public uint FlashData { get; init; } = 0x3C00_0000;
 
     public uint Read32(uint address) =>
         (uint)(Read8(address) | Read8(address + 1) << 8 | Read8(address + 2) << 16 | Read8(address + 3) << 24);
@@ -82,5 +86,18 @@ public sealed class RadioChip
         OnReboot = action => chip.Rebooted += action,
         InstructionRamLow = 0x4037_C000,
         InstructionRamHigh = 0x403E_0000,
+    };
+
+    public static RadioChip Of(Esp32C6 chip) => new()
+    {
+        Cores = [new RiscVHookedCore(chip.Core)],
+        Read8 = chip.Bus.Read8,
+        Write8 = chip.Bus.Write8,
+        Mac = () => chip.Bus.Mac,
+        Seconds = () => (double)chip.Cycles / Esp32C6Peripherals.ReferenceHz,
+        OnReboot = action => chip.Rebooted += action,
+        InstructionRamLow = Esp32C6Bus.SramLow,
+        InstructionRamHigh = Esp32C6Bus.SramHigh,
+        FlashData = Esp32C6Bus.CacheLow,
     };
 }

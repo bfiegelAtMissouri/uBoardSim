@@ -7,15 +7,16 @@ using UBoardSim.Esp32.Network;
 namespace UBoardSim.Esp32.Bluetooth;
 
 /// <summary>
-/// Gives a program running on an ESP32-S3 or ESP32-C3 a Bluetooth LE controller, in place of Espressif's, whose radio is not simulated.
+/// Gives a program running on an ESP32-S3, ESP32-C3, or ESP32-C6 a Bluetooth LE controller, in place of Espressif's, whose radio is not simulated.
 /// The program's own host (NimBLE or Bluedroid, as Arduino, ESP-IDF, and CircuitPython build them) runs as it would, down to
 /// the controller's functions in esp_bt.h: <c>esp_vhci_host_send_packet</c> and the rest pass the packets of the Host
 /// Controller Interface to an <see cref="IHciController"/>, and its packets go to the function the host registered, on a task
 /// of the controller's, as Espressif's does. The task is made at <c>esp_bt_controller_init</c>, with the name, priority, and
 /// stack of Espressif's, and begins at its function, <c>btdm_controller_task</c>, which is not run.
+/// <para>An ESP32-C6's controller is another library, with other functions: see BluetoothBridge.Transport.cs.</para>
 /// This needs the program's symbol table (see <see cref="WifiBridge"/>).
 /// </summary>
-public sealed class BluetoothBridge
+public sealed partial class BluetoothBridge
 {
     private const uint InvalidState = 0x103; // ESP_ERR_INVALID_STATE
 
@@ -71,9 +72,16 @@ public sealed class BluetoothBridge
             missing.Add(name);
             return 0;
         }
-        uint init = Need("esp_bt_controller_init"), enable = Need("esp_bt_controller_enable");
-        uint send = Need("esp_vhci_host_send_packet"), register = Need("esp_vhci_host_register_callback");
-        taskFunction = Need("btdm_controller_task");
+        // A program's build leaves out what it does not call.
+        void Optional(string name, Func<HookContext, IEnumerable<FirmwareRequest>> routine)
+        {
+            if (symbols.TryGet(name, out uint address)) hooks.Hook(address, routine);
+        }
+        byTransport = symbols.TryGet(TransportSymbol, out _);
+        uint init = Need(byTransport ? TransportSymbol : "esp_bt_controller_init"), enable = Need(byTransport ? "r_ble_controller_enable" : "esp_bt_controller_enable");
+        uint send = Need(byTransport ? "r_ble_hci_trans_hs_cmd_tx" : "esp_vhci_host_send_packet");
+        uint register = Need(byTransport ? "r_ble_hci_trans_cfg_hs" : "esp_vhci_host_register_callback");
+        taskFunction = Need(byTransport ? "r_ble_ll_task" : "btdm_controller_task");
         malloc = Need("malloc");
         free = Need("free");
         createTask = Need("xTaskCreatePinnedToCore");
@@ -82,22 +90,37 @@ public sealed class BluetoothBridge
         deleteSemaphore = Need("vQueueDelete");
         give = Need("xQueueGenericSend");
         take = Need("xQueueSemaphoreTake");
+        if (byTransport)
+        {
+            allocateBuffer = Need("r_ble_hci_trans_buf_alloc");
+            freeBuffer = Need("r_ble_hci_trans_buf_free");
+            allocateChain = Need("r_os_msys_get_pkthdr");
+            appendToChain = Need("r_os_mbuf_append");
+            freeChain = Need("r_os_mbuf_free_chain");
+        }
         Missing = missing;
         if (0 < missing.Count) return;
         hooks.Hook(init, Initialize);
         hooks.Hook(enable, Enable);
-        hooks.Hook(send, Send);
-        hooks.Hook(register, Register);
         hooks.Hook(taskFunction, RunTask);
-        // A program's build leaves out what it does not call.
-        void Optional(string name, Func<HookContext, IEnumerable<FirmwareRequest>> routine)
+        if (byTransport)
         {
-            if (symbols.TryGet(name, out uint address)) hooks.Hook(address, routine);
+            hooks.Hook(send, SendCommand);
+            hooks.Hook(register, RegisterReceivers);
+            Optional("r_ble_hci_trans_hs_acl_tx", SendData);
+            Optional("r_ble_controller_disable", Disable);
+            Optional("r_ble_ll_deinit", Deinitialize);
+            Optional("r_esp_ble_ll_set_public_addr", _ => [HookContext.Return(0)]);
         }
-        Optional("esp_bt_controller_disable", Disable);
-        Optional("esp_bt_controller_deinit", Deinitialize);
-        Optional("esp_bt_controller_get_status", _ => [HookContext.Return((uint)status)]);
-        Optional("esp_vhci_host_check_send_available", _ => [HookContext.Return(Enabled ? 1u : 0u)]);
+        else
+        {
+            hooks.Hook(send, Send);
+            hooks.Hook(register, Register);
+            Optional("esp_bt_controller_disable", Disable);
+            Optional("esp_bt_controller_deinit", Deinitialize);
+            Optional("esp_bt_controller_get_status", _ => [HookContext.Return((uint)status)]);
+            Optional("esp_vhci_host_check_send_available", _ => [HookContext.Return(Enabled ? 1u : 0u)]);
+        }
         Optional("esp_ble_tx_power_set", context => SetPower(context, context.Arguments[1]));
         Optional("esp_ble_tx_power_get", GetPower);
         Optional("esp_ble_tx_power_set_enhanced", context => SetPower(context, context.Arguments[2]));
@@ -120,6 +143,7 @@ public sealed class BluetoothBridge
             status = ControllerStatus.Idle;
             memory = semaphore = receive = sendAvailable = 0;
             ending = tookPacket = false;
+            ForgetReceivers();
         });
     }
 
@@ -223,15 +247,19 @@ public sealed class BluetoothBridge
     {
         if (Enabled)
         {
-            var packet = chip.Read(context.Arguments[0], (int)(context.Arguments[1] & 0xFFFF));
-            ++PacketsFromHost;
-            Passed?.Invoke(false, packet);
-            controller.Run(chip.Seconds());
-            controller.Send(packet);
-            tookPacket = true;
+            TakeFromHost(chip.Read(context.Arguments[0], (int)(context.Arguments[1] & 0xFFFF)));
             yield return HookContext.Call(give, semaphore, 0, 0, 0);
         }
         yield return HookContext.Return(0);
+    }
+
+    private void TakeFromHost(byte[] packet)
+    {
+        ++PacketsFromHost;
+        Passed?.Invoke(false, packet);
+        controller.Run(chip.Seconds());
+        controller.Send(packet);
+        tookPacket = true;
     }
 
     private const double LongestHold = 0.0015;
@@ -257,6 +285,8 @@ public sealed class BluetoothBridge
             if (!controller.InEvent) heldFrom = double.PositiveInfinity;
             else if (now < heldFrom) heldFrom = now;
             bool held = controller.InEvent && LongestHold > now - heldFrom;
+            if (byTransport && !held)
+                foreach (var request in HandOver(context)) yield return request;
             while (!held && Enabled && 0 != receive && controller.TryReceive(out var packet))
             {
                 ++PacketsToHost;

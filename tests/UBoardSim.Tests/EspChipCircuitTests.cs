@@ -11,7 +11,9 @@ namespace UBoardSim.Tests;
 /// A bare ESP32-S3, C3, or C6 on the breadboard with the circuit its hardware design guidelines ask for: 3.3 V, a pull-up and capacitor on its
 /// enable pin, a 40 MHz crystal, and a flash chip on VDD_SPI. The tests that run one need the mask ROMs and UBOARDSIM_ESP_CHIP_SKETCHES, a folder with
 /// tests/Sketches/EspChipCheck built for Espressif's development modules: s3, c3, and c6 with Serial on UART0; s3usb, c3usb, and c6usb with
-/// it on the USB Serial/JTAG controller; and s3tiny with it on TinyUSB. They are skipped without them.
+/// it on the USB Serial/JTAG controller; and s3tiny with it on TinyUSB. The radio tests take tests/Sketches/WifiBoards from s3wifi, c3wifi, and
+/// c6wifi, and BleBoards from s3ble, c3ble, and c6ble, each with its .elf beside it, and a Feather's (UBOARDSIM_WIFI_BOARDS_SKETCH,
+/// UBOARDSIM_BLE_BOARDS_SKETCH). They are skipped without them.
 /// </summary>
 public class EspChipCircuitTests
 {
@@ -278,5 +280,70 @@ public class EspChipCircuitTests
         cable.Set(0, 1);
         simulation.RunMilliseconds(1000);
         Assert.InRange(Blinks(simulation, 400), 7, 9);
+    }
+
+    /// <summary>A design with a bare chip and a Feather, and what each prints.</summary>
+    private sealed class RadioPair
+    {
+        private readonly CircuitSimulation simulation;
+        private readonly System.Text.StringBuilder chipPrinted = new(), featherPrinted = new();
+
+        public RadioPair(string name, string folder, string sketch, string featherVariable)
+        {
+            string? sketches = Environment.GetEnvironmentVariable("UBOARDSIM_ESP_CHIP_SKETCHES");
+            string path = Path.Combine(sketches ?? "", folder, $"{sketch}.ino.merged.bin");
+            Assert.SkipUnless(File.Exists(path), $"UBOARDSIM_ESP_CHIP_SKETCHES has no {folder}.");
+            string? featherSketch = Environment.GetEnvironmentVariable(featherVariable);
+            Assert.SkipUnless(null != featherSketch && File.Exists(featherSketch), $"{featherVariable} does not name a file.");
+            var project = Design(Chip(name), usb: true);
+            project.Part("u1").Program = path;
+            project.Parts.Add(new PartInstance { Id = "feather", Type = EspParts.FeatherS3Tft, X = 0, Y = 200, Program = featherSketch });
+            byte[] rom = Rom(Chip(name).Type), featherRom = Rom(Chip("ESP32-S3").Type);
+            simulation = new CircuitSimulation(project, Library,
+                espFirmware: file => UBoardSim.Esp32.Firmware.FirmwareStore.Esp32S3Rom == file ? featherRom : rom);
+            Assert.Empty(simulation.Warnings);
+            simulation.Terminal!.LineReceived += line => chipPrinted.Append(line).Append('\n');
+            simulation.Feathers["feather"].SerialReceived += text => featherPrinted.Append(text);
+            simulation.PowerOn();
+            simulation.RunMilliseconds(1200);
+        }
+
+        public (string Chip, string Feather) Do(bool chip, double seconds, string command)
+        {
+            chipPrinted.Clear();
+            featherPrinted.Clear();
+            if (chip) simulation.Terminal!.Send(command + "\n");
+            else simulation.Feathers["feather"].Type(command + "\n");
+            simulation.RunMilliseconds(1000 * seconds);
+            TestContext.Current.TestOutputHelper?.WriteLine($"chip: {chipPrinted}\nfeather: {featherPrinted}");
+            return (chipPrinted.ToString(), featherPrinted.ToString());
+        }
+    }
+
+    [Theory(DisplayName = "Bare ESP32: its Wi-Fi works as a board's: it joins the router, and a Feather joins its access point and reaches it by TCP")]
+    [InlineData("ESP32-S3", "s3wifi")]
+    [InlineData("ESP32-C3", "c3wifi")]
+    [InlineData("ESP32-C6", "c6wifi")]
+    public void Wifi(string name, string folder)
+    {
+        var pair = new RadioPair(name, folder, "WifiBoards", "UBOARDSIM_WIFI_BOARDS_SKETCH");
+        Assert.Contains("sta ip 192.168.50.2", pair.Do(true, 2, "join Lab secret123").Chip);
+        Assert.Contains("sta disconnected reason=8", pair.Do(true, 0.5, "leave").Chip);
+        Assert.Contains("ap start", pair.Do(true, 0.7, "ap uBoardBench secret123").Chip);
+        Assert.Contains("sta ip 192.168.4.2", pair.Do(false, 2, "join uBoardBench secret123").Feather);
+        Assert.Contains("tcp HELLO", pair.Do(false, 1, "tcp 192.168.4.1 hello").Feather);
+    }
+
+    [Theory(DisplayName = "Bare ESP32: its Bluetooth works as a board's: a Feather finds it by its service, connects, and writes")]
+    [InlineData("ESP32-S3", "s3ble")]
+    [InlineData("ESP32-C3", "c3ble")]
+    [InlineData("ESP32-C6", "c6ble")]
+    public void Bluetooth(string name, string folder)
+    {
+        var pair = new RadioPair(name, folder, "BleBoards", "UBOARDSIM_BLE_BOARDS_SKETCH");
+        Assert.Contains("serving", pair.Do(true, 1, "serve uB one").Chip);
+        Assert.Contains("found uB one", pair.Do(false, 3.5, "find 3").Feather);
+        Assert.Contains("client connected", pair.Do(false, 3, "connect uB one").Feather);
+        Assert.Contains("server got hello", pair.Do(false, 0.5, "write hello").Chip);
     }
 }

@@ -609,7 +609,7 @@ public sealed partial class CircuitSimulation
         }
     }
 
-    /// <summary>A XIAO ESP32C6 in the design, whose radios are not modeled.</summary>
+    /// <summary>A XIAO ESP32C6 in the design.</summary>
     private sealed class XiaoC6InCircuit : C6InCircuit, IXiaoInCircuit
     {
         public XiaoC6InCircuit(string id, XiaoEsp32C6 board) : base(id, board.Chip)
@@ -622,7 +622,7 @@ public sealed partial class CircuitSimulation
 
         public BootButton Boot { get; }
 
-        public override BoardRadio? Radio => null;
+        public override BoardRadio Radio => Board.Radio;
 
         public int[] HeaderPins => XiaoEsp32C6.HeaderPins;
 

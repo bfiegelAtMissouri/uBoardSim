@@ -116,10 +116,10 @@ repository.
   `FirmwareFeather` runs the plan on the Feather with the STEMMA QT sensors and the USB port, as `CircuitPythonFeather`
   runs CircuitPython (both are `FeatherSession`s).
 - Wi-Fi: `WifiBridge` puts a program on a simulated network at the edge of Espressif's Wi-Fi driver, by hooking the
-  driver's functions through the program's symbol table (`FirmwareHooks`), on the ESP32-S3, the classic ESP32, and the ESP32-C3. The
+  driver's functions through the program's symbol table (`FirmwareHooks`), on the ESP32-S3, the classic ESP32, the ESP32-C3, and the ESP32-C6. The
   frames the program's network stack hands the driver go to a `NetworkHost`, and the host's frames go in as the driver
   would deliver them, into memory from the program's own `malloc`. Each of the program's two interfaces has a host
-  (`BoardRadio.EnableWifi`, which a Feather's session, `XiaoEsp32C3`, and `ArduinoNanoEsp32` have as `Radio`, and `MksDlc32.EnableWifi`). A `VirtualStation` joins the program's own access point once
+  (`BoardRadio.EnableWifi`, which a Feather's session, `XiaoEsp32C3`, `Esp32C6Board`, and `ArduinoNanoEsp32` have as `Radio`, and `MksDlc32.EnableWifi`). A `VirtualStation` joins the program's own access point once
   the driver has started it. The program's station joins a `VirtualAccessPoint`: `esp_wifi_connect`,
   `esp_wifi_disconnect`, and `esp_wifi_stop` post the events the driver would (`WIFI_EVENT_STA_CONNECTED` and
   `WIFI_EVENT_STA_DISCONNECTED`, with reason 202 for a password the access point refuses and 201 for a network name it
@@ -147,8 +147,8 @@ repository.
   reports every edge with its age, and `Gpio` hands the edges on in order once all devices have counted the same time, so
   none is lost between the cores' rounds and each is timed to the tick. Otherwise it reports none, and costs nothing. The
   ESP32-C3's works the same way.
-- Bluetooth LE: `BluetoothBridge` gives a program on the ESP32-S3 or ESP32-C3 a controller in place of Espressif's, at the functions of
-  esp_bt.h through which every host stack talks to it (`esp_vhci_host_send_packet` and the rest), by hooking them as the
+- Bluetooth LE: `BluetoothBridge` gives a program on the ESP32-S3, ESP32-C3, or ESP32-C6 a controller in place of Espressif's, at the functions of
+  esp_bt.h through which every host stack talks to it (`esp_vhci_host_send_packet` and the rest; the C6's differ, see its section), by hooking them as the
   Wi-Fi bridge does. `BleController` is that controller: it takes the commands of the Host Controller Interface and answers
   as the Feather's did, command by command (`tools/measurements/ble_hci`), advertises and scans with the legacy and the extended
   commands, and holds up to nine connections (`BleLink`), whose events, packet lengths, and order of packets follow
@@ -401,7 +401,13 @@ the ESP32-C6 Technical Reference Manual (version 1.2) and ESP-IDF's register hea
   HMAC, and the digital signature work, the first four in the times measured on an ESP32-C6 (`Esp32C6EngineTimes`), and
   the PCR's clocks and resets act on the peripherals as on the board (`ModuleGates`). The two CAN controllers are the S3's `Twai`, and the I2S
   controller and the sigma-delta modulator are the S3's models too, on the pins as measured (tools/measurements/c3_c6_pads_and_sound). Blocks not listed, among them
-  PARL_IO, the LP UART and LP I2C, the radios, and Assist Debug, are register memory.
+  PARL_IO, the LP UART and LP I2C, the 802.15.4 radio, and Assist Debug, are register memory.
+- Wi-Fi and Bluetooth LE: `WifiBridge` and `BluetoothBridge` stand in for the radio, as on the ESP32-S3. Espressif's driver starts
+  because the registers it waits for read as done: the baseband's calibrations (`Esp32C6Baseband`), the MAC (`Esp32C6WifiMac`), its
+  microsecond counter (`Esp32C6WifiTimer`), and the frequency synthesizer's state behind the analog I2C master. The C6's Bluetooth
+  controller is another library than the ESP32-S3's: the bridge lets it set up its memory, and takes the place of its link layer
+  (`r_ble_ll_init`), with packets passing at the transport's functions (`r_ble_hci_trans_hs_cmd_tx` and the others,
+  `BluetoothBridge.Transport.cs`).
 - Student peripherals: the GPIO matrix with the C6's fields (`GpioMatrixLayout.Esp32C6`: the S3's 6-bit pin field and
   constants, an 8-bit output signal with SIG_GPIO_OUT_IDX 128; TRM chapter 7); LEDC (chapter 35, `LedcLayout.Esp32C6`:
   six channels, 20-bit resolution, LEDC_CONF at 0x1F0, the clock selected in PCR_LEDC_SCLK_CONF, and fades through

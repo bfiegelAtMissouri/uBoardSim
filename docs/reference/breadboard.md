@@ -115,7 +115,8 @@ design's other microcontrollers. See GAPS.md, B1, for what does not reach the pi
 The XIAO ESP32C6 has the XIAO ESP32C3's shape and pin names, and works as described above, with an ESP32-C6 whose header pins D0 to D10
 are GPIO0, 1, 2, 21, 22, 23, 16, 17, 19, 20, and 18. It runs programs compiled for the XIAO ESP32C6, with the ESP32-C6's mask ROM, which
 Run downloads the first time. The pads start as an ESP32-C6's did at the start of an Arduino sketch (tools/measurements/c6_pads), and take
-the ESP32-C3's thresholds, pulls, and drive. Its Wi-Fi and Bluetooth are not modeled, and the board's drawing does not show its LED.
+the ESP32-C3's thresholds, pulls, and drive. It has Wi-Fi and Bluetooth as
+the XIAO ESP32C3 does. The board's drawing does not show its LED.
 
 ### Arduino Nano ESP32
 
@@ -172,7 +173,7 @@ it off and on again starts the cabled sensors and the display over. The header's
 
 ### Wi-Fi
 
-A Feather, a XIAO ESP32C3, or a Nano ESP32 on the breadboard has Wi-Fi. The design's boards share one room: a router that leads to this computer's
+A Feather, a XIAO ESP32C3 or ESP32C6, a Nano ESP32, or a bare ESP32-S3, C3, or C6 on the breadboard has Wi-Fi. The design's boards share one room: a router that leads to this computer's
 network and the internet, and any access point a board starts. The board's properties hold the design's network name and
 password: with a name set, a board that asks for another does not find it, and a wrong password is refused, as on a real
 network; without one, any name and password work. Boards that joined the same name reach one another (192.168.50.2, .3,
@@ -418,7 +419,7 @@ What a module or a board has around the chip is the design's to supply (`Circuit
 | The boot pin: GPIO0 on the S3, GPIO9 on the C3 and C6 | Low at reset selects the download mode, in which the program does not run. On the C3 and C6, GPIO8 must be high then. |
 
 The Serial Monitor is the chip's USB port where a USB connector is on its USB pins, and otherwise UART0, as a USB serial adapter on U0TXD and U0RXD would show it. Every
-other GPIO is on its pin, some under another name (MTCK, U0TXD, XTAL_32K_P); the chip's properties list them. Wi-Fi and Bluetooth work as on the boards (not on the C6), with
+other GPIO is on its pin, some under another name (MTCK, U0TXD, XTAL_32K_P); the chip's properties list them. Wi-Fi and Bluetooth work as on the boards, with
 nothing on LNA_IN; a real chip needs an antenna and its matching parts there. As with the RP2040, the signals to the flash, the crystal, and USB do not go through the circuit, and
 missing capacitors are not reported.
 

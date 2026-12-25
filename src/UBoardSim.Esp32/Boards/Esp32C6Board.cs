@@ -4,6 +4,7 @@
 
 using UBoardSim.Components;
 using UBoardSim.Esp32.C6;
+using UBoardSim.Esp32.Network;
 using UBoardSim.Esp32.Peripherals;
 
 namespace UBoardSim.Esp32.Boards;
@@ -52,6 +53,9 @@ public abstract class Esp32C6Board
 
     public Esp32C6 Chip { get; }
 
+    /// <summary>The board's Wi-Fi and Bluetooth, once a program's symbol table has put them in place.</summary>
+    public BoardRadio Radio { get; }
+
     /// <param name="romElf">The ESP32-C6 mask ROM (esp32c6_rev0_rom.elf from espressif/esp-rom-elfs).</param>
     /// <param name="flashSize">The size of the board's flash in bytes.</param>
     /// <param name="headerPins">The header pins, in order: each pin's name and GPIO.</param>
@@ -60,6 +64,7 @@ public abstract class Esp32C6Board
     {
         Chip = new Esp32C6(flashSize, mac);
         Chip.LoadRom(romElf);
+        Radio = new BoardRadio(RadioChip.Of(Chip));
         pins = headerPins.Select(pin => new Pin(this, pin.Gpio, pin.Name)).ToArray();
         Connect();
         Chip.Rebooted += () =>

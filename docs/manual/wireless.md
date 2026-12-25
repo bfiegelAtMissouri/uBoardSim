@@ -1,6 +1,6 @@
 # Wi-Fi and Bluetooth
 
-Feathers, the XIAO ESP32C3, and the Nano ESP32 have both. A compiled program needs its `.elf` file beside it.
+Feathers, the XIAO ESP32C3 and ESP32C6, the Nano ESP32, and the bare ESP32 chips have both. A compiled program needs its `.elf` file beside it.
 
 ## Wi-Fi
 

@@ -30,9 +30,6 @@ public static class EspParts
     /// <summary>Whether <paramref name="type"/> is one of the XIAOs, which have the same shape and pin names.</summary>
     public static bool IsXiao(string type) => type is XiaoEsp32C3 or XiaoEsp32C6;
 
-    /// <summary>Whether the board has Wi-Fi and Bluetooth here: the ESP32-C6's are not modeled.</summary>
-    public static bool HasRadio(string type) => IsEsp(type) && EspChip.Esp32C6 != Chip(type);
-
     /// <summary>The chip of a board, or the bare chip itself.</summary>
     public static EspChip Chip(string type) => BareEspChip.Of(type)?.Kind ?? type switch
     {

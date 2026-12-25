@@ -25,6 +25,7 @@ public class XiaoRadioTests
 
         public CircuitSimulation Simulation => simulation;
 
+        /// <param name="xiaoSketch">The variable that names the XIAO's sketch: a XIAO ESP32C6's if it says so, else a XIAO ESP32C3's.</param>
         public Pair(string xiaoSketch, string featherSketch, IReadOnlyDictionary<string, BoardMemory>? memories = null)
         {
             string File(string variable)
@@ -33,14 +34,17 @@ public class XiaoRadioTests
                 Assert.SkipUnless(null != path && System.IO.File.Exists(path), $"{variable} does not name a file.");
                 return path!;
             }
-            string c3Rom = File("UBOARDSIM_ESP32C3_ROM_ELF"), s3Rom = File("UBOARDSIM_ESP32S3_ROM_ELF");
+            bool c6 = xiaoSketch.Contains("C6", StringComparison.Ordinal);
+            string xiaoRom = File(c6 ? "UBOARDSIM_ESP32C6_ROM_ELF" : "UBOARDSIM_ESP32C3_ROM_ELF"), s3Rom = File("UBOARDSIM_ESP32S3_ROM_ELF");
             var project = new Project();
-            project.Parts.Add(new PartInstance { Id = "xiao", Type = EspParts.XiaoEsp32C3, X = 0, Y = 0, Program = File(xiaoSketch) });
+            project.Parts.Add(new PartInstance { Id = "xiao", Type = c6 ? EspParts.XiaoEsp32C6 : EspParts.XiaoEsp32C3, X = 0, Y = 0, Program = File(xiaoSketch) });
             project.Parts.Add(new PartInstance { Id = "feather", Type = EspParts.FeatherS3Tft, X = 0, Y = 60, Program = File(featherSketch) });
             simulation = new CircuitSimulation(project, PartLibrary.Builtin(),
-                espFirmware: file => System.IO.File.ReadAllBytes(FirmwareStore.Esp32C3Rom == file ? c3Rom : s3Rom), memories: memories);
+                espFirmware: file => System.IO.File.ReadAllBytes(FirmwareStore.Esp32S3Rom == file ? s3Rom : xiaoRom), memories: memories);
             Assert.Empty(simulation.Warnings);
-            simulation.EspBoards["xiao"].Chip.UsbConsoleWritten += data => printed["xiao"].Append(Encoding.ASCII.GetString(data));
+            Action<byte[]> print = data => printed["xiao"].Append(Encoding.ASCII.GetString(data));
+            if (c6) simulation.C6Boards["xiao"].Chip.UsbConsoleWritten += print;
+            else simulation.EspBoards["xiao"].Chip.UsbConsoleWritten += print;
             simulation.Feathers["feather"].SerialReceived += text => printed["feather"].Append(text);
             simulation.PowerOn();
             simulation.RunMilliseconds(1200);
@@ -50,7 +54,9 @@ public class XiaoRadioTests
         public (string Xiao, string Feather) Do(string name, double seconds, string command)
         {
             foreach (var text in printed.Values) text.Clear();
-            if ("xiao" == name) simulation.EspBoards[name].SendUsbSerial(Encoding.ASCII.GetBytes(command + "\n"));
+            byte[] typed = Encoding.ASCII.GetBytes(command + "\n");
+            if (simulation.C6Boards.TryGetValue(name, out var c6)) c6.SendUsbSerial(typed);
+            else if ("xiao" == name) simulation.EspBoards[name].SendUsbSerial(typed);
             else simulation.Feathers[name].Type(command + "\n");
             simulation.RunMilliseconds(1000 * seconds);
             foreach (var (who, text) in printed)
@@ -60,12 +66,14 @@ public class XiaoRadioTests
         }
     }
 
-    [Theory(DisplayName = "Bluetooth in a design between a XIAO ESP32C3 and a Feather ESP32-S3: one finds the other by its service, connects, reads, writes, is notified, reads what needs encryption, and leaves")]
-    [InlineData("xiao", "feather")]
-    [InlineData("feather", "xiao")]
-    public void Bluetooth(string server, string client)
+    [Theory(DisplayName = "Bluetooth in a design between a XIAO ESP32C3 or C6 and a Feather ESP32-S3: one finds the other by its service, connects, reads, writes, is notified, reads what needs encryption, and leaves")]
+    [InlineData("xiao", "feather", "UBOARDSIM_XIAO_BLE_SKETCH")]
+    [InlineData("feather", "xiao", "UBOARDSIM_XIAO_BLE_SKETCH")]
+    [InlineData("xiao", "feather", "UBOARDSIM_XIAO_C6_BLE_SKETCH")]
+    [InlineData("feather", "xiao", "UBOARDSIM_XIAO_C6_BLE_SKETCH")]
+    public void Bluetooth(string server, string client, string xiaoSketch)
     {
-        var pair = new Pair("UBOARDSIM_XIAO_BLE_SKETCH", "UBOARDSIM_BLE_BOARDS_SKETCH");
+        var pair = new Pair(xiaoSketch, "UBOARDSIM_BLE_BOARDS_SKETCH");
         (string Server, string Client) Do(string name, double seconds, string command)
         {
             var (xiao, feather) = pair.Do(name, seconds, command);
@@ -111,10 +119,12 @@ public class XiaoRadioTests
         Assert.Equal(0, Connect(first.Simulation.Memories()).Keys);
     }
 
-    [Fact(DisplayName = "Wi-Fi in a design between a XIAO ESP32C3 and a Feather ESP32-S3: each reaches the other by TCP through the router, and the Feather joins the XIAO's access point and reaches it by TCP and UDP")]
-    public void Wifi()
+    [Theory(DisplayName = "Wi-Fi in a design between a XIAO ESP32C3 or C6 and a Feather ESP32-S3: each reaches the other by TCP through the router, and the Feather joins the XIAO's access point and reaches it by TCP and UDP")]
+    [InlineData("UBOARDSIM_XIAO_WIFI_SKETCH")]
+    [InlineData("UBOARDSIM_XIAO_C6_WIFI_SKETCH")]
+    public void Wifi(string xiaoSketch)
     {
-        var pair = new Pair("UBOARDSIM_XIAO_WIFI_SKETCH", "UBOARDSIM_WIFI_BOARDS_SKETCH");
+        var pair = new Pair(xiaoSketch, "UBOARDSIM_WIFI_BOARDS_SKETCH");
         static string Address(string text) => Regex.Match(text, @"sta ip (\S+)").Groups[1].Value;
         string xiao = Address(pair.Do("xiao", 2.5, "join Lab secret123").Xiao);
         string feather = Address(pair.Do("feather", 2.5, "join Lab secret123").Feather);

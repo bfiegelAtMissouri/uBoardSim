@@ -1573,7 +1573,7 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
 
 - **B1. The ESP32 boards on the breadboard.** The XIAO ESP32C3 and XIAO ESP32C6 (`CircuitSimulation.Esp.cs`), the Feather ESP32-S3 TFT
   and Reverse TFT (`CircuitSimulation.Feather.cs`), and the Arduino Nano ESP32 (`CircuitSimulation.NanoEsp32.cs`) are on
-  the breadboard. The XIAO ESP32C6 has no Wi-Fi or Bluetooth, no window of its own, and no drawn LED (GPIO15; which level lights it is not
+  the breadboard. The XIAO ESP32C6 has no window of its own, and no drawn LED (GPIO15; which level lights it is not
   known here); its pads' thresholds, pulls, and drive are the ESP32-C3's, not checked against its data sheet; and the ESP32-C6-DevKitC-1 is
   simulated but not in the parts list. The MKS DLC32 is not, though its classic ESP32 has its UARTs, I2C, SPI, I2S, and RMT on its pads
   (ESP32-10). The Fio is simulated but not in the parts list either. On the Feathers:
@@ -1600,7 +1600,7 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   - VIN is an output only: a supply wired to it is reported as a short circuit, where the board would run from it.
   - It runs compiled programs only, not CircuitPython.
   - A debugger's files for VS Code and the Arduino IDE are written for it, but were not tried.
-  On the XIAO:
+  On the XIAOs:
   - Wi-Fi and Bluetooth LE work in a design as the Feathers' do, with the same gaps (S3-24, S3-26); the XIAO's own window has
     neither. The controller's answers and times are those measured on a Feather.
   - Of the output signals the GPIO matrix routes to a pin, GPIO_OUT, the LEDC channels, UART0's and UART1's TX, I2C0's SDA
@@ -1772,10 +1772,14 @@ them reach the classes.
   SRAM when the HP core wakes it through the PMU, and ESP-IDF's LP core build_system example computes its sum on it.
   `XiaoEsp32C6` and `Esp32C6DevKitC1` are the boards, and `RiscVGdbStub` serves the HP core to GDB. Not built:
   - Peripherals: PARL_IO, GPIO_EXT's glitch filters, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART, LP I2C, and LP IO, the
-    Wi-Fi, Bluetooth, and 802.15.4 radios, Assist Debug, the TEE and APM permission blocks, and
+    802.15.4 radio, Assist Debug, the TEE and APM permission blocks, and
     the super watchdog. They are register memory. The GDMA serves SPI2, I2S, AES, SHA, copies from memory to memory, and
     the ADC's continuous conversions. LEDC, the RMT, SPI2, I2S, the sigma-delta modulator, I2C0, PCNT, MCPWM, and the UARTs
     (`Esp32C6Uart` lists what it leaves out) reach the pins.
+  - The radio: Wi-Fi and Bluetooth LE work at the driver's and controller's edges, with the S3's gaps (S3-24, S3-26), for compiled
+    programs with their symbol table: no table is kept for CircuitPython's C6 images. The calibrations Espressif's code starts read as
+    done at once, and the front end's measurements as 0, so Wi-Fi starts sooner than on a board; the registers are known from what
+    that code waits for, not from a manual. Wi-Fi 6's own functions (target wake time) and Bluetooth's periodic advertising are not there.
   - Unchecked against the C6: MCPWM (the S3's model, clocked by PCR_PWM_CLK_CONF, and its
     values after a reset); SPI2 and I2C0 on their lines; and the fast RC oscillator's frequency, about 16.2 MHz on the
     board measured and 17.5 here.
@@ -1852,8 +1856,7 @@ What the simulator's own code still needs, first to last. Items 1 to 7 need no b
 and move up when it comes. What a student sees comes before small differences in timing.
 
 1. The Picos: what is left of the RP and RP2350 entries, small differences in timing and settings that few programs use; as they come up.
-2. The radios of the ESP32-C3 and ESP32-C6, on their boards and on the bare chips: Wi-Fi and Bluetooth LE for the C6, which has neither
-   anywhere (E2, S3-24, S3-26), then its 802.15.4; and tests of the bare C3's and S3's Wi-Fi and Bluetooth, which use the boards' model.
+2. The ESP32-C6's third radio, 802.15.4 (E2), between boards in a design.
 3. The ESP32-S3: its two cores instruction by instruction, as the Picos' run, instead of in turns; then the other S3 entries.
 4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
 5. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the

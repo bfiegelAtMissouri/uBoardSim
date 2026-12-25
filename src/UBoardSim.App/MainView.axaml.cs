@@ -1997,7 +1997,7 @@ public partial class MainView : UserControl
             if (EspParts.IsEsp(part.Type))
             {
                 EditButton(part);
-                if (EspParts.HasRadio(part.Type)) WifiFields(editing);
+                WifiFields(editing);
             }
             switch (part.Type)
             {

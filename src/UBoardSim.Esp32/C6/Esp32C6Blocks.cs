@@ -524,6 +524,12 @@ public sealed class Esp32C6SpiMemory(SpiMemory memory) : EspDevice
 public sealed class Esp32C6AnalogMaster : EspDevice
 {
     const uint Busy = 1u << 25, WriteBit = 1u << 24, AnalogConf0 = 0x18, BbpllCalibrationDone = 1u << 24;
+
+    // Register 0 of block 0x63, which Espressif's radio code reads, after it sets a frequency, until it is 0x5B.
+    const uint SynthesizerState = 0x0063, SynthesizerStable = 0x5B;
+
+    // Register 7 of block 0x62: bit 1 reports the synthesizer's calibration done, which the ROM waits for.
+    const uint SynthesizerCalibration = 0x0762, SynthesizerCalibrated = 1u << 1;
     readonly RegRam ram = new();
     readonly Dictionary<uint, byte> analog = [];
     readonly EngineTimer[] transactions = [new(), new()];
@@ -556,7 +562,12 @@ public sealed class Esp32C6AnalogMaster : EspDevice
         {
             value = value & ~Busy | (transactions[offset >> 2].Busy ? Busy : 0);
             if (0 != (value & WriteBit)) return value;
-            uint data = analog.GetValueOrDefault(value & 0xFFFF);
+            uint data = (value & 0xFFFF) switch
+            {
+                SynthesizerState => SynthesizerStable,
+                SynthesizerCalibration => SynthesizerCalibrated | (uint)analog.GetValueOrDefault(SynthesizerCalibration),
+                _ => analog.GetValueOrDefault(value & 0xFFFF),
+            };
             return value & ~(0xFFu << 16) | data << 16;
         }
         return AnalogConf0 == offset ? value | BbpllCalibrationDone : value;
@@ -566,6 +577,75 @@ public sealed class Esp32C6AnalogMaster : EspDevice
     {
         if ((0x0 == offset || 0x4 == offset) && 0 != (value & WriteBit)) analog[value & 0xFFFF] = (byte)(value >> 16);
         if (0x0 == offset || 0x4 == offset) transactions[offset >> 2].Start(Esp32C6EngineTimes.AnalogBusTransaction, static () => { });
+        ram.Set(offset, value);
+        return WriteEffect.None;
+    }
+}
+
+/// <summary>
+/// The ESP32-C6's Wi-Fi MAC's timer page (0x600AD000), only as far as starting Espressif's Wi-Fi driver needs it, with no radio:
+/// register 0 counts microseconds, which the driver measures its waits by, and the others are memory. Espressif does not document
+/// the MAC; the counter is known from the driver's own code.
+/// </summary>
+public sealed class Esp32C6WifiTimer : EspDevice
+{
+    const uint TicksPerMicrosecond = 80;
+    readonly RegRam ram = new();
+    ulong ticks;
+
+    public override ClockDomain? Clock => ClockDomain.Pll80;
+
+    public override void Tick(ulong ticks) => this.ticks += ticks;
+
+    public override uint Read(uint offset) => 0 == offset ? (uint)(ticks / TicksPerMicrosecond) : ram.Read(offset);
+
+    public override WriteEffect Write(uint offset, uint value)
+    {
+        ram.Set(offset, value);
+        return WriteEffect.None;
+    }
+}
+
+/// <summary>
+/// The ESP32-C6's baseband and front-end registers (0x600A0000), only as far as starting Espressif's Wi-Fi driver needs them, with
+/// no radio: memory, in which each calibration the driver starts reads as done. Espressif does not document them; the bits are
+/// those its code waits for.
+/// </summary>
+public sealed class Esp32C6Baseband : EspDevice
+{
+    // The transmitter's DC calibration: a comparison done. The synthesizer: a channel's frequency set. The receiver's estimate of its
+    // two paths' balance: done. The transmitted power's detector its state, 7 when it is ready.
+    const uint TransmitterOffset = 0x418, ComparisonDone = 1u << 22, Channel = 0xCC, FrequencySet = 1u << 8,
+        BalanceEstimate = 0x4A0, EstimateDone = 1u << 16, PowerDetector = 0x814, DetectorReady = 7u << 14;
+    readonly RegRam ram = new();
+
+    public override uint Read(uint offset) => offset switch
+    {
+        TransmitterOffset => ram.Read(offset) | ComparisonDone,
+        Channel => ram.Read(offset) | FrequencySet,
+        BalanceEstimate => ram.Read(offset) | EstimateDone,
+        PowerDetector => ram.Read(offset) | DetectorReady,
+        _ => ram.Read(offset),
+    };
+
+    public override WriteEffect Write(uint offset, uint value)
+    {
+        ram.Set(offset, value);
+        return WriteEffect.None;
+    }
+}
+
+/// <summary>The ESP32-C6's Wi-Fi MAC (0x600A4000), only as far as starting Espressif's Wi-Fi driver needs it: memory, whose hardware
+/// reads as ready (0xDDC bit 0).</summary>
+public sealed class Esp32C6WifiMac : EspDevice
+{
+    const uint State = 0xDDC, Ready = 1;
+    readonly RegRam ram = new();
+
+    public override uint Read(uint offset) => State == offset ? ram.Read(offset) | Ready : ram.Read(offset);
+
+    public override WriteEffect Write(uint offset, uint value)
+    {
         ram.Set(offset, value);
         return WriteEffect.None;
     }

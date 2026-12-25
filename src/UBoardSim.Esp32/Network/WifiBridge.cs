@@ -4,12 +4,13 @@
 using System.Collections.Concurrent;
 using System.Text;
 using UBoardSim.Esp32.Firmware;
+using UBoardSim.RiscV;
 using UBoardSim.Xtensa;
 
 namespace UBoardSim.Esp32.Network;
 
 /// <summary>
-/// Puts a program running on an ESP32, ESP32-S3, or ESP32-C3 on a simulated Wi-Fi network, at the edge of Espressif's Wi-Fi
+/// Puts a program running on an ESP32, ESP32-S3, ESP32-C3, or ESP32-C6 on a simulated Wi-Fi network, at the edge of Espressif's Wi-Fi
 /// driver, whose radio is not simulated. The driver's own code runs as it would, up to the radio. From there, the
 /// frames the program's network stack sends to the driver (<c>esp_wifi_internal_tx</c> or
 /// <c>esp_wifi_internal_tx_by_ref</c>) go to a <see cref="NetworkHost"/> instead, and the host's frames go to the
@@ -721,7 +722,7 @@ public sealed class WifiBridge
 
     // esp_app_desc_t: its magic number, and the ESP-IDF version the program was built with (idf_ver, 32 bytes at 112).
     // It starts the application's read-only data, 0x20 bytes into one of the 64 KB pages mapped from flash.
-    private const uint ReadOnlyData = 0x3C00_0020, FlashPage = 0x1_0000, ApplicationMagic = 0xABCD_5432;
+    private const uint DescriptionOffset = 0x20, FlashPage = 0x1_0000, ApplicationMagic = 0xABCD_5432;
     private const int ReadOnlyPages = 256;
 
     private string? idfVersion;
@@ -733,12 +734,12 @@ public sealed class WifiBridge
         {
             for (uint page = 0; null == idfVersion && ReadOnlyPages > page; ++page)
             {
-                uint at = ReadOnlyData + page * FlashPage;
+                uint at = chip.FlashData + DescriptionOffset + page * FlashPage;
                 try
                 {
                     if (ApplicationMagic == chip.Read32(at)) idfVersion = CString(chip.Read(at + 112, 32));
                 }
-                catch (XtensaBusException)
+                catch (Exception fault) when (fault is XtensaBusException or RiscVBusException)
                 {
                     // Not mapped.
                 }

@@ -13,7 +13,7 @@ namespace UBoardSim.Esp32.Boards;
 /// LED on GPIO15 (Seeed's page does not say whether it lights on a low or a high level). The header pins D0 to D10 are
 /// GPIO0, 1, 2, 21, 22, 23, 16, 17, 19, 20, and 18 (D4 SDA, D5 SCL, D6 TX, D7 RX, D8 SCK, D9 MISO, D10 MOSI; D0 to D2
 /// are also LP_GPIO0 to 2), as Seeed's pin map gives them. GPIO3 powers the RF switch and GPIO14 selects the antenna;
-/// the radio is not modeled, so they are plain GPIOs here. Seeed's page does not say how the USB-C port is wired; it
+/// no radio waves are modeled, so they are plain GPIOs here. Seeed's page does not say how the USB-C port is wired; it
 /// is taken to reach the USB Serial/JTAG controller, as on the XIAO ESP32C3 (not checked against the schematic).
 /// </summary>
 public sealed class XiaoEsp32C6 : Esp32C6Board

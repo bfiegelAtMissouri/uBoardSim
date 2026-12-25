@@ -62,10 +62,9 @@ public sealed partial class CircuitSimulation
         public override BoardRadio Radio { get; } = new(RadioChip.Of(chip));
     }
 
-    /// <summary>An ESP32-C6, whose radios are not modeled.</summary>
     private sealed class BareC6InCircuit(string id, Esp32C6 chip) : C6InCircuit(id, chip)
     {
-        public override BoardRadio? Radio => null;
+        public override BoardRadio Radio { get; } = new(RadioChip.Of(chip));
     }
 
     private void AddBareEsp(PartInstance part, BareEspChip kind)

@@ -65,6 +65,9 @@ public sealed class Esp32C6Bus : IRiscVBus
 
     readonly byte[] mac;
 
+    /// <summary>The MAC address in eFuse.</summary>
+    public byte[] Mac => [.. mac];
+
     public Esp32C6Bus(int flashSize, byte[] mac)
     {
         Flash = new byte[flashSize];
