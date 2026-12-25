@@ -37,7 +37,9 @@ public static partial class PartArt
         return definition.Type switch
         {
             "slide-switch" => new Rect(new Point(-0.8, -2.4), new Point(2.8, 0.4)),
-            CircuitSimulation.QspiFlashChip => DipBody(definition),
+            CircuitSimulation.QspiFlashChip or CircuitSimulation.Ap2112 or CircuitSimulation.Mcp73831 or CircuitSimulation.Lsm6dsr => DipBody(definition),
+            CircuitSimulation.UsbConnector => new Rect(new Point(-0.6, -4.4), new Point(3.6, 0.4)),
+            CircuitSimulation.LithiumBattery => new Rect(new Point(-3.5, -6.4), new Point(4.5, 0.4)),
             CircuitSimulation.Crystal => new Rect(new Point(-1.25, -1.9), new Point(3.25, 0.4)),
             "dip-switch-8" => new Rect(new Point(-0.45, 0.45), new Point(7.45, 2.55)),
             "led-bar-graph" => new Rect(new Point(-0.45, 0.45), new Point(9.45, 2.55)),
@@ -120,6 +122,31 @@ public static partial class PartArt
                 return;
             case CircuitSimulation.QspiFlashChip:
                 DrawDip(context, definition, $"W25Q {Parameter(part, CircuitSimulation.FlashMegabytesParam, 4):0} MB");
+                return;
+            case CircuitSimulation.Ap2112 or CircuitSimulation.Mcp73831 or CircuitSimulation.Lsm6dsr:
+                DrawDip(context, definition, definition.Marking!);
+                return;
+            case CircuitSimulation.UsbConnector:
+                DrawLegs(context, definition);
+                context.DrawRectangle(ModuleBlue, Outline, new Rect(new Point(-0.6, -3.6), new Point(3.6, 0)), 0.2, 0.2);
+                PinNames(context, definition, Brushes.White);
+                context.DrawRectangle(Brushes.Silver, Outline, new Rect(new Point(0, -4.1), new Point(3, -1.9)), 0.3, 0.3);
+                if (0.5 <= Value(0))
+                {
+                    // The cable's plug, in the socket.
+                    context.DrawRectangle(ModuleBlack, Outline, new Rect(new Point(0.3, -4.4), new Point(2.7, -2.6)), 0.2, 0.2);
+                    Label(context, "USB", new Point(0.75, -3.9), 0.65, Brushes.White);
+                }
+                return;
+            case CircuitSimulation.LithiumBattery:
+                DrawLegs(context, definition);
+                context.DrawLine(new Pen(Brushes.Firebrick, 0.25), new Point(0, -1.6), new Point(0, 0));
+                context.DrawLine(new Pen(Brushes.Black, 0.25), new Point(1, -1.6), new Point(1, 0));
+                context.DrawRectangle(Brushes.Silver, Outline, new Rect(new Point(-3.4, -6.3), new Point(4.4, -1.5)), 0.4, 0.4);
+                Label(context, "LiPo 3.7 V", new Point(-2.6, -5.6), 0.8, Brushes.Black);
+                Label(context, $"{Value(0):0} % charged", new Point(-2.6, -4.2), 0.6, Brushes.Black);
+                Label(context, "+", new Point(-0.25, -2.5), 0.7, Brushes.Firebrick);
+                Label(context, "-", new Point(0.85, -2.5), 0.7, Brushes.Black);
                 return;
             case CircuitSimulation.Crystal:
                 DrawLegs(context, definition);
@@ -408,7 +435,7 @@ public static partial class PartArt
         ["mpu6050"] = "MPU-6050", ["bmp180"] = "BMP180", ["bme280"] = "BME280", ["lsm6dsox"] = "LSM6DSOX",
         ["vl53l1x"] = "VL53L1X", ["ds1307"] = "DS1307 RTC", ["microsd"] = "microSD",
         ["hx711"] = "HX711", ["pmsa003i"] = "PMSA003I", ["ltr390"] = "LTR-390UV", ["can-pal"] = "CAN Pal",
-        [CircuitSimulation.UsbConnector] = "USB", ["pam8302"] = "PAM8302", ["max98357"] = "MAX98357A",
+        ["pam8302"] = "PAM8302", ["max98357"] = "MAX98357A",
     };
 
     /// <summary>How far apart the matrices of a MAX7219 chain are: 32 mm.</summary>

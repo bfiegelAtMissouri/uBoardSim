@@ -61,6 +61,10 @@ public sealed class PackagePin
     public required string Name { get; set; }
 
     public required string Net { get; set; }
+
+    /// <summary>Where the pin is on the placed part, in tenths of an inch; null for its place in one row, in the list's order.
+    /// </summary>
+    public GridPoint? At { get; set; }
 }
 
 /// <summary>A file that comes with a packaged part (a sketch, a schematic, notes), for others to learn from; its
@@ -91,6 +95,13 @@ public sealed class PackageInfo
     /// <summary>The ids of the design's parts shown on the placed part's front panel (a keypad, a screen, buttons,
     /// LEDs), live while the design runs; the rest stay inside.</summary>
     public List<string>? Panel { get; set; }
+
+    /// <summary>Where front panel parts are on a placed part whose pins are not in one row: each part's origin, by id.</summary>
+    public Dictionary<string, GridPoint>? PanelPlaces { get; set; }
+
+    /// <summary>The id of the design's microcontroller that runs the program a user loads for the placed part, as on a development board;
+    /// null for a part whose firmware is its maker's.</summary>
+    public string? Programmable { get; set; }
 
     public List<PackageFile>? Files { get; set; }
 }

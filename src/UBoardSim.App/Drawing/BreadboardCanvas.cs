@@ -600,6 +600,8 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             CircuitSimulation.Crystal => "y",
             CircuitSimulation.QspiFlashChip => "flash",
             CircuitSimulation.UsbConnector => "usb",
+            CircuitSimulation.LithiumBattery => "bat",
+            CircuitSimulation.Lsm6dsr => "sensor",
             "keypad-4x4" => "keypad",
             "potentiometer" => "pot",
             "pushbutton" => "sw",
@@ -1113,7 +1115,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             return null;
         }
         var inDesign = local - panel.Offset;
-        foreach (var inner in panel.Parts.AsEnumerable().Reverse())
+        foreach (var inner in panel.Parts.Where(inner => "text" != inner.Type).Reverse())
         {
             if (PartArt.DesignBounds(inner).Contains(inDesign) && PartArt.PlacedMatrix(inner).TryInvert(out var inverse))
             {
@@ -1256,7 +1258,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         }
         switch (part.Type)
         {
-            case "slide-switch" or "rfid-rc522":
+            case "slide-switch" or "rfid-rc522" or CircuitSimulation.UsbConnector:
                 Toggle(0);
                 return true;
             case "dip-switch-8":

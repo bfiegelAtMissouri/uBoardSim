@@ -86,6 +86,18 @@ public sealed partial class CircuitSimulation
         double S(string name) => Setting(part, spec, name);
         switch (part.Type)
         {
+            case UsbConnector:
+                AddUsbConnector(part);
+                break;
+            case LithiumBattery:
+                AddBattery(part, S(BatteryChargeParam));
+                break;
+            case Ap2112:
+                AddAp2112(part);
+                break;
+            case Mcp73831:
+                AddMcp73831(part);
+                break;
             case "slide-switch":
                 behaviors[part.Id] = new SlideSwitchState(this, N("1"), N("2"), N("3"), S("position"), S(SwitchContact.BounceParam));
                 break;
@@ -290,13 +302,15 @@ public sealed partial class CircuitSimulation
                 }, sensor);
                 break;
             }
-            case "lsm6dsox":
+            case "lsm6dsox" or Lsm6dsr:
             {
                 const double AddressPullDownOhms = 10_000;
-                var sensor = new Lsm6dsox(now: () => Time);
-                var powered = AddI2cModule(part, sensor, "VIN", "GND");
-                Network.Add(new Conductance(N("DO"), N("GND"), AddressPullDownOhms));
-                var address = LogicFamily.Avr.Input(N("DO"));
+                bool bare = Lsm6dsr == part.Type;
+                var sensor = new Lsm6dsox(now: () => Time, model: bare ? Lsm6dsModel.Lsm6dsr : Lsm6dsModel.Lsm6dsox);
+                string addressPin = bare ? "SA0" : "DO";
+                var powered = bare ? AddBareLsm6dsr(part, sensor) : AddI2cModule(part, sensor, "VIN", "GND");
+                if (!bare) Network.Add(new Conductance(N(addressPin), N("GND"), AddressPullDownOhms));
+                var address = LogicFamily.Avr.Input(N(addressPin));
                 sensor.Sa0High = address.Level;
                 address.Changed += signal => sensor.Sa0High = signal.Level;
                 WireInterrupt(part, "INT1", sensor, () => sensor.Interrupt1, powered);
@@ -548,7 +562,7 @@ public sealed partial class CircuitSimulation
     {
         const double PullDownOhms = 40_000;     // data sheet, table 20
         if (!IsWired(new PinRef(part.Id, pin))) return;
-        Node supply = NodeOf(new PinRef(part.Id, "VIN")), ground = NodeOf(new PinRef(part.Id, "GND"));
+        Node supply = NodeOf(new PinRef(part.Id, Lsm6dsr == part.Type ? "VDDIO" : "VIN")), ground = NodeOf(new PinRef(part.Id, "GND"));
         var driver = Network.Add(new Driver(NodeOf(new PinRef(part.Id, pin))));
         WireInterrupt(sensor, powered, supply, on =>
         {

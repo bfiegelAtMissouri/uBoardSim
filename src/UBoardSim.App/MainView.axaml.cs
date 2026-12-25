@@ -286,6 +286,7 @@ public partial class MainView : UserControl
         ("tic-tac-toe", "_Tic-Tac-Toe"),
         ("feather-i2c-sensors", "_Feather: six Adafruit I2C boards on STEMMA QT cables, in CircuitPython"),
         ("rp2040-chip", "_RP2040 chip: the circuit it needs around it, for a Pico's program"),
+        ("rp2040-feather-shaped-board", "_A board of your own: an RP2040 board made into a part"),
         ("lab1-555-clock", "Lab 1: 555 clock, too fast to see blink"),
         ("lab2-binary-counter", "Lab 2: Slow 555 clock counting in binary on four LEDs"),
         ("lab3-priority-encoder", "Lab 3: Priority encoder from gates, with a NAND-only A0"),
@@ -408,11 +409,11 @@ public partial class MainView : UserControl
             string path = Path.IsPathRooted(program) || string.IsNullOrEmpty(directory)
                 ? program
                 : Path.Combine(directory, program);
-            if (File.Exists(path) && PicoParts.IsPico(part.Type))
+            if (File.Exists(path) && PicoParts.IsPico(ProgramType(part)))
             {
                 SetUf2Program(part, Path.GetFileName(path), File.ReadAllBytes(path), null);
             }
-            else if (File.Exists(path) && EspParts.IsEsp(part.Type))
+            else if (File.Exists(path) && EspParts.IsEsp(ProgramType(part)))
             {
                 SetEspProgram(part, Path.GetFileName(path), path, false);
             }
@@ -788,10 +789,10 @@ public partial class MainView : UserControl
 
     /// <summary>The microcontroller a program goes to: the selected one, else the first board, else the first
     /// chip.</summary>
-    private PartInstance? BoardPart => Canvas.SelectedPart is { } selected && Programmable(selected.Type)
+    private PartInstance? BoardPart => Canvas.SelectedPart is { } selected && Programmable(ProgramType(selected))
         ? selected
-        : Canvas.Project.Parts.Where(part => Programmable(part.Type))
-            .OrderBy(part => PicoParts.IsPico(part.Type) || EspParts.IsEsp(part.Type) || BoardKinds.PowersDesign(part.Type) ? 0 : 1)
+        : Canvas.Project.Parts.Where(part => Programmable(ProgramType(part)))
+            .OrderBy(part => PicoParts.IsPico(ProgramType(part)) || EspParts.IsEsp(ProgramType(part)) || BoardKinds.PowersDesign(part.Type) ? 0 : 1)
             .FirstOrDefault();
 
     /// <summary>Whether a part runs a program: an Arduino board, a microcontroller chip, a Raspberry Pi board, or an
@@ -817,7 +818,7 @@ public partial class MainView : UserControl
     {
         try
         {
-            if (null != EspParts.FeatherLayout(board.Type))
+            if (null != EspParts.FeatherLayout(ProgramType(board)))
             {
                 // A Feather runs CircuitPython code as it is, or a program compiled for the ESP32-S3.
                 if (!CircuitSimulation.IsCircuitPythonCode(localPath))
@@ -825,7 +826,7 @@ public partial class MainView : UserControl
                     FlashLoader.FromFile(localPath, EspChip.Esp32S3, FeatherEsp32S3Tft.FlashSize);
                 }
             }
-            else if (EspParts.NanoEsp32 == board.Type)
+            else if (EspParts.NanoEsp32 == ProgramType(board))
             {
                 if (CircuitSimulation.IsCircuitPythonCode(localPath))
                 {
@@ -835,7 +836,7 @@ public partial class MainView : UserControl
             }
             else
             {
-                bool c6 = EspParts.XiaoEsp32C6 == board.Type;
+                bool c6 = EspParts.XiaoEsp32C6 == ProgramType(board);
                 FlashLoader.FromFile(localPath, c6 ? EspChip.Esp32C6 : EspChip.Esp32C3, c6 ? XiaoEsp32C6.FlashSize : XiaoEsp32C3.FlashSize);
             }
         }
@@ -878,7 +879,7 @@ public partial class MainView : UserControl
         // A UF2 block starts with the magic numbers 0x0A324655 ("UF2\n") and 0x9E5D5157.
         if (512 > file.Length || 0x0A324655 != BitConverter.ToUInt32(file, 0) || 0x9E5D5157 != BitConverter.ToUInt32(file, 4))
         {
-            Message($"{name} is not a UF2 file. Build the program for the {board.Type} board and load its .uf2 file.");
+            Message($"{name} is not a UF2 file. Build the program for the {(PicoParts.Pico2 == ProgramType(board) ? "pico2" : "pico")} board and load its .uf2 file.");
             BottomTabs.SelectedIndex = 1;
             return false;
         }
@@ -933,7 +934,7 @@ public partial class MainView : UserControl
         {
             return;
         }
-        if (EspParts.IsEsp(board.Type))
+        if (EspParts.IsEsp(ProgramType(board)))
         {
             if (files[0].TryGetLocalPath() is not { } local)
             {
@@ -948,7 +949,7 @@ public partial class MainView : UserControl
         }
         await using var stream = await files[0].OpenReadAsync();
         bool loaded;
-        if (PicoParts.IsPico(board.Type))
+        if (PicoParts.IsPico(ProgramType(board)))
         {
             using var bytes = new MemoryStream();
             await stream.CopyToAsync(bytes);
@@ -1036,7 +1037,7 @@ public partial class MainView : UserControl
         {
             bool python = CircuitSimulation.IsCircuitPythonCode(path);
             var result = python ? DebugSetup.WritePython(board.Id, path, PythonPort(board.Id))
-                : DebugSetup.Write(board.Id, board.Type, path, GdbFirstPort + place, arduinoFolder);
+                : DebugSetup.Write(board.Id, ProgramType(board), path, GdbFirstPort + place, arduinoFolder);
             DebugPythonItem.IsChecked |= python && result.Succeeded;
             Message(result.Message);
             BottomTabs.SelectedIndex = 1;
@@ -1063,7 +1064,7 @@ public partial class MainView : UserControl
             Message("Load a program first.");
             return;
         }
-        if (EspParts.IsEsp(board.Type))
+        if (EspParts.IsEsp(ProgramType(board)))
         {
             if (lastProgram.TryGetLocalPath() is { } local)
             {
@@ -1072,7 +1073,7 @@ public partial class MainView : UserControl
             return;
         }
         await using var stream = await lastProgram.OpenReadAsync();
-        if (PicoParts.IsPico(board.Type))
+        if (PicoParts.IsPico(ProgramType(board)))
         {
             using var bytes = new MemoryStream();
             await stream.CopyToAsync(bytes);
@@ -1095,7 +1096,7 @@ public partial class MainView : UserControl
             !name.EndsWith(".ihex", StringComparison.OrdinalIgnoreCase);
         if (assembly)
         {
-            var result = BoardKinds.Assemble(board.Type, text);
+            var result = BoardKinds.Assemble(ProgramType(board), text);
             foreach (var warning in result.Warnings)
             {
                 Message($"{name}: {warning}");
@@ -1207,7 +1208,7 @@ public partial class MainView : UserControl
     public IReadOnlyList<FirmwareFile> MissingFirmware()
     {
         var missing = new List<FirmwareFile>();
-        foreach (var part in Canvas.Project.Parts)
+        foreach (var part in Microcontrollers(Canvas.Project))
         {
             if (PicoParts.IsPico(part.Type))
             {
@@ -1227,6 +1228,23 @@ public partial class MainView : UserControl
             missing.AddRange(needed.Where(file => !missing.Contains(file) && null == Firmware.TryLoad(file)));
         }
         return missing;
+    }
+
+    /// <summary>A design's parts and those inside its packaged parts, which run as its own.</summary>
+    /// <param name="placed">The placed part that <paramref name="project"/> is the inside of; null for the open design.</param>
+    private static IEnumerable<PartInstance> Microcontrollers(Project project, PartInstance? placed = null)
+    {
+        foreach (var part in project.Parts)
+        {
+            string? program = null == placed ? part.Program : part.Id == project.Package?.Programmable ? placed.Program : null;
+            var runs = new PartInstance { Id = part.Id, Type = part.Type, Program = program };
+            if (project.Packages?.FirstOrDefault(design => part.Type == design.Package?.Type) is { } inside)
+            {
+                foreach (var inner in Microcontrollers(inside, runs)) yield return inner;
+                continue;
+            }
+            yield return runs;
+        }
     }
 
     private bool downloadingFirmware;
@@ -1327,7 +1345,7 @@ public partial class MainView : UserControl
         }
         foreach (var (id, avr) in simulation.Boards)
         {
-            ReportStops(id, BoardKinds.Chip(Canvas.Project.Parts.First(part => id == part.Id).Type).Name, avr.Cpu,
+            ReportStops(id, BoardKinds.Chip(simulation.Project.Part(id).Type).Name, avr.Cpu,
                 UBoardSim.Avr.AvrUndefinedOpcodes.Unmeasured != avr.Chip.UndefinedOpcodes);
         }
         foreach (var (id, every) in simulation.NanoEverys)

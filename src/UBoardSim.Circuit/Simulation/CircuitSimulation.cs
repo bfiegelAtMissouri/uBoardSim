@@ -38,7 +38,7 @@ public sealed partial class CircuitSimulation
     public const double OpenOhms = 1e12;
 
     /// <summary>An LED counts as lit at this forward current or more.</summary>
-    public const double LitAmps = 1e-3;
+    public const double LitAmps = 0.2e-3;
 
     public Project Project { get; }
 
@@ -123,15 +123,16 @@ public sealed partial class CircuitSimulation
         this.library = library;
         this.programDirectory = programDirectory;
         this.picoRom = picoRom;
-        this.binaryPrograms = binaryPrograms;
         this.espFirmware = espFirmware;
         this.debugPython = debugPython;
         this.memories = memories;
         this.serialBaud = serialBaud;
         // Packaged parts run as the parts inside them.
+        var binaries = new Dictionary<string, byte[]>(binaryPrograms ?? new Dictionary<string, byte[]>());
         Packages.PartPackages.Register(library, project);
-        project = Packages.PartPackages.Flatten(project, programs, out var allPrograms, Warnings);
+        project = Packages.PartPackages.Flatten(project, programs, out var allPrograms, binaries, Warnings);
         this.programs = allPrograms;
+        this.binaryPrograms = binaries;
         Project = project;
         Netlist = Netlist.Build(project, library);
         nodeOfNet = Netlist.Nets.Select(net => Network.AddNode(string.Join(" ", net.Pins.Take(3)))).ToArray();
@@ -596,6 +597,7 @@ public sealed partial class CircuitSimulation
                 {
                     continue;
                 }
+                if (UsbConnector == part.Type && "VBUS" == pin && !UsbCableIn(part)) volts = 0;
                 var node = NodeOf(new PinRef(part.Id, pin));
                 if (null != node.FixedVolts && volts != node.FixedVolts)
                 {

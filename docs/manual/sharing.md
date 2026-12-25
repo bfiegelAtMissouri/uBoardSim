@@ -12,6 +12,10 @@ it. **File > Make this design a part** asks for a title and the pins, and which 
 **File > Add this part to My parts** puts it in the parts list, and Save As keeps it as a `.ubpart` file for others, who use
 **File > Import a part file**.
 
+The pins are one row at first, as on a sensor module. **Place them in two rows** makes a board that straddles the breadboard's gap, as a
+Feather or a Nano does. If the board has a microcontroller for others to program, choose it under **Programs loaded for the part go to**.
+[A board of your own](own-board.md) goes through a complete one.
+
 Anyone who places the part can open the design inside, so it is also a way to show how something works.
 
 ![A part's settings](images/part-editor.png)

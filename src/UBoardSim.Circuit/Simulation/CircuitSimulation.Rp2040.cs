@@ -84,8 +84,9 @@ public sealed partial class CircuitSimulation
         return 0;
     }
 
-    /// <summary>Whether USB_DP and USB_DM reach a USB connector's D+ and D-.</summary>
-    private bool HasUsb(PartInstance chip) => Project.Parts.Any(part => UsbConnector == part.Type
+    /// <summary>Whether USB_DP and USB_DM reach the D+ and D- of a USB connector with its cable in.</summary>
+    private bool UsbPluggedIn(PartInstance chip) => Project.Parts.Any(part => UsbConnector == part.Type
+        && UsbCableIn(part)
         && Reaches(NodeOf(new PinRef(part.Id, "D+")), NodeOf(new PinRef(chip.Id, "USB_DP")), UsbSeriesOhms)
         && Reaches(NodeOf(new PinRef(part.Id, "D-")), NodeOf(new PinRef(chip.Id, "USB_DM")), UsbSeriesOhms));
 
@@ -98,7 +99,6 @@ public sealed partial class CircuitSimulation
 
         double crystal = CrystalOf(part);
         chip.CrystalHertz = (ulong)crystal;
-        bool usb = HasUsb(part);
         var flashSupply = null == flash ? null : NodeOf(new PinRef(flash.Id, "VCC"));
         var flashGround = null == flash ? null : NodeOf(new PinRef(flash.Id, "GND"));
         var openWires = null == flash ? [] : QspiWires.Where(wire => !Joined(flash, wire.Flash, part, wire.Chip)).ToList();
@@ -140,7 +140,7 @@ public sealed partial class CircuitSimulation
                 selectPullUp.Release();
             }
             chip.Flash.Connected = null != flash && 0 == openWires.Count && 2.7 <= flashSupply!.Volts - flashGround!.Volts;
-            pico.Board.Connections.UsbHost.Cable = usb && LowestUsbVolts <= usbSupply.Volts - ground.Volts;
+            pico.Board.Connections.UsbHost.Cable = UsbPluggedIn(part) && LowestUsbVolts <= usbSupply.Volts - ground.Volts;
             pico.Held = !powered || !runLevel.Level;
             UpdateBootsel();
         }
@@ -173,6 +173,7 @@ public sealed partial class CircuitSimulation
             UpdateRegulator();
         };
         UpdateRegulator();
+        UsbCableMoved += Update;
         analogUpdates.Add(() =>
         {
             Update();

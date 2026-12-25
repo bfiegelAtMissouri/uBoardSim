@@ -341,16 +341,19 @@ public sealed class AdjustableRegulator(Node input, Node adjust, Node output, bo
 }
 
 /// <summary>
-/// An N-channel enhancement MOSFET's channel. At a gate voltage, <paramref name="saturationAmps"/> gives the current in saturation and
+/// An enhancement MOSFET's channel, N or P (<paramref name="pChannel"/>, with every voltage and current reversed). At a gate voltage, <paramref name="saturationAmps"/> gives the current in saturation and
 /// <paramref name="siemens"/> the conductance at small drain voltages; between, the current follows the square law's parabola, whose
 /// slope at 0 is that conductance and whose top is that current. With D below S the two change places. The gate draws no
 /// current.
 /// </summary>
-public sealed class Mosfet(Node drain, Node gate, Node source, Func<double, double> saturationAmps, Func<double, double> siemens) : Element
+public sealed class Mosfet(Node drain, Node gate, Node source, Func<double, double> saturationAmps, Func<double, double> siemens, bool pChannel = false) : Element
 {
     /// <summary>The voltages from the solve before may differ by this much from the ones the channel was linearized at.</summary>
     private const double Tolerance = 1e-7;
 
+    private double Sign => pChannel ? -1 : 1;
+
+    /// <summary>The voltages from S at the last solve, positive for a channel that conducts.</summary>
     private double gateVolts, drainVolts;
 
     public Node Drain { get; } = drain;
@@ -362,7 +365,7 @@ public sealed class Mosfet(Node drain, Node gate, Node source, Func<double, doub
     internal override Node[] Terminals { get; } = [drain, gate, source];
 
     /// <summary>The current from D to S after the last solve, in amperes.</summary>
-    public double Amps => Current(Gate.Volts - Source.Volts, Drain.Volts - Source.Volts);
+    public double Amps => Sign * Current(Sign * (Gate.Volts - Source.Volts), Sign * (Drain.Volts - Source.Volts));
 
     private double Current(double gateToSource, double drainToSource)
     {
@@ -382,13 +385,13 @@ public sealed class Mosfet(Node drain, Node gate, Node source, Func<double, doub
         double amps = Current(gateVolts, drainVolts);
         double transconductance = (Current(gateVolts + Step, drainVolts) - Current(gateVolts - Step, drainVolts)) / (2 * Step);
         double conductance = (Current(gateVolts, drainVolts + Step) - Current(gateVolts, drainVolts - Step)) / (2 * Step);
-        return (transconductance, conductance, amps - transconductance * gateVolts - conductance * drainVolts);
+        return (transconductance, conductance, Sign * (amps - transconductance * gateVolts - conductance * drainVolts));
     }
 
     /// <summary>Takes the node voltages as the next to linearize at. Returns whether they are the ones before.</summary>
     internal bool Settle()
     {
-        double nextGate = Gate.Volts - Source.Volts, nextDrain = Drain.Volts - Source.Volts;
+        double nextGate = Sign * (Gate.Volts - Source.Volts), nextDrain = Sign * (Drain.Volts - Source.Volts);
         bool settled = Tolerance > Math.Abs(nextGate - gateVolts) && Tolerance > Math.Abs(nextDrain - drainVolts);
         // A line from saturation can point far past 0 V, where D and S change places: go no further than 0 at once.
         drainVolts = 0 > nextDrain * drainVolts ? 0 : nextDrain;
@@ -424,6 +427,7 @@ public sealed class ElectricalNetwork
         public readonly Bjt[] Bjts = elements.OfType<Bjt>().ToArray();
         public readonly DcMotor[] Motors = elements.OfType<DcMotor>().ToArray();
         public readonly AdjustableRegulator[] Regulators = elements.OfType<AdjustableRegulator>().ToArray();
+        public readonly LinearRegulator[] LinearRegulators = elements.OfType<LinearRegulator>().ToArray();
         public readonly Mosfet[] Mosfets = elements.OfType<Mosfet>().ToArray();
 
         /// <summary>Whether a capacitor can charge or a motor can change speed: time moves the island.</summary>
@@ -526,6 +530,17 @@ public sealed class ElectricalNetwork
         node.FixedVolts = volts;
         node.Volts = volts;
         islands = null;
+    }
+
+    /// <summary>Changes the voltage of a supply net while the network runs, and solves what it feeds.</summary>
+    public void MoveSupply(Node node, double volts)
+    {
+        if (node.FixedVolts is not { } before) throw new ArgumentException($"{node.Name} is not a supply net.", nameof(node));
+        if (volts == before) return;
+        node.FixedVolts = volts;
+        node.Volts = volts;
+        foreach (var element in node.Elements) Invalidate(element);
+        node.RaiseChanged();
     }
 
     /// <summary>The resistance from <paramref name="a"/> to <paramref name="b"/> through the conductances alone, with every supply,
@@ -815,6 +830,12 @@ public sealed class ElectricalNetwork
                     case AdjustableRegulator regulator:
                         StampRegulator(island, regulator);
                         break;
+                    case LinearRegulator regulator:
+                        StampRegulator(island, regulator);
+                        break;
+                    case Battery battery:
+                        Between(island, battery.Plus, battery.Minus, 1 / battery.Ohms, battery.Volts);
+                        break;
                     case Mosfet mosfet:
                     {
                         var (transconductance, siemens, amps) = mosfet.Linear();
@@ -896,6 +917,10 @@ public sealed class ElectricalNetwork
                 }
             }
             foreach (var regulator in island.Regulators)
+            {
+                consistent &= regulator.Settle();
+            }
+            foreach (var regulator in island.LinearRegulators)
             {
                 consistent &= regulator.Settle();
             }
@@ -1070,6 +1095,25 @@ public sealed class ElectricalNetwork
                 island.G[o, o] += 1 / AdjustableRegulator.DropoutOhms;
                 island.Current[o] += sign * regulator.Rail / AdjustableRegulator.DropoutOhms;
                 break;
+        }
+    }
+
+    private static void StampRegulator(Island island, LinearRegulator regulator)
+    {
+        // The current from IN to OUT, as conductances of the pins' voltages and a constant part.
+        var (inputSiemens, outputSiemens, amps) = regulator.Linear();
+        void Add(Node row, Node column, double siemens)
+        {
+            if (null == column.FixedVolts) island.G[row.Position, column.Position] += siemens;
+            else island.Current[row.Position] -= siemens * column.FixedVolts.Value;
+        }
+        foreach (var (node, sign) in new[] { (regulator.Input, 1), (regulator.Output, -1) })
+        {
+            if (null != node.FixedVolts) continue;
+            Add(node, regulator.Input, sign * inputSiemens);
+            Add(node, regulator.Output, sign * outputSiemens);
+            Add(node, regulator.Ground, -sign * (inputSiemens + outputSiemens));
+            island.Current[node.Position] -= sign * amps;
         }
     }
 

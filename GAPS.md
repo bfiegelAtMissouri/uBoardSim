@@ -1653,9 +1653,14 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     IOVDD, and its flash, crystal, and USB signals stay out of the circuit, so a logic analyzer sees none of them. Two exchanged QSPI wires make the flash
     silent; a real one could answer wrongly instead.
   - The W25Q flash answers only on an RP2040's QSPI pins, not on another microcontroller's SPI.
-- **P9. A development board as a packaged part.** A design can be saved as a part (docs/manual/sharing.md), but the part's pins are always one
-  row of header pins 0.1 in apart. A Feather, or a virtual DIP (P8), needs its pins in two rows at chosen places, and an outline. The example,
-  for a page of the manual: a Feather-shaped board of the user's own, drawn as a design and packaged.
+- **P9. A development board as a packaged part.** Built (docs/manual/own-board.md): packaged parts have pins in two rows or at any place, and
+  the example is a Feather-shaped RP2040 board with USB, a battery, and a charger. Open:
+  - The battery's charge stays as set. The MCP73831's filters (about 1 ms) and its limit on its own temperature are not modeled, nor are the AP2112K's
+    thermal shutdown and the ripple of either.
+  - The LSM6DSR's SPI, auxiliary pins, and finite state machine (C13).
+  - The bare AVR chips, the logic chips, and most linear ICs still take their supply only from a net that is a supply itself, not from one
+    behind a diode or an AP2112K.
+  - A design cannot check a circuit board: missing decoupling capacitors do nothing, and the example has none.
 - **P5. DC motor.** Built, narrowed to what it leaves out: the `dc-motor` part (docs/reference, "DC motor") is the Mabuchi
   RF-300FA-12350 "solar motor" that the Lab 8 H-bridge drives, and the `lab8-h-bridge` example builds that H-bridge.
   Its figures are the datasheet's, at the nominal 3 V: no load, 3500 r/min at 0.022 A; stall, 2.51 mN·m at 0.39 A
@@ -1822,22 +1827,21 @@ accuracy or appearance.
 
 ## Order of work
 
-What the simulator's own code still needs, first to last. Items 1 to 6 need no board that is not at hand; items 7 to 9 wait for one,
+What the simulator's own code still needs, first to last. Items 1 to 5 need no board that is not at hand; items 6 to 8 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. A development board as a packaged part (P9), with the user's Feather-shaped board as the example.
-2. The other bare chips (P8), the RP2350 first, and the W25Q flash on other chips' SPI.
-3. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
+1. The other bare chips (P8), the RP2350 first, and the W25Q flash on other chips' SPI.
+2. The Picos. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
    The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-4. The ESP32-S3: the other S3 entries.
-5. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-6. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
+3. The ESP32-S3: the other S3 entries.
+4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+5. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
    circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
-7. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
+6. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries, and D6 and B1 for that board.
-8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
-9. The SAMD21 (P6), checked on the QT Py boards.
-10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+7. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+8. The SAMD21 (P6), checked on the QT Py boards.
+9. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 

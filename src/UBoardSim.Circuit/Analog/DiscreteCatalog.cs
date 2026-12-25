@@ -4,7 +4,7 @@
 namespace UBoardSim.Circuit.Analog;
 
 /// <summary>What a discrete semiconductor is, which decides how the simulator builds it.</summary>
-public enum DiscreteKind { Diode, Zener, Npn, Pnp, Nmos, Bridge, Scr }
+public enum DiscreteKind { Diode, Zener, Npn, Pnp, Nmos, Pmos, Bridge, Scr }
 
 /// <summary>
 /// A discrete semiconductor, modeled piecewise linear from its datasheet. A diode (and a zener's forward direction)
@@ -31,9 +31,50 @@ public sealed record DiscreteSpec(string Type, string Marking, string Title, Dis
 
     public double SaturationVolts { get; init; }
 
+    /// <summary>A MOSFET's curves; null for every other part.</summary>
+    public MosfetCurves? Mosfet { get; init; }
+
     /// <summary>A part with three or more leads in a row (a transistor, MOSFET, SCR, or bridge), not two flexible
     /// leads.</summary>
     public bool IsTransistor => DiscreteKind.Diode != Kind && DiscreteKind.Zener != Kind;
+}
+
+/// <summary>
+/// A MOSFET's typical curves, with a P-channel one's voltages and currents as magnitudes: its gate threshold; its drain current in
+/// saturation and its on resistance at gate-source voltages; and its body diode.
+/// </summary>
+public sealed record MosfetCurves(double ThresholdVolts, (double GateVolts, double Amps)[] Saturation, (double GateVolts, double Ohms)[] OnResistance,
+    double BodyDiodeVolts, double BodyDiodeOhms)
+{
+    /// <summary>The square law from the threshold to the first point, then straight lines, the last of which goes on.</summary>
+    public double SaturationAmps(double gateVolts)
+    {
+        var (firstVolts, firstAmps) = Saturation[0];
+        if (firstVolts >= gateVolts)
+        {
+            double share = Math.Max(0, gateVolts - ThresholdVolts) / (firstVolts - ThresholdVolts);
+            return firstAmps * share * share;
+        }
+        int step = 1;
+        while (Saturation.Length - 1 > step && Saturation[step].GateVolts < gateVolts) ++step;
+        var (lowVolts, lowAmps) = Saturation[step - 1];
+        var (highVolts, highAmps) = Saturation[step];
+        return lowAmps + (gateVolts - lowVolts) / (highVolts - lowVolts) * (highAmps - lowAmps);
+    }
+
+    /// <summary>The channel's conductance at small drain voltages: none at the threshold, then straight lines through the typical on
+    /// resistances; past the last, it stays.</summary>
+    public double Siemens(double gateVolts)
+    {
+        double volts = ThresholdVolts, siemens = 0;
+        if (volts >= gateVolts) return 0;
+        foreach (var (nextVolts, ohms) in OnResistance)
+        {
+            if (nextVolts >= gateVolts) return siemens + (gateVolts - volts) / (nextVolts - volts) * (1 / ohms - siemens);
+            (volts, siemens) = (nextVolts, 1 / ohms);
+        }
+        return siemens;
+    }
 }
 
 /// <summary>The diodes, zeners, and transistors of the lab's cabinets that the simulator models.</summary>
@@ -116,7 +157,19 @@ public static class DiscreteCatalog
         Transistor("TIP32A", "TIP32A PNP power transistor, TO-220", true, 25, 0.7, 1, 1.2, 3, BaseCollectorEmitter),
         Transistor("TIP102", "TIP102 NPN Darlington, TO-220", false, 1000, 1.2, 10, 2.0, 3, BaseCollectorEmitter),
         Transistor("TIP120", "TIP120 NPN Darlington, TO-220", false, 1000, 1.2, 10, 2.0, 3, BaseCollectorEmitter),
-        new("2n7000", "2N7000", "2N7000 N-channel MOSFET, TO-92", DiscreteKind.Nmos, ["S", "G", "D"]),
+        new("2n7000", "2N7000", "2N7000 N-channel MOSFET, TO-92", DiscreteKind.Nmos, ["S", "G", "D"])
+        {
+            // The typical threshold; the drain current in saturation, read from onsemi's data sheet, figure 1, at a VDS of 5 V (from 8 V
+            // up the figure ends before the current levels off: the last step goes on); the typical on resistances; and the body
+            // diode, a straight line through 0.68 V at 10 mA and 0.77 V at 100 mA (figure 8; at 1 mA it gives 0.05 V too much).
+            Mosfet = new(2.1, [(3, 0.075), (4, 0.40), (5, 0.82), (6, 1.27), (7, 1.70)], [(4.5, 1.8), (10, 1.2)], 0.67, 1),
+        },
+        // Diodes Incorporated's data sheet, typical values at 25 °C: the threshold, figure 2, the on resistances, and figure 8. As a MOSFET that
+        // joins a battery to a load has it: D at the battery, S at the load, and G at the other supply.
+        new("dmg3415u", "DMG3415U", "DMG3415U P-channel MOSFET (SOT-23, virtual leads)", DiscreteKind.Pmos, ["G", "S", "D"])
+        {
+            Mosfet = new(0.55, [(1, 0.5), (1.25, 2.8), (1.5, 6.8), (2, 15.5)], [(1.8, 0.051), (2.5, 0.040), (4.5, 0.031)], 0.55, 0.08),
+        },
         // Each of the four diodes 1.0 V at 1 A, the datasheet's maximum per diode. Leads +, ~, ~, − left to right.
         new("kbp02m", "KBP02M", "KBP02M bridge rectifier, 1.5 A, 200 V", DiscreteKind.Bridge, ["+", "AC1", "AC2", "-"])
         {

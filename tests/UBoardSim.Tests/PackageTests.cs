@@ -168,4 +168,55 @@ public class PackageTests
         Assert.Equal([(0, 0), (1, 0), (2, 0)], definition.Pins.Select(pin => (pin.X, pin.Y)));
         Assert.Matches("^part-my-i2c-board-[0-9a-f]{6}$", PartPackages.NewType("My I2C board!"));
     }
+
+    [Fact(DisplayName = "Packages: pins sit in two rows numbered as a DIP's, or where they are placed; two at one place are a problem")]
+    public void PlacedPins()
+    {
+        var library = PartLibrary.Builtin();
+        var design = Divider();
+        var info = design.Package!;
+        info.Pins.Add(new PackagePin { Name = "GND2", Net = "bb.a20" });
+        Assert.True(PartPackages.IsHeader(PartPackages.Definition(design)));
+        PartPackages.PlaceInTwoRows(info, 6);
+        info.Panel = ["r1"];
+        info.PanelPlaces = new() { ["r1"] = new(0, 3) };
+        Assert.Empty(PartPackages.Problems(design, library));
+
+        var copy = Project.FromJson(design.ToJson());
+        var definition = PartPackages.Definition(copy);
+        Assert.False(PartPackages.IsHeader(definition));
+        Assert.Equal([("IN", 0, 6), ("OUT", 1, 6), ("GND", 1, 0), ("GND2", 0, 0)], definition.Pins.Select(pin => (pin.Name, pin.X, pin.Y)));
+        Assert.Equal(new GridPoint(0, 3), copy.Package!.PanelPlaces!["r1"]);
+
+        info.Pins[1].At = info.Pins[0].At;
+        Assert.Equal(["Pins IN and OUT are at one place."], PartPackages.Problems(design, library));
+        info.Pins[1].At = new(9, 6);
+        info.Programmable = "u7";
+        Assert.Equal(["Programs go to u7, which is not a part of the design."], PartPackages.Problems(design, library));
+    }
+
+    [Fact(DisplayName = "Packages: a program loaded for a placed board, HEX or UF2, goes to the microcontroller inside that takes it")]
+    public void Programmable()
+    {
+        var design = new Project
+        {
+            Package = new PackageInfo
+            {
+                Type = "part-board-000004", Title = "Board", Programmable = "chip",
+                Pins = [new PackagePin { Name = "VCC", Net = "bb.j17" }, new PackagePin { Name = "GND", Net = "bb.j18" }],
+            },
+            Firmware = new() { ["chip"] = "the maker's" },
+        };
+        design.Parts.Add(new PartInstance { Id = "bb", Type = "breadboard-830" });
+        design.Parts.Add(new PartInstance { Id = "chip", Type = BoardKinds.Atmega328p, X = 10, Y = 4 });
+        var project = Placing(design);
+        var binaries = new Dictionary<string, byte[]>();
+        PartPackages.Flatten(project, null, out var programs, binaries, []);
+        Assert.Equal("the maker's", programs["p1/chip"]);
+        Assert.Empty(binaries);
+        binaries["p1"] = [1, 2, 3];
+        PartPackages.Flatten(project, new Dictionary<string, string> { ["p1"] = "the user's" }, out programs, binaries, []);
+        Assert.Equal("the user's", programs["p1/chip"]);
+        Assert.Equal([1, 2, 3], binaries["p1/chip"]);
+    }
 }

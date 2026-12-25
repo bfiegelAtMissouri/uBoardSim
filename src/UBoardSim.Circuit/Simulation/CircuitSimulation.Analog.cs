@@ -79,8 +79,10 @@ public sealed partial class CircuitSimulation
                 progress = true;
             }
         }
+        FixBatteries();
         foreach (var part in pending)
         {
+            if (AddRegulatorBetweenNets(part)) continue;
             Warnings.Add("dc-supply" == part.Type
                 ? $"{part.Id}: connect one of the supply's terminals to GND."
                 : $"{part.Id}: the regulator's IN and GND must be connected to supplies.");
@@ -148,18 +150,22 @@ public sealed partial class CircuitSimulation
         {
             return false;
         }
-        double target = spec.RegulatorVolts, available = inVolts - groundVolts;
-        double output = 0 < target
-            ? Math.Min(target, Math.Max(0, available - spec.DropoutVolts))
-            : Math.Max(target, Math.Min(0, available + spec.DropoutVolts));
+        double target = spec.RegulatorVolts, available = inVolts - groundVolts, output = RegulatedVolts(spec, available);
         if (output != target)
         {
             Warnings.Add($"{part.Id}: the input is {available:0.##} V; the {spec.Marking} needs at least " +
                 $"{Math.Abs(target) + spec.DropoutVolts:0.##} V to regulate, so its output is {output:0.##} V.");
         }
-        FixOrWarn(part, NodeOf(new PinRef(part.Id, "OUT")), groundVolts + output, "OUT");
+        var regulated = NodeOf(new PinRef(part.Id, "OUT"));
+        if (null == regulated.FixedVolts) regulatedSupplies.Add((spec, input, ground, regulated));
+        FixOrWarn(part, regulated, groundVolts + output, "OUT");
         return true;
     }
+
+    /// <summary>The output of a regulator with <paramref name="available"/> volts from GND to IN.</summary>
+    private static double RegulatedVolts(AnalogSpec spec, double available) => 0 < spec.RegulatorVolts
+        ? Math.Min(spec.RegulatorVolts, Math.Max(0, available - spec.DropoutVolts))
+        : Math.Max(spec.RegulatorVolts, Math.Min(0, available + spec.DropoutVolts));
 
     private void FixOrWarn(PartInstance part, Node node, double volts, string pin)
     {
@@ -356,9 +362,9 @@ public sealed partial class CircuitSimulation
     private void AddDiscrete(PartInstance part, DiscreteSpec spec)
     {
         Node N(string pin) => NodeOf(new PinRef(part.Id, pin));
-        if (DiscreteKind.Nmos == spec.Kind)
+        if (null != spec.Mosfet)
         {
-            AddMosfet(part);
+            AddMosfet(part, spec);
             return;
         }
         if (DiscreteKind.Bridge == spec.Kind)
@@ -388,49 +394,17 @@ public sealed partial class CircuitSimulation
             (new PinRef(part.Id, "A"), new PinRef(part.Id, "K")));
     }
 
-    /// <summary>The 2N7000's gate threshold (typical VGS(th)) and its typical drain-source resistance at a VGS of 4.5 V
-    /// and of 10 V.</summary>
-    public const double MosfetThresholdVolts = 2.1, MosfetOhmsAt4V5 = 1.8, MosfetOhmsAt10V = 1.2;
-
-    /// <summary>The 2N7000's body diode, a straight line through its typical forward voltage at 25 °C: 0.68 V at 10 mA and
-    /// 0.77 V at 100 mA (onsemi's data sheet, figure 8; at 1 mA it gives 0.05 V too much).</summary>
-    public const double BodyDiodeVolts = 0.67, BodyDiodeOhms = 1;
-
-    /// <summary>The 2N7000's drain current in saturation at gate-source voltages, read from onsemi's data sheet, figure 1, at a VDS of
-    /// 5 V. From 8 V up the figure ends before the current levels off: the last step goes on.</summary>
-    private static readonly (double GateVolts, double Amps)[] MosfetSaturation = [(3, 0.075), (4, 0.40), (5, 0.82), (6, 1.27), (7, 1.70)];
-
-    private static double MosfetSaturationAmps(double gateVolts)
-    {
-        var (firstVolts, firstAmps) = MosfetSaturation[0];
-        if (firstVolts >= gateVolts)
-        {
-            // The square law from the threshold.
-            double share = Math.Max(0, gateVolts - MosfetThresholdVolts) / (firstVolts - MosfetThresholdVolts);
-            return firstAmps * share * share;
-        }
-        int step = Math.Max(1, Array.FindIndex(MosfetSaturation, point => gateVolts <= point.GateVolts));
-        if (MosfetSaturation[^1].GateVolts < gateVolts) step = MosfetSaturation.Length - 1;
-        var (lowVolts, lowAmps) = MosfetSaturation[step - 1];
-        var (highVolts, highAmps) = MosfetSaturation[step];
-        return lowAmps + (gateVolts - lowVolts) / (highVolts - lowVolts) * (highAmps - lowAmps);
-    }
-
-    /// <summary>The channel's conductance at small drain voltages: none at the threshold, rising in a straight line to the typical on resistance
-    /// at 4.5 V, then to its value at 10 V, where it stays.</summary>
-    private static double MosfetSiemens(double gateVolts) => gateVolts <= MosfetThresholdVolts ? 0
-        : gateVolts <= 4.5 ? (gateVolts - MosfetThresholdVolts) / (4.5 - MosfetThresholdVolts) / MosfetOhmsAt4V5
-        : gateVolts <= 10 ? 1 / MosfetOhmsAt4V5 + (gateVolts - 4.5) / 5.5 * (1 / MosfetOhmsAt10V - 1 / MosfetOhmsAt4V5)
-        : 1 / MosfetOhmsAt10V;
-
-    /// <summary>An N-channel MOSFET: its channel, with the on resistance and the saturation current of the data sheet, and its body
-    /// diode, which conducts from S to D.</summary>
-    private void AddMosfet(PartInstance part)
+    /// <summary>A MOSFET: its channel, with the on resistance and the saturation current of the data sheet, and its body diode, which
+    /// conducts from S to D (from D to S in a P-channel one).</summary>
+    private void AddMosfet(PartInstance part, DiscreteSpec spec)
     {
         Node N(string pin) => NodeOf(new PinRef(part.Id, pin));
-        var channel = Network.Add(new Mosfet(N("D"), N("G"), N("S"), MosfetSaturationAmps, MosfetSiemens));
-        var body = Network.Add(new Diode(N("S"), N("D"), BodyDiodeVolts, BodyDiodeOhms));
-        currentElements[part.Id] = (() => channel.Amps - body.Amps, (new PinRef(part.Id, "D"), new PinRef(part.Id, "S")));
+        var curves = spec.Mosfet!;
+        bool pChannel = DiscreteKind.Pmos == spec.Kind;
+        var channel = Network.Add(new Mosfet(N("D"), N("G"), N("S"), curves.SaturationAmps, curves.Siemens, pChannel));
+        var (anode, cathode) = pChannel ? (N("D"), N("S")) : (N("S"), N("D"));
+        var body = Network.Add(new Diode(anode, cathode, curves.BodyDiodeVolts, curves.BodyDiodeOhms));
+        currentElements[part.Id] = (() => channel.Amps + (pChannel ? body.Amps : -body.Amps), (new PinRef(part.Id, "D"), new PinRef(part.Id, "S")));
     }
 
     /// <summary>The C106B1's typical gate trigger current and holding current.</summary>

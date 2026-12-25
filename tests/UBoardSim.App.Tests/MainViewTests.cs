@@ -1111,6 +1111,61 @@ public class MainViewTests
         view.Stop();
     });
 
+    [Fact(DisplayName = "App: a packaged board with two rows of pins straddles a breadboard and runs the program loaded for it")]
+    public void BoardInTwoRows() => Gui.Run(window =>
+    {
+        var view = window.View;
+        // An ATmega328P that drives the LED on the board from PB5, with four pins at the board's corners.
+        Assert.True(view.ImportPart("chip board.ubpart", """
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "chip", "type": "atmega328p", "x": 10, "y": 4 },
+                { "id": "r", "type": "resistor", "x": 0, "y": 20, "legs": { "1": { "x": 0, "y": 20 }, "2": { "x": 4, "y": 20 } }, "params": { "ohms": 330 } },
+                { "id": "led", "type": "led", "x": 8, "y": 20, "legs": { "A": { "x": 8, "y": 20 }, "K": { "x": 9, "y": 20 } }, "params": { "color": "green" } }
+              ],
+              "wires": [ { "from": "chip.PB5", "to": "r.1" }, { "from": "r.2", "to": "led.A" }, { "from": "led.K", "to": "chip.GND" } ],
+              "package": {
+                "type": "part-chip-board-00000b",
+                "title": "Chip board",
+                "programmable": "chip",
+                "pins": [ { "name": "VCC", "net": "chip.VCC" }, { "name": "GND", "net": "chip.GND" }, { "name": "D13", "net": "chip.PB5" }, { "name": "D8", "net": "chip.PB0" } ],
+                "panel": [ "led" ],
+                "panelPlaces": { "led": { "x": 4, "y": 2 } }
+              }
+            }
+            """));
+        var info = view.MyParts[0].Package!;
+        info.Pins[0].At = new(0, 5);
+        info.Pins[1].At = new(9, 5);
+        info.Pins[2].At = new(9, 0);
+        info.Pins[3].At = new(0, 0);
+        var project = Project.FromJson($$"""
+            {
+              "format": 1,
+              "parts": [ { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 }, { "id": "vcc", "type": "dc-supply", "x": 70, "y": 4, "params": { "volts": 5 } },
+                { "id": "b1", "type": "{{info.Type}}", "x": 10, "y": 4 } ],
+              "wires": [ { "from": "vcc.+", "to": "b1.VCC" }, { "from": "vcc.-", "to": "b1.GND" } ]
+            }
+            """);
+        project.Packages = [view.MyParts[0]];
+        view.Show(project, "two rows.ubsim", null);
+        var canvas = view.Board;
+        Gui.Settle();
+        Assert.Empty(canvas.Nets!.UnconnectedLegs);
+        Assert.False(canvas.Nets.Connected(new PinRef("b1", "VCC"), new PinRef("b1", "D8")));
+        var board = canvas.Project.Part("b1");
+        Assert.True(view.SetProgram(board, "on.S", "sbi 0x04, 5\nsbi 0x05, 5\nloop: rjmp loop", null));
+        view.Run();
+        view.Runner!.Advance(100);
+        Assert.True(canvas.Run!.Led("b1/led")!.IsOn);
+        canvas.Select(board);
+        Gui.Settle();
+        Gui.Screenshot(window, "board-two-rows");
+        view.Stop();
+    });
+
     /// <summary>An Uno program that sends each array of bytes as one I2C write (START, the bytes, STOP) at 100 kHz,
     /// then loops.</summary>
     private static string I2cWrites(params int[][] transfers)

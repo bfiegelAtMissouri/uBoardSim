@@ -125,6 +125,23 @@ public static class ModuleCatalog
     /// <summary>What the checkbox says, on every part with switches.</summary>
     public const string BounceLabel = "Contacts bounce";
 
+    /// <summary>The note on parts made only for surface mounting.</summary>
+    private const string VirtualDipNote = "A virtual DIP: the real part is made only for surface mounting and does not fit a breadboard.";
+
+    /// <summary>What an accelerometer and gyroscope of the LSM6DS family feels.</summary>
+    private static ControlSpec[] MotionControls =>
+    [
+        Axis("ax", "Acceleration X", 0, 157, "m/s²", 2),
+        Axis("ay", "Acceleration Y", 0, 157, "m/s²", 2),
+        Axis("az", "Acceleration Z", 9.81, 157, "m/s²", 2),
+        Axis("gx", "Rotation X", 0, 2000, "°/s", 0),
+        Axis("gy", "Rotation Y", 0, 2000, "°/s", 0),
+        Axis("gz", "Rotation Z", 0, 2000, "°/s", 0),
+        Temperature(25),
+        new ControlSpec("steps", "Steps", ControlKind.Slider, 0) { Minimum = 0, Maximum = 200, Unit = "/min", Decimals = 0 },
+        new ControlSpec("", "Tap the board", ControlKind.Momentary, 0),
+    ];
+
     private static ControlSpec Temperature(double defaultValue = 22) => new("temperature", "Temperature",
         ControlKind.Slider, defaultValue) { Minimum = -40, Maximum = 85, Unit = "°C", Decimals = 1 };
 
@@ -297,10 +314,25 @@ public static class ModuleCatalog
                 Settings = new Dictionary<string, object> { [Simulation.CircuitSimulation.FlashMegabytesParam] = 4.0 },
             },
             new(Row(Simulation.CircuitSimulation.UsbConnector, "USB connector breakout, to this computer", "Power", "VBUS", "D-", "D+", "GND"),
-                [],
+                [new ControlSpec(Simulation.CircuitSimulation.PluggedInParam, "Cable plugged in", ControlKind.Toggle, 1)],
                 "A USB cable from the computer: 5 V on VBUS, and the data lines for a bare RP2040. Wire D+ to USB_DP and D- to USB_DM, each " +
                 "through a 27 Ω resistor. The RP2040 needs 3.3 V, so put a regulator (an LD1117V33) after VBUS. The Serial Monitor is then the " +
-                "RP2040's USB serial port."),
+                "RP2040's USB serial port. With the cable out, VBUS is 0 V."),
+            new(Row(Simulation.CircuitSimulation.LithiumBattery, "Lithium polymer battery, 3.7 V", "Power", "+", "-"),
+                [
+                    new ControlSpec(Simulation.CircuitSimulation.BatteryChargeParam, "Charge", ControlKind.Slider, 60) { Minimum = 0, Maximum = 100, Unit = "%" },
+                ],
+                "One cell: 4.2 V full, about 3.7 V for most of its charge, and 3.3 V empty, behind 0.15 Ω. The charge stays where you set it: a run is " +
+                "too short to change it. A real one must never be shorted, and needs a charger made for one lithium cell, such as the MCP73831."),
+            new(DipPart(Simulation.CircuitSimulation.Ap2112, "AP2112K-3.3 3.3 V low-dropout regulator (SOT-25, virtual DIP)", "Power", 3,
+                    ["VIN", "GND", "EN", "NC", null, "VOUT"], "AP2112K"),
+                [],
+                "3.3 V from 3.55 V to 6 V, up to 600 mA. EN above 1.5 V turns it on, and below 0.4 V off; open, it is off. " + VirtualDipNote),
+            new(DipPart(Simulation.CircuitSimulation.Mcp73831, "MCP73831 lithium battery charger (SOT-23-5, virtual DIP)", "Power", 3,
+                    ["STAT", "VSS", "VBAT", "VDD", null, "PROG"], "MCP73831"),
+                [],
+                "Charges one lithium cell on VBAT to 4.2 V from 5 V on VDD. A resistor from PROG to GND sets the current, 1000 V over its " +
+                "resistance: 2 kΩ gives 500 mA. STAT is low while it charges, high when it is done, and open with no battery or no supply. " + VirtualDipNote),
             new(Row("can-pal", "CAN bus transceiver (CAN Pal, TJA1051T/3)", Communication, "VCC", "GND", "RX", "TX", "SLNT", "CANH", "CANL"),
                 [new ControlSpec("termination", "120 Ω termination between CANH and CANL", ControlKind.Toggle, 1)],
                 "Adafruit's CAN Pal puts a microcontroller's CAN controller, such as an ESP32's, on a CAN bus. Give VCC the microcontroller's " +
@@ -376,19 +408,14 @@ public static class ModuleCatalog
                 "I2C address 0x77 (as Adafruit's breakout), the sensor of the Feather projects." + I2cNote),
             new(StemmaRow("lsm6dsox", "LSM6DSOX accelerometer and gyroscope", Sensors, "VIN", "GND", "SCL", "SDA", "DO", "INT1",
                     "INT2"),
-                [
-                    Axis("ax", "Acceleration X", 0, 157, "m/s²", 2),
-                    Axis("ay", "Acceleration Y", 0, 157, "m/s²", 2),
-                    Axis("az", "Acceleration Z", 9.81, 157, "m/s²", 2),
-                    Axis("gx", "Rotation X", 0, 2000, "°/s", 0),
-                    Axis("gy", "Rotation Y", 0, 2000, "°/s", 0),
-                    Axis("gz", "Rotation Z", 0, 2000, "°/s", 0),
-                    Temperature(25),
-                    new ControlSpec("steps", "Steps", ControlKind.Slider, 0) { Minimum = 0, Maximum = 200, Unit = "/min", Decimals = 0 },
-                    new ControlSpec("", "Tap the board", ControlKind.Momentary, 0),
-                ],
+                MotionControls,
                 "I2C address 0x6A (as Adafruit's breakout), or 0x6B with DO connected to 3.3 V. INT1 and INT2 show what a program " +
                 "routes to them. The step counter counts the steps set here: they do not show in the acceleration." + I2cNote),
+            new(DipPart(Simulation.CircuitSimulation.Lsm6dsr, "LSM6DSR accelerometer and gyroscope (LGA-14, virtual DIP)", Sensors, 3,
+                    ["SA0", "SDX", "SCX", "INT1", "VDDIO", "GND", "GND2", "VDD", "INT2", "OCS_AUX", "SDO_AUX", "CS", "SCL", "SDA"], "LSM6DSR"),
+                MotionControls,
+                "The LSM6DSOX's relative without its machine learning core. Give VDD and VDDIO 3.3 V, and SDA and SCL pull-ups to it. Wire CS to " +
+                "3.3 V for I2C, and SA0 to GND for address 0x6A or to 3.3 V for 0x6B. SPI and the auxiliary pins do nothing here. " + VirtualDipNote),
             new(StemmaRow("vl53l1x", "VL53L1X time-of-flight distance sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
                 [new ControlSpec("distance", "Distance to the target", ControlKind.Slider, 500)
                     { Minimum = 0, Maximum = 5000, Unit = "mm", Decimals = 0 }],

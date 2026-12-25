@@ -9,7 +9,7 @@ namespace UBoardSim.Circuit.Packages;
 /// <summary>
 /// Packaged parts: a design saved with <see cref="Project.Package"/> set, placed in other designs as one part whose
 /// header pins are the design's chosen pins. A design that places one keeps a copy of its design in
-/// <see cref="Project.Packages"/>. To run, <see cref="Flatten"/> copies each packaged part's parts and wires into the
+/// <see cref="Project.Packages"/>. Its pins are one row of header pins, or each where <see cref="PackagePin.At"/> puts it. To run, <see cref="Flatten"/> copies each packaged part's parts and wires into the
 /// design under ids that start with the part's id and a slash (pkg1/u1), wires each header pin to the pin it stands for
 /// inside, and adds the firmware the package carries.
 /// </summary>
@@ -24,14 +24,29 @@ public static class PartPackages
 
     public static bool IsPackage(PartDefinition definition) => Category == definition.Category;
 
-    /// <summary>The part a packaged design is placed as: its pins in a row of header pins, 0.1 in apart.</summary>
+    /// <summary>Whether the part's pins are in one row, as a module's header.</summary>
+    public static bool IsHeader(PartDefinition definition) => definition.Pins.All(pin => 0 == pin.Y);
+
+    /// <summary>Puts the pins in two rows <paramref name="width"/> tenths of an inch apart, numbered as a DIP's: the first half along the
+    /// lower row from left to right, the rest along the upper row from right to left.</summary>
+    public static void PlaceInTwoRows(PackageInfo info, int width)
+    {
+        int lower = (info.Pins.Count + 1) / 2;
+        for (int i = 0; info.Pins.Count > i; ++i)
+        {
+            info.Pins[i].At = lower > i ? new GridPoint(i, width) : new GridPoint(2 * lower - 1 - i, 0);
+        }
+    }
+
+    /// <summary>The part a packaged design is placed as: its pins where they are placed, the others in a row of header pins, 0.1 in apart.
+    /// </summary>
     public static PartDefinition Definition(Project design)
     {
         var info = design.Package ?? throw new ArgumentException("The design is not a packaged part.", nameof(design));
         return new PartDefinition
         {
             Type = info.Type, Title = info.Title, Category = Category,
-            Pins = info.Pins.Select((pin, i) => new PinDefinition(pin.Name, i, 0, PinContact.Leg)).ToList(),
+            Pins = info.Pins.Select((pin, i) => new PinDefinition(pin.Name, pin.At?.X ?? i, pin.At?.Y ?? 0, PinContact.Leg)).ToList(),
         };
     }
 
@@ -105,6 +120,14 @@ public static class PartPackages
                 problems.Add($"Pin {pin.Name}: {pin.Net} is not a pin of the design (name one as part.pin, such as u1.PC4 or bb.j17).");
             }
         }
+        foreach (var place in Definition(design).Pins.GroupBy(pin => (pin.X, pin.Y)).Where(place => 1 < place.Count()))
+        {
+            problems.Add($"Pins {string.Join(" and ", place.Select(pin => pin.Name))} are at one place.");
+        }
+        if (null != info.Programmable && null == design.TryPart(info.Programmable))
+        {
+            problems.Add($"Programs go to {info.Programmable}, which is not a part of the design.");
+        }
         foreach (string id in info.Panel ?? [])
         {
             if (null == design.TryPart(id))
@@ -142,6 +165,15 @@ public static class PartPackages
     public static Project Flatten(Project project, IReadOnlyDictionary<string, string>? programs,
         out Dictionary<string, string> allPrograms, List<string> warnings)
     {
+        var binaries = new Dictionary<string, byte[]>();
+        return Flatten(project, programs, out allPrograms, binaries, warnings);
+    }
+
+    /// <summary>The same, where <paramref name="binaries"/> are programs in UF2 files, by part id: one for a placed part is added for the
+    /// microcontroller inside that takes its programs (<see cref="PackageInfo.Programmable"/>).</summary>
+    public static Project Flatten(Project project, IReadOnlyDictionary<string, string>? programs, out Dictionary<string, string> allPrograms,
+        Dictionary<string, byte[]> binaries, List<string> warnings)
+    {
         allPrograms = new Dictionary<string, string>(programs ?? new Dictionary<string, string>());
         foreach (var (id, hex) in project.Firmware ?? [])
         {
@@ -166,6 +198,15 @@ public static class PartPackages
                 inner = Project.FromJson(design.ToJson());
             }
             string prefix = outer.Id + "/";
+            string? programmed = design.Package!.Programmable;
+            if (null != programmed && allPrograms.TryGetValue(outer.Id, out string? loaded))
+            {
+                innerPrograms[programmed] = loaded;
+            }
+            if (null != programmed && binaries.TryGetValue(outer.Id, out byte[]? binary))
+            {
+                binaries[prefix + programmed] = binary;
+            }
             int dx = cursor - Left(inner.Parts);
             foreach (var part in inner.Parts)
             {
@@ -173,7 +214,7 @@ public static class PartPackages
                 {
                     Id = prefix + part.Id, Type = part.Type, X = part.X + dx, Y = part.Y, Rotation = part.Rotation,
                     Legs = part.Legs?.ToDictionary(leg => leg.Key, leg => new GridPoint(leg.Value.X + dx, leg.Value.Y)),
-                    Params = part.Params,
+                    Params = part.Params, Program = programmed == part.Id ? outer.Program : null,
                 });
                 if (Simulation.BoardKinds.RunsHex(part.Type) && !innerPrograms.ContainsKey(part.Id))
                 {
@@ -184,7 +225,7 @@ public static class PartPackages
             {
                 flat.Wires.Add(new Wire { From = prefix + wire.From, To = prefix + wire.To, Color = wire.Color });
             }
-            foreach (var pin in design.Package!.Pins)
+            foreach (var pin in design.Package.Pins)
             {
                 flat.Wires.Add(new Wire { From = $"{outer.Id}.{pin.Name}", To = prefix + pin.Net });
             }

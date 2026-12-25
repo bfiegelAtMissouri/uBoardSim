@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using UBoardSim.Circuit;
 using UBoardSim.Circuit.Simulation;
 
@@ -28,5 +31,92 @@ public class VirtualDipViewTests
         Assert.Contains(texts, text => text.Contains("A virtual DIP", StringComparison.Ordinal));
         view.Board.FitToView();
         Gui.Screenshot(window, "rp2040-chip");
+    });
+
+    [Fact(DisplayName = "A board of your own: the example's board sits in the breadboard with its battery beside it, and its design opens")]
+    public void OwnBoard() => Gui.Run(window =>
+    {
+        window.Width = 1900;
+        window.Height = 800;
+        var view = window.View;
+        view.OpenExample("rp2040-feather-shaped-board");
+        Gui.Settle();
+        Assert.Empty(view.Board.Nets!.UnconnectedLegs);
+        Assert.True(view.Board.Nets.Connected(new PinRef("board", "D4"), new PinRef("r1", "1")));
+        Assert.True(view.Board.Nets.Connected(new PinRef("board", "VBAT"), new PinRef("bat", "+")));
+        Assert.True(view.Board.Nets.Connected(new PinRef("board", "GND"), new PinRef("bat", "-")));
+        view.Board.Select(view.Board.Project.Part("board"));
+        view.Board.FitToView();
+        Gui.Settle();
+        Gui.Screenshot(window, "own-board");
+        var inside = view.OpenPartDesign(view.Board.Project.Packages![0]);
+        try
+        {
+            inside.Width = 1900;
+            inside.Height = 1300;
+            Gui.Settle();
+            Assert.Empty(inside.View.Board.Nets!.UnconnectedLegs);
+            inside.View.Board.FitToView();
+            Gui.Screenshot(inside, "own-board-inside");
+        }
+        finally
+        {
+            inside.Close();
+            Gui.Settle();
+        }
+    });
+
+    [Fact(DisplayName = "A board of your own: it runs a Pico's program loaded for it; clicks on the board pull its USB cable out and hold its reset button")]
+    public void OwnBoardRuns() => Gui.Run(window =>
+    {
+        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_RP2040_ROM"), program = Environment.GetEnvironmentVariable("UBOARDSIM_PICO_SKETCH_UF2");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_RP2040_ROM does not name the boot ROM image.");
+        Assert.SkipUnless(null != program && File.Exists(program), "UBOARDSIM_PICO_SKETCH_UF2 does not name a built UF2 file.");
+        window.Width = 1900;
+        var view = window.View;
+        string folder = Path.Combine(Path.GetTempPath(), "uboardsim-firmware-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        File.Copy(rom!, Path.Combine(folder, UBoardSim.Circuit.Boards.PicoBoard.Rp2040RomName));
+        view.Firmware = new UBoardSim.Esp32.Firmware.FirmwareStore(folder, "");
+        try
+        {
+            view.OpenExample("rp2040-feather-shaped-board");
+            view.Board.FitToView();
+            Gui.Settle();
+            var board = view.Board.Project.Part("board");
+            Assert.True(view.SetUf2Program(board, "PicoCheck.ino.uf2", File.ReadAllBytes(program!), null));
+            view.Run();
+            view.Runner!.Advance(300);
+            var run = view.Board.Run!;
+            Assert.True(run.Led("board/power")!.IsOn);
+            Assert.True(run.Led("board/charge")!.IsOn);
+            Point At(double x, double y) => view.Board.TranslatePoint(view.Board.ToScreen(new Point(board.X + x, board.Y + y)), window)!.Value;
+            void Down(Point at)
+            {
+                window.MouseMove(at);
+                window.MouseDown(at, MouseButton.Left);
+                view.Runner!.Advance(20);
+            }
+            var cable = At(1.5, 3);
+            Down(cable);
+            window.MouseUp(cable, MouseButton.Left);
+            Assert.False(run.Led("board/charge")!.IsOn);
+            Assert.True(run.Led("board/power")!.IsOn);
+            Assert.Equal(3.3, run.Volts(new PinRef("board", "3V3")), 0.01);
+            // On the button's printed name.
+            var reset = At(5.5, 3.3);
+            Down(reset);
+            Assert.Equal(0, run.Volts(new PinRef("board", "RUN")), 0.01);
+            Gui.Settle();
+            Gui.Screenshot(window, "own-board-running");
+            window.MouseUp(reset, MouseButton.Left);
+            view.Runner!.Advance(20);
+            Assert.InRange(run.Volts(new PinRef("board", "RUN")), 3, 3.31);
+            view.Stop();
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
     });
 }

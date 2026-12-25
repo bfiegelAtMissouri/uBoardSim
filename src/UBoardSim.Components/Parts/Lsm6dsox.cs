@@ -4,6 +4,12 @@
 
 namespace UBoardSim.Components;
 
+/// <summary>
+/// The chips of the family that <see cref="Lsm6dsox"/> models. The LSM6DSR (data sheet DS11976 revision 2) has another WHO_AM_I and a gyroscope
+/// range of ±4000 dps, and no machine learning core.
+/// </summary>
+public enum Lsm6dsModel { Lsm6dsox, Lsm6dsr }
+
 /// <summary>How the LSM6DSOX drives an interrupt pin.</summary>
 public enum Lsm6dsoxPin
 {
@@ -125,12 +131,22 @@ public sealed partial class Lsm6dsox : II2cDevice, ISelfTimedPart
 
     /// <param name="address">0x6A, or 0x6B with SA0 high.</param>
     /// <param name="now">The time in seconds; without it, each read finds new samples.</param>
-    public Lsm6dsox(byte address = 0x6A, Func<double>? now = null)
+    /// <param name="model">The chip of the family.</param>
+    public Lsm6dsox(byte address = 0x6A, Func<double>? now = null, Lsm6dsModel model = Lsm6dsModel.Lsm6dsox)
     {
+        Model = model;
         this.now = now;
         Sa0High = 0 != (address & 1);
-        foreach (var (register, value) in ResetValues) user[register] = value;
+        SetResetValues();
         ResetEmbeddedFunctions();
+    }
+
+    public Lsm6dsModel Model { get; }
+
+    void SetResetValues()
+    {
+        foreach (var (register, value) in ResetValues) user[register] = value;
+        if (Lsm6dsModel.Lsm6dsr == Model) user[WhoAmI] = 0x6B;
     }
 
     /// <summary>The level of the SA0 pin (DO on Adafruit's breakout), the address's low bit.</summary>
@@ -217,8 +233,8 @@ public sealed partial class Lsm6dsox : II2cDevice, ISelfTimedPart
     /// (data sheet, table 52).</summary>
     int AccelerometerFullScale => (user[Ctrl1Xl] >> 2 & 3) switch { 0 => 2, 1 => Set(Ctrl8Xl, 0x02) ? 2 : 16, 2 => 4, _ => 8 };
 
-    /// <summary>The full scale in degrees per second: CTRL2_G's FS_125 (bit 1), else bits 3 and 2.</summary>
-    int GyroscopeFullScale => Set(Ctrl2G, 0x02) ? 125 : 250 << (user[Ctrl2G] >> 2 & 3);
+    /// <summary>The full scale in degrees per second: the LSM6DSR's FS_4000 (bit 0), CTRL2_G's FS_125 (bit 1), else bits 3 and 2.</summary>
+    int GyroscopeFullScale => Lsm6dsModel.Lsm6dsr == Model && Set(Ctrl2G, 0x01) ? 4000 : Set(Ctrl2G, 0x02) ? 125 : 250 << (user[Ctrl2G] >> 2 & 3);
 
     /// <summary>Takes the samples due by now.</summary>
     void Advance()
@@ -579,7 +595,7 @@ public sealed partial class Lsm6dsox : II2cDevice, ISelfTimedPart
     void ResetSoftware()
     {
         foreach (var (first, last) in SoftwareResetRegisters) Array.Clear(user, first, last - first + 1);
-        foreach (var (register, value) in ResetValues) user[register] = value;
+        SetResetValues();
         resetUntil = Time + SoftwareResetSeconds;
         SetFifoMode();
         ResetEvents();

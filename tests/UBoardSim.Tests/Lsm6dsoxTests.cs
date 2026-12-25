@@ -545,4 +545,98 @@ public class Lsm6dsoxTests
         Assert.InRange(highest, 3.2, 3.31);
         Assert.InRange(Pin(), 0, 0.1);
     }
+
+    [Fact(DisplayName = "LSM6DSR: its WHO_AM_I is 0x6B, also after a software reset, and FS_4000 gives 140 mdps per LSB")]
+    public void Lsm6dsr()
+    {
+        double time = 0;
+        var imu = new Lsm6dsox(now: () => time, model: Lsm6dsModel.Lsm6dsr) { AngularRate = (3500, 0, 0) };
+        void Write(byte register, byte value)
+        {
+            imu.Connect(false);
+            imu.Write(register);
+            imu.Write(value);
+            imu.Stop();
+        }
+        int Read(byte register)
+        {
+            imu.Connect(false);
+            imu.Write(register);
+            imu.Connect(true);
+            int value = imu.Read(false);
+            imu.Stop();
+            return value;
+        }
+        Assert.Equal(0x6B, Read(0x0F));
+        Write(0x12, 0x01);
+        time += 0.1;
+        Assert.Equal(0x6B, Read(0x0F));
+        Write(0x12, 0x44);
+        Write(0x11, 0x41);              // 104 Hz, FS_4000
+        time += 0.5;
+        imu.Update();
+        Assert.Equal(3500 / 0.140, (short)(Read(0x22) | Read(0x23) << 8), 1.0);
+    }
+
+    [Theory(DisplayName = "LSM6DSR: on a breadboard it answers on I2C with CS high, at the address SA0 gives")]
+    [InlineData("3V3", "3V3", 0x6B)]
+    [InlineData("GND2", "3V3", 0x6A)]
+    [InlineData("GND2", "GND2", 0)]
+    public void Lsm6dsrOnBreadboard(string addressPin, string select, int expected)
+    {
+        var program = UBoardSim.Avr.AvrAssembler.Assemble("""
+            ; Looks for a device at 0x6A, then at 0x6B, and leaves the address that answers in r20.
+                  ldi r16, 72
+                  sts 0xB8, r16
+                  clr r20
+                  ldi r21, 0x6A
+            next: ldi r16, 0xA4
+                  call go
+                  mov r16, r21
+                  lsl r16
+                  sts 0xBB, r16
+                  ldi r16, 0x84
+                  call go
+                  lds r17, 0xB9
+                  andi r17, 0xF8
+                  cpi r17, 0x18
+                  brne none
+                  mov r20, r21
+            none: ldi r16, 0x94
+                  sts 0xBC, r16
+                  ldi r18, 0
+            wait: dec r18
+                  brne wait
+                  inc r21
+                  cpi r21, 0x6C
+                  brne next
+                  out 0x1E, r20       ; GPIOR0
+            done: rjmp done
+            go:   sts 0xBC, r16
+            busy: lds r16, 0xBC
+                  sbrs r16, 7
+                  rjmp busy
+                  ret
+            """, UBoardSim.Avr.AvrAssembler.FlashBytes);
+        Assert.True(program.Succeeded, string.Join("\n", program.Errors));
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "uno", Type = "arduino-uno-r3", X = 0, Y = 20 });
+        project.Parts.Add(new PartInstance { Id = "imu", Type = CircuitSimulation.Lsm6dsr, X = 100, Y = 0 });
+        foreach (var (id, x) in new[] { ("up1", 200), ("up2", 300) })
+        {
+            project.Parts.Add(new PartInstance
+            {
+                Id = id, Type = "resistor", X = x, Y = 0, Legs = new() { ["1"] = new(x, 0), ["2"] = new(x + 4, 0) }, Params = new() { ["ohms"] = Project.Value(4700) },
+            });
+        }
+        foreach (var (from, to) in new[] { ("imu.VDD", "3V3"), ("imu.VDDIO", "3V3"), ("imu.GND", "GND1"), ("imu.SDA", "A4"), ("imu.SCL", "A5"), ("imu.SA0", addressPin),
+            ("imu.CS", select), ("up1.1", "3V3"), ("up1.2", "A4"), ("up2.1", "3V3"), ("up2.2", "A5") })
+        {
+            project.Wires.Add(new Wire { From = from, To = $"uno.{to}" });
+        }
+        var simulation = new CircuitSimulation(project, PartLibrary.Builtin(), programs: new Dictionary<string, string> { ["uno"] = program.ToIntelHex() });
+        simulation.PowerOn();
+        simulation.RunMilliseconds(100);
+        Assert.Equal(expected, simulation.Boards["uno"].Cpu.ReadData(0x3E));
+    }
 }

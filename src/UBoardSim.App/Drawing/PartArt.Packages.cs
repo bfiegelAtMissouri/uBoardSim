@@ -60,11 +60,43 @@ public static partial class PartArt
         {
             return null;
         }
+        if (!PartPackages.IsHeader(definition))
+        {
+            var board = BoardOutline(definition);
+            var placed = parts.Select(part => OnBoard(part, design.Package.PanelPlaces, board)).ToList();
+            return new FrontPanel(placed, board, default, board);
+        }
         var bounds = parts.Select(DesignBounds).Aggregate((a, b) => a.Union(b));
         double width = Math.Max(Math.Max(4, definition.Pins.Count), bounds.Width + 1);
         double top = -1.4 - bounds.Height - 1.4;
         var offset = new Vector(-0.1 - bounds.X, -1.4 - bounds.Height - bounds.Y);
         return new FrontPanel(parts, bounds, offset, new Rect(new Point(-0.6, top), new Point(width - 0.6, 0.4)));
+    }
+
+    /// <summary>The board of a packaged part whose pins are not in one row: a margin around them.</summary>
+    private static Rect BoardOutline(PartDefinition definition) => new(
+        new Point(definition.Pins.Min(pin => pin.X) - 0.6, definition.Pins.Min(pin => pin.Y) - 0.6),
+        new Point(definition.Pins.Max(pin => pin.X) + 0.6, definition.Pins.Max(pin => pin.Y) + 0.6));
+
+    /// <summary>A front panel's part moved from its place in the design to its place on the board, or to the board's middle.</summary>
+    private static PartInstance OnBoard(PartInstance part, Dictionary<string, GridPoint>? places, Rect board)
+    {
+        GridPoint at;
+        if (null != places && places.TryGetValue(part.Id, out var place))
+        {
+            at = place;
+        }
+        else
+        {
+            var bounds = DesignBounds(part);
+            at = new GridPoint((int)Math.Round(part.X + board.Center.X - bounds.Center.X), (int)Math.Round(part.Y + board.Center.Y - bounds.Center.Y));
+        }
+        int dx = at.X - part.X, dy = at.Y - part.Y;
+        return new PartInstance
+        {
+            Id = part.Id, Type = part.Type, X = at.X, Y = at.Y, Rotation = part.Rotation, Params = part.Params,
+            Legs = part.Legs?.ToDictionary(leg => leg.Key, leg => new GridPoint(leg.Value.X + dx, leg.Value.Y + dy)),
+        };
     }
 
     /// <summary>A part's outline in its design's coordinates.</summary>
@@ -102,18 +134,69 @@ public static partial class PartArt
 
     /// <summary>A packaged part's board: as wide as its header and its panel, tall enough for its title and panel.</summary>
     private static Rect PackageBody(PartDefinition definition) => PanelOf(definition)?.Body ??
-        new Rect(new Point(-0.6, -4.4), new Point(Math.Max(4, definition.Pins.Count) - 0.4, 0.4));
+        (!PartPackages.IsHeader(definition) ? BoardOutline(definition) : new Rect(new Point(-0.6, -4.4), new Point(Math.Max(4, definition.Pins.Count) - 0.4, 0.4)));
 
     private static void DrawPackage(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
     {
-        DrawLegs(context, definition);
         var panel = PanelOf(definition);
         var body = PackageBody(definition);
+        if (!PartPackages.IsHeader(definition))
+        {
+            DrawPackagedBoard(context, definition, body, panel);
+            DrawPanel(context, part, panel, run);
+            return;
+        }
+        DrawLegs(context, definition);
         context.DrawRectangle(PackagePurple, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.3, 0.3);
         var title = new FormattedText(definition.Title, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Sans,
             0.7, Brushes.White) { MaxTextWidth = body.Width - 0.4, MaxTextHeight = null == panel ? 2.4 : 1.0 };
         context.DrawText(title, new Point(body.X + 0.2, body.Y + 0.3));
         PinNames(context, definition, Brushes.White);
+        DrawPanel(context, part, panel, run);
+    }
+
+    /// <summary>A board with pins on two sides or more: each pin's name beside it, toward the board's middle, and the title there.</summary>
+    private static void DrawPackagedBoard(DrawingContext context, PartDefinition definition, Rect body, FrontPanel? panel)
+    {
+        context.DrawRectangle(PackagePurple, Outline, body, 0.4, 0.4);
+        foreach (var pin in definition.Pins)
+        {
+            context.DrawEllipse(Brushes.Goldenrod, null, new Point(pin.X, pin.Y), 0.32, 0.32);
+            context.DrawEllipse(PackagePurple, null, new Point(pin.X, pin.Y), 0.14, 0.14);
+            bool lower = body.Center.Y < pin.Y;
+            Vertical(context, pin.Name, new Point(pin.X - 0.2, lower ? pin.Y - 0.5 : pin.Y + 0.5), 0.36, !lower);
+        }
+        DrawTitle(context, definition, body, panel);
+    }
+
+    /// <summary>A board's title at the free place nearest its middle, in the largest letters that fit one; none where no letters do.</summary>
+    private static void DrawTitle(DrawingContext context, PartDefinition definition, Rect body, FrontPanel? panel)
+    {
+        const double Step = 0.25, NameLength = 1.3;
+        var taken = definition.Pins.Select(pin => new Rect(pin.X - 0.5, body.Center.Y < pin.Y ? pin.Y - NameLength : pin.Y - 0.5, 1, NameLength + 0.5))
+            .Concat(panel?.Parts.Select(DesignBounds) ?? []).ToList();
+        foreach (double size in new[] { 0.7, 0.6, 0.5, 0.4 })
+        {
+            var title = new FormattedText(definition.Title, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Sans, size, Brushes.White);
+            Point? best = null;
+            double nearest = double.MaxValue;
+            for (double y = body.Y + 0.1; body.Bottom - title.Height - 0.1 >= y; y += Step)
+            {
+                for (double x = body.X + 0.2; body.Right - title.Width - 0.2 >= x; x += Step)
+                {
+                    var place = new Rect(x, y, title.Width, title.Height);
+                    double away = Math.Abs(place.Center.X - body.Center.X) + Math.Abs(place.Center.Y - body.Center.Y);
+                    if (away < nearest && !taken.Any(other => other.Intersects(place))) (best, nearest) = (place.TopLeft, away);
+                }
+            }
+            if (best is not { } at) continue;
+            context.DrawText(title, at);
+            return;
+        }
+    }
+
+    private static void DrawPanel(DrawingContext context, PartInstance part, FrontPanel? panel, RunState? run)
+    {
         if (null == panel)
         {
             return;
@@ -132,6 +215,14 @@ public static partial class PartArt
                 }
                 using (context.PushTransform(PlacedMatrix(inner)))
                 {
+                    if ("text" == inner.Type)
+                    {
+                        // Printed on the board.
+                        var text = TextLabel(inner);
+                        text.SetForegroundBrush(Brushes.White);
+                        context.DrawText(text, new Point(0, 0));
+                        continue;
+                    }
                     Draw(context, shown, innerDefinition, run);
                 }
             }

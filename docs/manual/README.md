@@ -19,6 +19,7 @@ New here? Read [Install](install.md) and [Quick start](quick-start.md). Ten minu
 | [Wi-Fi and Bluetooth](wireless.md) | Boards that talk to one another, to the internet, and to your phone |
 | [Measuring](measuring.md) | The meter and the logic analyzer |
 | [Debugging](debugging.md) | Breakpoints in VS Code and the Arduino IDE |
+| [A board of your own](own-board.md) | A microcontroller board, from bare chips to a part in the parts list |
 | [Sharing and teaching](sharing.md) | Making your own parts, links that open a design, and exercise files |
 | [Troubleshooting](troubleshooting.md) | What to check when something does not work |
 

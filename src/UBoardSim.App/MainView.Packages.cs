@@ -221,21 +221,27 @@ public partial class MainView
         TextSetting("Description", info.Description ?? "", editing, true,
             text => info.Description = 0 == text.Length ? null : text);
 
-        PropertiesPanel.Children.Add(new TextBlock { Text = "Pins, in order along the header", FontWeight = FontWeight.SemiBold });
+        PropertiesPanel.Children.Add(new TextBlock { Text = "Pins, in order", FontWeight = FontWeight.SemiBold });
         Note("Each pin stands for a pin of the design, written as part.pin, as the status bar names it under the mouse " +
-            "(u1.PC4, bb.j17).");
+            "(u1.PC4, bb.j17). Without a place, the pins are one row, as a module's header. A place is a distance across and down in holes, such as " +
+            "3, 6, from the part's upper left pin.");
         for (int i = 0; info.Pins.Count > i; ++i)
         {
             var pin = info.Pins[i];
-            var name = new TextBox { Text = pin.Name, PlaceholderText = "Name", IsEnabled = editing, Width = 70 };
-            var net = new TextBox { Text = pin.Net, PlaceholderText = "part.pin", IsEnabled = editing, Width = 100 };
+            var name = new TextBox { Text = pin.Name, PlaceholderText = "Name", IsEnabled = editing, Width = 58 };
+            var net = new TextBox { Text = pin.Net, PlaceholderText = "part.pin", IsEnabled = editing, Width = 86 };
+            var at = new TextBox { Text = PlaceText(pin.At), PlaceholderText = "place", IsEnabled = editing, Width = 58 };
+            at.LostFocus += (_, _) =>
+            {
+                if (at.Text != PlaceText(pin.At)) ChangePart(() => pin.At = ParsePlace(at.Text), true);
+            };
             var remove = new Button { Content = "×", IsEnabled = editing };
             name.LostFocus += (_, _) => ChangePart(() => pin.Name = (name.Text ?? "").Trim());
             net.LostFocus += (_, _) => ChangePart(() => pin.Net = (net.Text ?? "").Trim());
             remove.Click += (_, _) => ChangePart(() => info.Pins.Remove(pin), true);
             PropertiesPanel.Children.Add(new StackPanel
             {
-                Orientation = Orientation.Horizontal, Spacing = 4, Children = { name, net, remove },
+                Orientation = Orientation.Horizontal, Spacing = 4, Children = { name, net, at, remove },
             });
         }
         var add = new Button { Content = "Add a pin", IsEnabled = editing };
@@ -244,6 +250,31 @@ public partial class MainView
             Name = $"P{info.Pins.Count + 1}", Net = "",
         }), true);
         PropertiesPanel.Children.Add(add);
+        var apart = new TextBox { Text = "6", IsEnabled = editing, Width = 50 };
+        var twoRows = new Button { Content = "Place them in two rows", IsEnabled = editing && 1 < info.Pins.Count };
+        twoRows.Click += (_, _) =>
+        {
+            if (int.TryParse(apart.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int width) && width is >= 3 and <= 40)
+            {
+                ChangePart(() => PartPackages.PlaceInTwoRows(info, width), true);
+            }
+        };
+        PropertiesPanel.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 4,
+            Children = { twoRows, apart },
+        });
+        Note("The number is how many holes apart the rows are. They are numbered as a chip's: the first half of the list along the lower row, the rest " +
+            "back along the upper one.");
+
+        var controllers = Canvas.Project.Parts.Where(inner => Programmable(inner.Type)).Select(inner => inner.Id).ToList();
+        if (0 < controllers.Count)
+        {
+            const string none = "none: it keeps its firmware";
+            var target = new ComboBox { ItemsSource = controllers.Prepend(none).ToList(), SelectedItem = info.Programmable ?? none, IsEnabled = editing };
+            target.SelectionChanged += (_, _) => ChangePart(() => info.Programmable = none == target.SelectedItem as string ? null : target.SelectedItem as string);
+            Field("Programs loaded for the part go to", target);
+        }
 
         PropertiesPanel.Children.Add(new TextBlock { Text = "Front panel", FontWeight = FontWeight.SemiBold });
         Note("The parts checked here show on the placed part, as they are arranged here, and work while the design " +
@@ -269,6 +300,23 @@ public partial class MainView
                 }
             });
             PropertiesPanel.Children.Add(check);
+            if (info.Pins.Any(pin => null != pin.At) && true == info.Panel?.Contains(inner.Id))
+            {
+                GridPoint? now = null != info.PanelPlaces && info.PanelPlaces.TryGetValue(inner.Id, out var place) ? place : null;
+                var at = new TextBox { Text = PlaceText(now), PlaceholderText = "middle", IsEnabled = editing };
+                at.LostFocus += (_, _) =>
+                {
+                    if (at.Text == PlaceText(now)) return;
+                    ChangePart(() =>
+                    {
+                        info.PanelPlaces ??= [];
+                        info.PanelPlaces.Remove(inner.Id);
+                        if (ParsePlace(at.Text) is { } moved) info.PanelPlaces[inner.Id] = moved;
+                        if (0 == info.PanelPlaces.Count) info.PanelPlaces = null;
+                    }, true);
+                };
+                Field($"{inner.Id}'s place on the board", at);
+            }
         }
 
         FileList(info, editing, true);
@@ -278,6 +326,24 @@ public partial class MainView
         }
         Note("File > Add this part to My parts puts it in the parts list, with its microcontrollers' programs. Save As " +
             "keeps it as a .ubpart file to share.");
+    }
+
+    private static string PlaceText(GridPoint? place) => place is { } at ? $"{at.X}, {at.Y}" : "";
+
+    /// <summary>A place from text such as "3, 6"; null if it is not one.</summary>
+    private static GridPoint? ParsePlace(string? text)
+    {
+        var numbers = (text ?? "").Split(',', StringSplitOptions.TrimEntries);
+        return 2 == numbers.Length && int.TryParse(numbers[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int x)
+            && int.TryParse(numbers[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int y) ? new GridPoint(x, y) : null;
+    }
+
+    /// <summary>The type of the microcontroller that runs a part's program: its own, or that of a packaged board's microcontroller which
+    /// takes the programs.</summary>
+    private string ProgramType(PartInstance part)
+    {
+        var design = Canvas.Project.Packages?.FirstOrDefault(other => part.Type == other.Package?.Type);
+        return design?.Package?.Programmable is { } id && design.TryPart(id) is { } inner ? inner.Type : part.Type;
     }
 
     /// <summary>A text box for one of the part's settings, applied when it loses focus (or on Enter, on one line).</summary>
@@ -456,6 +522,16 @@ public partial class MainView
         {
             Text = string.Join("\n", info.Pins.Select(pin => $"{pin.Name}: {pin.Net}")), TextWrapping = TextWrapping.Wrap,
         });
+        if (null != info.Programmable)
+        {
+            Field("Program", new TextBlock
+            {
+                Text = programNames.TryGetValue(part.Id, out string? program) ? program : "No program", TextWrapping = TextWrapping.Wrap,
+            });
+            var load = new Button { Content = "Load program..." };
+            load.Click += OnLoadProgram;
+            PropertiesPanel.Children.Add(load);
+        }
         var open = new Button { Content = "Open its design" };
         open.Click += (_, _) => OpenPartDesign(design);
         PropertiesPanel.Children.Add(open);
