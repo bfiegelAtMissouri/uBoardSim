@@ -19,7 +19,11 @@ public sealed class Xosc(ulong crystalHertz = Xosc.CrystalHz) : IRpDevice
     /// <summary>The oscillator's output.</summary>
     public ulong Hertz => Enabled ? crystalHertz : 0;
 
-    public void Reset() => registers.Reset();
+    public void Reset()
+    {
+        registers.Reset();
+        ++Changes;
+    }
 
     public uint Read(uint offset) => offset switch
     {
@@ -28,7 +32,14 @@ public sealed class Xosc(ulong crystalHertz = Xosc.CrystalHz) : IRpDevice
         _ => registers.Read(offset),
     };
 
-    public void Write(uint offset, uint value) => registers.Write(offset, value);
+    /// <summary>Counts the writes, any of which may change the output's frequency.</summary>
+    public uint Changes { get; private set; }
+
+    public void Write(uint offset, uint value)
+    {
+        registers.Write(offset, value);
+        ++Changes;
+    }
 }
 
 /// <summary>
@@ -50,6 +61,7 @@ public sealed class Rosc : IRpDevice
         registers.Reset();
         registers[0x00] = 0x00FA_BAA0;
         registers[0x14] = 0xAA00 + ResetDivisor;
+        ++Changes;
     }
 
     public bool Enabled => 0xD1E != ((registers[0x00] >> 12) & 0xFFF);
@@ -75,7 +87,14 @@ public sealed class Rosc : IRpDevice
         _ => registers.Read(offset),
     };
 
-    public void Write(uint offset, uint value) => registers.Write(offset, value);
+    /// <summary>Counts the writes, any of which may change the output's frequency.</summary>
+    public uint Changes { get; private set; }
+
+    public void Write(uint offset, uint value)
+    {
+        registers.Write(offset, value);
+        ++Changes;
+    }
 }
 
 /// <summary>A PLL: locked whenever it is powered, with output reference / REFDIV * FBDIV / (POSTDIV1 * POSTDIV2).
@@ -84,7 +103,11 @@ public sealed class Pll : IRpDevice
 {
     readonly RegisterBlock registers = new(RegisterTables.Pll);
 
-    public void Reset() => registers.Reset();
+    public void Reset()
+    {
+        registers.Reset();
+        ++Changes;
+    }
 
     bool Powered => 0 == (registers[0x04] & 0x21);
 
@@ -107,7 +130,14 @@ public sealed class Pll : IRpDevice
         _ => registers.Read(offset),
     };
 
-    public void Write(uint offset, uint value) => registers.Write(offset, value);
+    /// <summary>Counts the writes, any of which may change the output's frequency.</summary>
+    public uint Changes { get; private set; }
+
+    public void Write(uint offset, uint value)
+    {
+        registers.Write(offset, value);
+        ++Changes;
+    }
 }
 
 /// <summary>
@@ -118,16 +148,82 @@ public sealed class Pll : IRpDevice
 /// </summary>
 public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDevice
 {
+    // The frequencies that every round asks for, worked out again after a write to a clock's register.
+    uint changes, computedFor = uint.MaxValue;
+    ulong referenceHz, systemHz, peripheralHz, adcHz, hstxHz;
+
+    void Refresh()
+    {
+        uint now = changes + xosc.Changes + rosc.Changes + pllSys.Changes + pllUsb.Changes;
+        if (now == computedFor) return;
+        computedFor = now;
+        (referenceHz, systemHz, peripheralHz, adcHz, hstxHz) = (ReferenceHzNow, SystemHzNow, PeripheralHzNow, AdcHzNow, HstxHzNow);
+    }
+
+    /// <summary>clk_ref's frequency.</summary>
+    public ulong ReferenceHz
+    {
+        get
+        {
+            Refresh();
+            return referenceHz;
+        }
+    }
+
+    /// <summary>clk_sys's frequency.</summary>
+    public ulong SystemHz
+    {
+        get
+        {
+            Refresh();
+            return systemHz;
+        }
+    }
+
+    /// <summary>clk_peri's frequency.</summary>
+    public ulong PeripheralHz
+    {
+        get
+        {
+            Refresh();
+            return peripheralHz;
+        }
+    }
+
+    /// <summary>clk_adc's frequency.</summary>
+    public ulong AdcHz
+    {
+        get
+        {
+            Refresh();
+            return adcHz;
+        }
+    }
+
+    /// <summary>clk_hstx's frequency.</summary>
+    public ulong HstxHz
+    {
+        get
+        {
+            Refresh();
+            return hstxHz;
+        }
+    }
+
     public const ulong LowPowerOscillatorHz = 32_768;
     readonly RegisterBlock registers = new(RegisterTables.Clocks);
 
-    public void Reset() => registers.Reset();
+    public void Reset()
+    {
+        registers.Reset();
+        ++changes;
+    }
 
     ulong XoscHz => xosc.Hertz;
 
     /// <summary>clk_ref: ROSC, the auxiliary source (PLL_USB), XOSC, or the low-power oscillator, over an 8-bit
     /// divisor.</summary>
-    public ulong ReferenceHz
+    ulong ReferenceHzNow
     {
         get
         {
@@ -146,12 +242,12 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
 
     /// <summary>clk_sys: clk_ref or the auxiliary source (PLL_SYS, PLL_USB, ROSC, or XOSC), over a 16.16 divisor.
     /// </summary>
-    public ulong SystemHz
+    ulong SystemHzNow
     {
         get
         {
             uint ctrl = registers[0x3C];
-            ulong source = 0 == (ctrl & 1) ? ReferenceHz : ((ctrl >> 5) & 7) switch
+            ulong source = 0 == (ctrl & 1) ? ReferenceHzNow : ((ctrl >> 5) & 7) switch
             {
                 0 => pllSys.OutputHz(XoscHz),
                 1 => pllUsb.OutputHz(XoscHz),
@@ -173,17 +269,17 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
         if (0 == (ctrl & (1u << 11)) || 0 != (ctrl & (1u << 10))) return 0;
         uint aux = (ctrl >> 5) & 7;
         ulong source = peripheral
-            ? aux switch { 0 => SystemHz, 1 => pllSys.OutputHz(XoscHz), 2 => pllUsb.OutputHz(XoscHz), 3 => rosc.OutputHz, 4 => XoscHz, _ => 0 }
+            ? aux switch { 0 => SystemHzNow, 1 => pllSys.OutputHz(XoscHz), 2 => pllUsb.OutputHz(XoscHz), 3 => rosc.OutputHz, 4 => XoscHz, _ => 0 }
             : aux switch { 0 => pllUsb.OutputHz(XoscHz), 1 => pllSys.OutputHz(XoscHz), 2 => rosc.OutputHz, 3 => XoscHz, _ => 0 };
         uint divisor = (registers[ctrlOffset + 4] >> 16) & ((1u << (int)divisorBits) - 1);
         return source / (0 == divisor ? 1u << (int)divisorBits : divisor);
     }
 
-    public ulong PeripheralHz => AuxiliaryHz(0x48, 2, true);
+    ulong PeripheralHzNow => AuxiliaryHz(0x48, 2, true);
 
     /// <summary>clk_hstx: CLK_HSTX_CTRL's AUXSRC (clk_sys, pll_sys, pll_usb, or a GPIN input, taken as stopped) and
     /// CLK_HSTX_DIV's 2-bit integer divisor (0 dividing by 4).</summary>
-    public ulong HstxHz
+    ulong HstxHzNow
     {
         get
         {
@@ -191,14 +287,14 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
             if (0 == (ctrl & (1u << 11)) || 0 != (ctrl & (1u << 10))) return 0;
             ulong source = ((ctrl >> 5) & 7) switch
             {
-                0 => SystemHz, 1 => pllSys.OutputHz(XoscHz), 2 => pllUsb.OutputHz(XoscHz), _ => 0,
+                0 => SystemHzNow, 1 => pllSys.OutputHz(XoscHz), 2 => pllUsb.OutputHz(XoscHz), _ => 0,
             };
             uint divisor = (registers[0x58] >> 16) & 3;
             return source / (0 == divisor ? 4u : divisor);
         }
     }
     public ulong UsbHz => AuxiliaryHz(0x60, 4, false);
-    public ulong AdcHz => AuxiliaryHz(0x6C, 4, false);
+    ulong AdcHzNow => AuxiliaryHz(0x6C, 4, false);
 
     public uint Read(uint offset)
     {
@@ -227,17 +323,21 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
         3 => rosc.OutputHz,
         4 => rosc.OutputHz,
         5 => XoscHz,
-        8 => ReferenceHz,
-        9 => SystemHz,
-        10 => PeripheralHz,
+        8 => ReferenceHzNow,
+        9 => SystemHzNow,
+        10 => PeripheralHzNow,
         11 => UsbHz,
-        12 => AdcHz,
+        12 => AdcHzNow,
         13 => AuxiliaryHz(0x54, 2, true),
         14 => LowPowerOscillatorHz,
         _ => 0,
     };
 
-    public void Write(uint offset, uint value) => registers.Write(offset, value);
+    public void Write(uint offset, uint value)
+    {
+        registers.Write(offset, value);
+        ++changes;
+    }
 }
 
 /// <summary>The reset controller: a block is out of reset (RESET_DONE) as soon as its RESET bit is cleared.</summary>

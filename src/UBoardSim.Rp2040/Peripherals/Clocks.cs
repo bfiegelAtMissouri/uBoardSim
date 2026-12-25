@@ -28,10 +28,14 @@ public sealed class Xosc(ulong crystalHertz = Xosc.CrystalHz) : IRpDevice
         _ => registers[offset],
     };
 
+    /// <summary>Counts the writes, any of which may change the output's frequency.</summary>
+    public uint Changes { get; private set; }
+
     public void Write(uint offset, uint value)
     {
         registers[offset] = value;
         if (0x00 == offset) Enabled = 0xD1E != ((value >> 12) & 0xFFF);
+        ++Changes;
     }
 }
 
@@ -94,7 +98,14 @@ public sealed class Rosc : IRpDevice
 
     long randomCount;
 
-    public void Write(uint offset, uint value) => registers[offset] = value;
+    /// <summary>Counts the writes, any of which may change the output's frequency.</summary>
+    public uint Changes { get; private set; }
+
+    public void Write(uint offset, uint value)
+    {
+        registers[offset] = value;
+        ++Changes;
+    }
 }
 
 /// <summary>A PLL: locked whenever it is powered, with output reference / REFDIV * FBDIV / (POSTDIV1 * POSTDIV2).
@@ -124,7 +135,14 @@ public sealed class Pll : IRpDevice
         _ => registers[offset],
     };
 
-    public void Write(uint offset, uint value) => registers[offset] = 0x00 == offset ? value & 0x13F : value;
+    /// <summary>Counts the writes, any of which may change the output's frequency.</summary>
+    public uint Changes { get; private set; }
+
+    public void Write(uint offset, uint value)
+    {
+        registers[offset] = 0x00 == offset ? value & 0x13F : value;
+        ++Changes;
+    }
 }
 
 /// <summary>
@@ -134,6 +152,68 @@ public sealed class Pll : IRpDevice
 /// </summary>
 public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDevice
 {
+    // The frequencies that every round asks for, worked out again after a write to a clock's register.
+    uint changes, computedFor = uint.MaxValue;
+    ulong refHz, sysHz, periHz, adcHz, rtcHz;
+
+    void Refresh()
+    {
+        uint now = changes + xosc.Changes + rosc.Changes + pllSys.Changes + pllUsb.Changes;
+        if (now == computedFor) return;
+        computedFor = now;
+        (refHz, sysHz, periHz, adcHz, rtcHz) = (RefHzNow, SysHzNow, PeriHzNow, AdcHzNow, RtcHzNow);
+    }
+
+    /// <summary>clk_ref's frequency.</summary>
+    public ulong RefHz
+    {
+        get
+        {
+            Refresh();
+            return refHz;
+        }
+    }
+
+    /// <summary>clk_sys's frequency.</summary>
+    public ulong SysHz
+    {
+        get
+        {
+            Refresh();
+            return sysHz;
+        }
+    }
+
+    /// <summary>clk_peri's frequency.</summary>
+    public ulong PeriHz
+    {
+        get
+        {
+            Refresh();
+            return periHz;
+        }
+    }
+
+    /// <summary>clk_adc's frequency.</summary>
+    public ulong AdcHz
+    {
+        get
+        {
+            Refresh();
+            return adcHz;
+        }
+    }
+
+    /// <summary>clk_rtc's frequency.</summary>
+    public ulong RtcHz
+    {
+        get
+        {
+            Refresh();
+            return rtcHz;
+        }
+    }
+
     readonly RegisterMemory registers = new((0x34, 0x100), (0x40, 0x100), (0x58, 0x100), (0x64, 0x100), (0x70, 0x100),
         (0x80, 0), (0x84, 0), (0x88, 0x1FF_FFFF), (0x8C, 1), (0x90, 8), (0xA0, 0xFFFF_FFFF), (0xA4, 0x7FFF),
         (0xA8, 0xFFFF_FFFF), (0xAC, 0x7FFF));
@@ -145,7 +225,7 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
 
     ulong PllUsbHz => pllUsb.OutputHz(XoscHz);
 
-    public ulong RefHz
+    ulong RefHzNow
     {
         get
         {
@@ -161,12 +241,12 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
         }
     }
 
-    public ulong SysHz
+    ulong SysHzNow
     {
         get
         {
             uint ctrl = registers[0x3C];
-            ulong source = 0 == (ctrl & 1) ? RefHz : ((ctrl >> 5) & 7) switch
+            ulong source = 0 == (ctrl & 1) ? RefHzNow : ((ctrl >> 5) & 7) switch
             {
                 0 => PllSysHz,
                 1 => PllUsbHz,
@@ -182,7 +262,7 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
         }
     }
 
-    public ulong PeriHz
+    ulong PeriHzNow
     {
         get
         {
@@ -190,7 +270,7 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
             if (0 == (ctrl & (1u << 11))) return 0;
             return ((ctrl >> 5) & 7) switch
             {
-                0 => SysHz,
+                0 => SysHzNow,
                 1 => PllSysHz,
                 2 => PllUsbHz,
                 3 => rosc.OutputHz,
@@ -202,9 +282,9 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
 
     public ulong UsbHz => AuxiliaryHz(0x54, 0x58, false);
 
-    public ulong AdcHz => AuxiliaryHz(0x60, 0x64, false);
+    ulong AdcHzNow => AuxiliaryHz(0x60, 0x64, false);
 
-    public ulong RtcHz => AuxiliaryHz(0x6C, 0x70, true);
+    ulong RtcHzNow => AuxiliaryHz(0x6C, 0x70, true);
 
     /// <summary>clk_usb, clk_adc, or clk_rtc: ENABLE (bit 11), AUXSRC (bits 5 to 7: pll_usb, pll_sys, rosc, xosc),
     /// and the divider (clk_rtc's with a fraction).</summary>
@@ -226,9 +306,9 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
         2 => PllUsbHz,
         3 or 4 => rosc.OutputHz,
         5 => XoscHz,
-        8 => RefHz,
-        9 => SysHz,
-        10 => PeriHz,
+        8 => RefHzNow,
+        9 => SysHzNow,
+        10 => PeriHzNow,
         11 => AuxiliaryHz(0x54, 0x58, false),
         12 => AuxiliaryHz(0x60, 0x64, false),
         13 => AuxiliaryHz(0x6C, 0x70, true),
@@ -250,6 +330,7 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
 
     public void Write(uint offset, uint value)
     {
+        ++changes;
         registers[offset] = value;
         // FC0_SRC starts a count: RESULT holds kHz in bits 5 to 29 and a fraction in 0 to 4.
         if (0x94 == offset)

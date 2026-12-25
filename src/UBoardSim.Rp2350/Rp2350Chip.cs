@@ -716,11 +716,17 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
                 continue;
             }
             if (debugging && Execution.HaltBefore(c, riscV[c] ? RiscVCores[c].Pc : Cores[c].Pc)) break;
-            eventCycle = turnCycles = used[c];
-            stepping = true;
-            used[c] += riscV[c] ? RiscVCores[c].Step() : Cores[c].Step();
-            stepping = false;
-            lastInstructionEnd = SystemCycles + (ulong)used[c];
+            // While the other core sleeps on to the end of the turn, nothing else is to be looked at between instructions.
+            bool undisturbed = !debugging && sleeps0 != sleeps1 && CyclesToSysTick(1 - c) > Quantum - used[1 - c];
+            do
+            {
+                eventCycle = turnCycles = used[c];
+                stepping = true;
+                used[c] += riscV[c] ? RiscVCores[c].Step() : Cores[c].Step();
+                stepping = false;
+                lastInstructionEnd = SystemCycles + (ulong)used[c];
+            }
+            while (undisturbed && Quantum > used[c] && !Bus.InterruptsDirty && !Sleeps(c) && Sleeps(1 - c));
             if (!debugging) continue;
             Execution.AfterStep(c);
             if (Execution.Halted) break;

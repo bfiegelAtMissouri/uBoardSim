@@ -368,16 +368,12 @@ public sealed partial class CortexM33
         }
     }
 
-    bool anyPending;
-
     /// <summary>The highest-priority pending and enabled exception, or 0.</summary>
     int PendingException()
     {
         int best = 0, bestPriority = int.MaxValue;
-        anyPending = false;
         for (int e = pending.Next(1); 0 <= e; e = pending.Next(e + 1))
         {
-            anyPending = true;
             if (!Enabled(e)) continue;
             int p = Priority(e);
             if (p < bestPriority)
@@ -431,7 +427,8 @@ public sealed partial class CortexM33
         if (mayHavePending)
         {
             int exception = PendingException();
-            mayHavePending = anyPending;
+            // What enables an exception that is pending sets it again.
+            mayHavePending = 0 != exception;
             if (0 != exception && GroupPriorityOf(exception) < ExecutionPriority)
             {
                 ForgetPairing();

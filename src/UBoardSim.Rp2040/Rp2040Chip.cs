@@ -549,14 +549,21 @@ public sealed class Rp2040Chip : IArmDebugTarget
                 continue;
             }
             if (debugging && Execution.HaltBefore(c, core.Pc)) break;
-            eventCycle = used[c];
+            // While the other core sleeps on to the end of the turn, nothing else is to be looked at between instructions.
+            var otherCore = 0 == c ? core1 : core0;
+            bool undisturbed = !debugging && sleeps0 != sleeps1 && otherCore.CyclesToSysTick > Quantum - used[1 - c];
             runningCore = c;
-            instructionStart = SystemCycles + (ulong)used[c];
-            bus.InstructionCycle = instructionStart;
-            stepping = true;
-            used[c] += core.Step();
-            stepping = false;
-            lastInstructionEnd = SystemCycles + (ulong)used[c];
+            do
+            {
+                eventCycle = used[c];
+                instructionStart = SystemCycles + (ulong)used[c];
+                bus.InstructionCycle = instructionStart;
+                stepping = true;
+                used[c] += core.Step();
+                stepping = false;
+                lastInstructionEnd = SystemCycles + (ulong)used[c];
+            }
+            while (undisturbed && Quantum > used[c] && !Bus.InterruptsDirty && !core.Sleeping && otherCore.Asleep);
             if (!debugging) continue;
             Execution.AfterStep(c);
             if (Execution.Halted) break;
