@@ -56,7 +56,7 @@ Messages says what is missing if the part cannot be added yet. To pass the board
 
 The **Finished board** tab, beside Breadboard and Schematic, shows the board as others will place it. The dots are breadboard holes.
 
-- **Move a part or a pin:** drag it, or click a part and press the arrow keys. It moves a hole at a time.
+- **Move a part or a pin:** drag it, or click a part and press the arrow keys. A part moves half a hole at a time, to center it on any board, and a pin from hole to hole.
 - **Turn a part:** click it and press **R**. A connector should face the board's edge. A part with wire legs, such as an LED, lies as it does in the design.
 - **Take a part off the front:** click it and press **Delete**. It stays in the design.
 - **Set the board's size:** drag the blue squares, or type the width and height on the right, in holes, in inches (`2 in`), or in millimeters (`50.8 mm`). A Feather
@@ -81,8 +81,8 @@ on their computer. An attached program does not run by itself: they save a copy,
    `.ubsim` or `.ubpart` file, opening that does the same.)
 2. Change the design. Click an empty place on the breadboard to see the part's own settings: title, pins, and front panel.
 3. Raise the **Version** by one, and choose **File > Add this part to My parts**. New placements use the new version.
-4. A design that already has the part keeps the version it was made with. Stop it, click the part, and press **Use version 2 from My parts** (or
-   whatever the new number is). The button is there only when the version numbers differ.
+4. A design that already has the part keeps the one it was made with. Stop it, click the part, and press **Use version 2 from My parts** (or whatever the new
+   number is). If you did not raise the version, the button says **Use the changed one from My parts**.
 
 ## What it does not prove
 

@@ -13,12 +13,12 @@ using UBoardSim.Circuit.Packages;
 namespace UBoardSim.App.Drawing;
 
 /// <summary>
-/// The board that a design becomes as a part, to arrange by hand: parts of the front panel and pins are dragged to their places, a hole at a
-/// time, and the board's edges to its size. A module with one row of pins becomes a board of its own size with the first change.
+/// The board that a design becomes as a part, to arrange by hand: parts of the front panel are dragged to their places, half a hole
+/// at a time, pins from hole to hole, and the board's edges to its size. A module with one row of pins becomes a board of its own size with the first change.
 /// </summary>
 public sealed class FinishedBoardCanvas : Control, ICustomHitTest
 {
-    private const double PinRadius = 0.45, HandleRadius = 0.45, EdgeStep = 0.5, PinMargin = 0.5;
+    private const double PinRadius = 0.45, HandleRadius = 0.45, Step = 0.5, PinMargin = 0.5;
 
     private enum Gesture { None, Part, Pin, Size }
 
@@ -29,6 +29,7 @@ public sealed class FinishedBoardCanvas : Control, ICustomHitTest
     private Gesture gesture;
     private Point pressed;
     private GridPoint origin;
+    private BoardPoint partOrigin;
     private PackageBoard startBoard = new(0, 0, 0, 0);
     private (int X, int Y) handle;
     private PackagePin? pin;
@@ -74,7 +75,7 @@ public sealed class FinishedBoardCanvas : Control, ICustomHitTest
 
     /// <summary>Where a front panel's part is drawn.</summary>
     public Rect PlaceOf(string id) => null != design && PartArt.FinishedPanel(design) is { } panel && panel.Parts.FirstOrDefault(part => id == part.Id) is { } part
-        ? PartArt.DesignBounds(part).Translate(panel.Offset) : default;
+        ? panel.BoundsOf(part).Translate(panel.Offset) : default;
 
     // The view fits the board and what lies beside it, and holds still while something is dragged.
     private void Fit()
@@ -163,7 +164,7 @@ public sealed class FinishedBoardCanvas : Control, ICustomHitTest
             if (Editable)
             {
                 gesture = Gesture.Part;
-                origin = PartPlace(part.Id);
+                partOrigin = PartPlace(part.Id);
             }
         }
         else
@@ -195,10 +196,9 @@ public sealed class FinishedBoardCanvas : Control, ICustomHitTest
         var to = new GridPoint(origin.X + (int)Math.Round(by.X), origin.Y + (int)Math.Round(by.Y));
         switch (gesture)
         {
-            case Gesture.Part when to != PartPlace(SelectedId!):
-                var step = new GridPoint(to.X - origin.X, to.Y - origin.Y);
-                if (!changed && Freeze()) origin = PartPlace(SelectedId!); // it has places of its own from here on
-                MovePart(SelectedId!, new GridPoint(origin.X + step.X, origin.Y + step.Y));
+            case Gesture.Part when new BoardPoint(partOrigin.X + Snap(by.X), partOrigin.Y + Snap(by.Y)) != PartPlace(SelectedId!):
+                if (!changed && Freeze()) partOrigin = PartPlace(SelectedId!); // it has places of its own from here on
+                MovePart(SelectedId!, new BoardPoint(partOrigin.X + Snap(by.X), partOrigin.Y + Snap(by.Y)));
                 changed = true;
                 break;
             case Gesture.Pin when null == pin!.At || to != pin.At:
@@ -261,7 +261,7 @@ public sealed class FinishedBoardCanvas : Control, ICustomHitTest
             case Key.Left or Key.Right or Key.Up or Key.Down:
                 Freeze();
                 var at = PartPlace(SelectedId);
-                MovePart(SelectedId, new GridPoint(at.X + (Key.Left == e.Key ? -1 : Key.Right == e.Key ? 1 : 0), at.Y + (Key.Up == e.Key ? -1 : Key.Down == e.Key ? 1 : 0)));
+                MovePart(SelectedId, new BoardPoint(at.X + (Key.Left == e.Key ? -Step : Key.Right == e.Key ? Step : 0), at.Y + (Key.Up == e.Key ? -Step : Key.Down == e.Key ? Step : 0)));
                 break;
             case Key.R:
                 Turn();
@@ -302,7 +302,7 @@ public sealed class FinishedBoardCanvas : Control, ICustomHitTest
         (info.PanelTurns ??= [])[SelectedId] = (turn + 90) % 360;
         var by = before - PlaceOf(SelectedId).Center;
         var at = PartPlace(SelectedId);
-        MovePart(SelectedId, new GridPoint(at.X + (int)Math.Round(by.X), at.Y + (int)Math.Round(by.Y)));
+        MovePart(SelectedId, new BoardPoint(at.X + Snap(by.X), at.Y + Snap(by.Y)));
         InvalidateVisual();
         Edited?.Invoke();
     }
@@ -339,32 +339,34 @@ public sealed class FinishedBoardCanvas : Control, ICustomHitTest
         Select(shown ? id : null);
     }
 
-    private GridPoint FreePlace(string id)
+    private BoardPoint FreePlace(string id)
     {
         var (at, bounds, board) = (PartPlace(id), PlaceOf(id), Outline);
         var taken = FrontParts.Where(part => id != part.Id).Select(part => PlaceOf(part.Id)).Concat(PartArt.PinAreas(design!)).ToList();
-        (GridPoint Place, double Away)? best = null;
+        (BoardPoint Place, double Away)? best = null;
         for (int dx = (int)-board.Width; board.Width >= dx; ++dx)
         {
             for (int dy = (int)-board.Height; board.Height >= dy; ++dy)
             {
                 var moved = bounds.Translate(new Vector(dx, dy));
                 double away = Distance(moved.Center, board.Center);
-                if (board.Contains(moved) && !(best?.Away <= away) && !taken.Any(moved.Intersects)) best = (new GridPoint(at.X + dx, at.Y + dy), away);
+                if (board.Contains(moved) && !(best?.Away <= away) && !taken.Any(moved.Intersects)) best = (new BoardPoint(at.X + dx, at.Y + dy), away);
             }
         }
         if (null != best) return best.Value.Place;
         double beside = taken.Append(board).Max(area => area.Right) + 1;
-        return new GridPoint(at.X + (int)Math.Ceiling(beside - bounds.X), at.Y + (int)Math.Round(board.Center.Y - bounds.Center.Y));
+        return new BoardPoint(at.X + Math.Ceiling(beside - bounds.X), at.Y + Snap(board.Center.Y - bounds.Center.Y));
     }
 
-    private GridPoint PartPlace(string id)
+    private BoardPoint PartPlace(string id)
     {
-        var part = FrontParts.First(part => id == part.Id);
-        return new GridPoint(part.X, part.Y);
+        var panel = PartArt.FinishedPanel(design!)!;
+        var part = panel.Parts.First(part => id == part.Id);
+        var shift = panel.ShiftOf(part);
+        return new BoardPoint(part.X + shift.X, part.Y + shift.Y);
     }
 
-    private void MovePart(string id, GridPoint to) => (design!.Package!.PanelPlaces ??= [])[id] = to;
+    private void MovePart(string id, BoardPoint to) => (design!.Package!.PanelPlaces ??= [])[id] = to;
 
     /// <summary>Gives what has no place of its own the place it is drawn at. Returns whether a module's row of pins became a board by it.</summary>
     private bool Freeze()
@@ -378,22 +380,22 @@ public sealed class FinishedBoardCanvas : Control, ICustomHitTest
         foreach (var part in panel?.Parts ?? [])
         {
             if (!header && null != info.PanelPlaces && info.PanelPlaces.ContainsKey(part.Id)) continue;
-            (info.PanelPlaces ??= [])[part.Id] = new GridPoint(part.X + (int)Math.Round(panel!.Offset.X), part.Y + (int)Math.Round(panel.Offset.Y));
+            (info.PanelPlaces ??= [])[part.Id] = new BoardPoint(part.X + Snap(panel!.Offset.X), part.Y + Snap(panel.Offset.Y));
             if (0 != part.Rotation) (info.PanelTurns ??= [])[part.Id] = part.Rotation;
         }
         if (header) info.Board = size;
         return header;
     }
 
-    private static double Snap(double value) => Math.Round(value / EdgeStep) * EdgeStep;
+    private static double Snap(double value) => Math.Round(value / Step) * Step;
 
     /// <summary>The board's outline as a size, whether chosen or drawn around its pins.</summary>
     private PackageBoard Board()
     {
         if (design!.Package!.Board is { } chosen) return chosen;
         var body = Outline;
-        double Down(double value) => Math.Floor(value / EdgeStep) * EdgeStep;
-        double Up(double value) => Math.Ceiling(value / EdgeStep) * EdgeStep;
+        double Down(double value) => Math.Floor(value / Step) * Step;
+        double Up(double value) => Math.Ceiling(value / Step) * Step;
         return AroundPins(Down(body.Left + 0.1), Down(body.Top + 0.1), Up(body.Right - 0.1), Up(body.Bottom - 0.1));
     }
 

@@ -653,8 +653,8 @@ work while the design runs: keys, buttons, and switches take clicks, the wheel t
 the rest stay inside. Without places, the pins are one row of header pins 0.1 in apart. A place (a distance across and down in
 holes) puts a pin anywhere, and a button places all of them in two rows, numbered as a DIP's, so that a board of your own
 straddles the breadboard's gap; its front panel parts then have places on the board too, and can be turned there. The Finished board view
-(`FinishedBoardCanvas`), a tab that a design has once it is a part, arranges all of that by dragging, and sets the board's size (`PackageBoard`; without one, the
-board fits its pins). The first change there makes a module's row of pins a board of its own size, with everything where it was drawn. On such a board, connectors, chips, buttons,
+(`FinishedBoardCanvas`), a tab that a design has once it is a part, arranges all of that by dragging (parts by half holes, pins by whole ones), and sets the board's
+size (`PackageBoard`; without one, the board fits its pins). The first change there makes a module's row of pins a board of its own size, with everything where it was drawn. On such a board, connectors, chips, buttons,
 LEDs, resistors, and capacitors are drawn as they are soldered, near their real sizes (`PartArt.Soldered.cs`), and the placed part's settings have its microSD card. A part whose settings say which
 microcontroller inside takes programs is a development board: Load program works on the placed part, with that microcontroller's
 file types. File > Add this part to My parts puts it in the parts

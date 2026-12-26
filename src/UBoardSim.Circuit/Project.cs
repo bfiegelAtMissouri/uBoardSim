@@ -9,6 +9,9 @@ namespace UBoardSim.Circuit;
 /// <summary>A point on the 0.1 in grid.</summary>
 public readonly record struct GridPoint(int X, int Y);
 
+/// <summary>A place on a packaged part's board, in tenths of an inch, which need not be whole.</summary>
+public readonly record struct BoardPoint(double X, double Y);
+
 /// <summary>A packaged part's board: its upper left corner and its size, in tenths of an inch, where its pins have their places.</summary>
 public sealed record PackageBoard(double Left, double Top, double Width, double Height);
 
@@ -100,7 +103,7 @@ public sealed class PackageInfo
     public List<string>? Panel { get; set; }
 
     /// <summary>Where front panel parts are on a placed part whose pins are not in one row: each part's origin, by id.</summary>
-    public Dictionary<string, GridPoint>? PanelPlaces { get; set; }
+    public Dictionary<string, BoardPoint>? PanelPlaces { get; set; }
 
     /// <summary>How front panel parts with a place are turned on the board, in degrees clockwise (0, 90, 180, or 270) about their origins, by
     /// id, where that is not as they are in the design: a connector at the board's edge, say.</summary>

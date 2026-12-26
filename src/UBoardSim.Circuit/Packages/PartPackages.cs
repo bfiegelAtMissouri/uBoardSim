@@ -47,7 +47,7 @@ public static class PartPackages
         {
             Type = info.Type, Title = info.Title, Category = Category,
             Pins = info.Pins.Select((pin, i) => new PinDefinition(pin.Name, pin.At?.X ?? i, pin.At?.Y ?? 0, PinContact.Leg)).ToList(),
-            Board = info.Board, Sockets = Sockets(design).Select(found => found.Socket).ToList(),
+            Design = design, Board = info.Board, Sockets = Sockets(design).Select(found => found.Socket).ToList(),
         };
     }
 
@@ -62,17 +62,13 @@ public static class PartPackages
         foreach (string id in info.Panel ?? [])
         {
             if (design.TryPart(id) is not { } part || !Builtin.Value.Definitions.Any(known => part.Type == known.Type) || null == info.PanelPlaces || !info.PanelPlaces.TryGetValue(id, out var at)) continue;
-            var placed = new PartInstance
-            {
-                Id = id, Type = part.Type, X = at.X, Y = at.Y,
-                Rotation = null != info.PanelTurns && info.PanelTurns.TryGetValue(id, out int turn) ? turn : part.Rotation,
-            };
+            int rotation = null != info.PanelTurns && info.PanelTurns.TryGetValue(id, out int turn) ? turn : part.Rotation;
             foreach (var socket in Builtin.Value.Definition(part.Type).Sockets)
             {
                 string kind = CableSocket.IsBattery(socket.Name) ? CableSocket.Battery : CableSocket.Stemma;
                 int number = 1 + found.Count(other => other.Item1.Name.StartsWith(kind, StringComparison.Ordinal));
                 string name = 1 == number ? kind : $"{kind}{number}";
-                var place = Netlist.PinPosition(placed, socket.Place);
+                var place = Netlist.SocketPosition(at, rotation, socket);
                 found.Add((new CableSocket(name, place.X, place.Y, socket.Conductors.Select(conductor => $"{name}_{conductor}").ToList()), new PinRef(id, socket.Name)));
             }
         }

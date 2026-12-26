@@ -20,9 +20,7 @@ public static partial class PartArt
     /// <summary>The parts a front panel shows: the built-in ones and the packaged parts seen so far.</summary>
     private static readonly PartLibrary PanelLibrary = PartLibrary.Builtin();
 
-    private static readonly Dictionary<string, Project> Designs = [];
-
-    /// <summary>Remembers the designs of the packaged parts <paramref name="project"/> places, to draw them.</summary>
+    /// <summary>Remembers the packaged parts <paramref name="project"/> places, to draw them on others' front panels.</summary>
     public static void Remember(Project project)
     {
         foreach (var design in project.Packages ?? [])
@@ -34,23 +32,32 @@ public static partial class PartArt
         }
     }
 
-    /// <summary>Remembers a packaged part's design, to draw it.</summary>
+    /// <summary>Remembers a packaged part, to draw it on another's front panel.</summary>
     public static void RememberPart(Project design)
     {
-        Designs[design.Package!.Type] = design;
         PanelLibrary.Add(PartPackages.Definition(design));
         Remember(design);
     }
 
     /// <summary>
     /// A packaged part's front panel: the parts it shows, their outline in the design's coordinates, where that outline
-    /// sits on the part (<see cref="Offset"/> takes the design's coordinates to the part's), and the part's board.
+    /// sits on the part (<see cref="Offset"/> takes the design's coordinates to the part's), and the part's board. A part between holes is at
+    /// the hole before its place, and in <see cref="Shifts"/> with the rest of the way.
     /// </summary>
-    public sealed record FrontPanel(IReadOnlyList<PartInstance> Parts, Rect Bounds, Vector Offset, Rect Body);
+    public sealed record FrontPanel(IReadOnlyList<PartInstance> Parts, IReadOnlyDictionary<string, Vector> Shifts, Rect Bounds, Vector Offset, Rect Body)
+    {
+        public Vector ShiftOf(PartInstance part) => Shifts.TryGetValue(part.Id, out var shift) ? shift : default;
+
+        /// <summary>A part's outline.</summary>
+        public Rect BoundsOf(PartInstance part) => DesignBounds(part).Translate(ShiftOf(part));
+
+        /// <summary>From a part's own coordinates to the panel's.</summary>
+        public Matrix MatrixOf(PartInstance part) => PlacedMatrix(part) * Matrix.CreateTranslation(ShiftOf(part));
+    }
 
     /// <summary>The front panel of a packaged part, or null when it shows none.</summary>
     public static FrontPanel? PanelOf(PartDefinition definition) =>
-        Designs.TryGetValue(definition.Type, out var design) ? PanelOf(definition, design) : null;
+        definition.Design is { } design ? PanelOf(definition, design) : null;
 
     /// <summary>The front panel of the part that an open design becomes.</summary>
     public static FrontPanel? FinishedPanel(Project design) => PanelOf(PartPackages.Definition(design), design);
@@ -98,13 +105,13 @@ public static partial class PartArt
         {
             var board = BoardOutline(definition);
             var placed = parts.Select(part => OnBoard(part, design.Package, board)).ToList();
-            return new FrontPanel(placed, board, default, board);
+            return new FrontPanel(placed.Select(found => found.Part).ToList(), placed.ToDictionary(found => found.Part.Id, found => found.Shift), board, default, board);
         }
         var bounds = parts.Select(DesignBounds).Aggregate((a, b) => a.Union(b));
         double width = Math.Max(Math.Max(4, definition.Pins.Count), bounds.Width + 1);
         double top = -1.4 - bounds.Height - 1.4;
         var offset = new Vector(-0.1 - bounds.X, -1.4 - bounds.Height - bounds.Y);
-        return new FrontPanel(parts, bounds, offset, new Rect(new Point(-0.6, top), new Point(width - 0.6, 0.4)));
+        return new FrontPanel(parts, new Dictionary<string, Vector>(), bounds, offset, new Rect(new Point(-0.6, top), new Point(width - 0.6, 0.4)));
     }
 
     /// <summary>The board of a packaged part whose pins are not in one row: as its maker set it, or a margin around the pins.</summary>
@@ -114,13 +121,15 @@ public static partial class PartArt
         new Point(definition.Pins.Max(pin => pin.X) + 0.6, definition.Pins.Max(pin => pin.Y) + 0.6));
 
     /// <summary>A front panel's part moved from its place in the design to its place on the board, or to the board's middle.</summary>
-    private static PartInstance OnBoard(PartInstance part, PackageInfo info, Rect board)
+    private static (PartInstance Part, Vector Shift) OnBoard(PartInstance part, PackageInfo info, Rect board)
     {
         GridPoint at;
+        var shift = default(Vector);
         int turn = part.Rotation;
         if (null != info.PanelPlaces && info.PanelPlaces.TryGetValue(part.Id, out var place))
         {
-            at = place;
+            at = new GridPoint((int)Math.Floor(place.X), (int)Math.Floor(place.Y));
+            shift = new Vector(place.X - at.X, place.Y - at.Y);
             if (null != info.PanelTurns && info.PanelTurns.TryGetValue(part.Id, out int chosen)) turn = chosen;
         }
         else
@@ -129,11 +138,11 @@ public static partial class PartArt
             at = new GridPoint((int)Math.Round(part.X + board.Center.X - bounds.Center.X), (int)Math.Round(part.Y + board.Center.Y - bounds.Center.Y));
         }
         int dx = at.X - part.X, dy = at.Y - part.Y;
-        return new PartInstance
+        return (new PartInstance
         {
             Id = part.Id, Type = part.Type, X = at.X, Y = at.Y, Rotation = turn, Params = null == SolderedBody(PanelLibrary.Definition(part.Type)) ? part.Params : SolderedParams(part),
             Legs = part.Legs?.ToDictionary(leg => leg.Key, leg => new GridPoint(leg.Value.X + dx, leg.Value.Y + dy)),
-        };
+        }, shift);
     }
 
     /// <summary>A part's outline in its design's coordinates.</summary>
@@ -219,7 +228,7 @@ public static partial class PartArt
     {
         const double Step = 0.25;
         var taken = PinAreas(definition, body)
-            .Concat(panel?.Parts.Select(DesignBounds) ?? []).ToList();
+            .Concat(panel?.Parts.Select(panel.BoundsOf) ?? []).ToList();
         foreach (double size in new[] { 0.7, 0.6, 0.5, 0.4 })
         {
             var title = new FormattedText(definition.Title, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Sans, size, Brushes.White);
@@ -250,6 +259,7 @@ public static partial class PartArt
         {
             foreach (var inner in panel.Parts)
             {
+                using var shifted = context.PushTransform(Matrix.CreateTranslation(panel.ShiftOf(inner)));
                 var shown = PanelPart(part, inner);
                 var innerDefinition = PanelDefinition(inner);
                 if (IsTwoLead(innerDefinition))

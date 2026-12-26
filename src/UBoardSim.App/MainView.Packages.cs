@@ -136,6 +136,7 @@ public partial class MainView
         myParts.Add(design);
         Canvas.Library.Add(PartPackages.Definition(design));
         PartPackages.Register(Canvas.Library, design);
+        PartPackages.Register(Canvas.Library, Canvas.Project); // what the open design has already stays as it is there
         Drawing.PartArt.RememberPart(design);
         FillPalette(PaletteFilter.Text ?? "");
     }
@@ -294,7 +295,7 @@ public partial class MainView
     {
         var info = Canvas.Project.Package!;
         Heading(info.Title);
-        Note("This is the board others will place. Drag a part or a pin to its place, a hole at a time. The arrow keys move the selected part, R turns it, " +
+        Note("This is the board others will place. Drag a part to its place, half a hole at a time, or a pin from hole to hole. The arrow keys move the selected part, R turns it, " +
             "and Delete takes it off the board.");
         var (wide, high) = FinishedBoard.Size;
         PropertiesPanel.Children.Add(new TextBlock { Text = "Board size", FontWeight = FontWeight.SemiBold });
@@ -584,9 +585,10 @@ public partial class MainView
         Note("Its design opens in a window of its own, to study or change; Add this part to My parts there keeps " +
             "the change for new placements.");
         if (myParts.FirstOrDefault(other => part.Type == other.Package!.Type) is { } stored &&
-            stored.Package!.Version != info.Version)
+            stored.ToJson() != design.ToJson())
         {
-            var update = new Button { Content = $"Use version {stored.Package.Version} from My parts", IsEnabled = editing };
+            string which = stored.Package!.Version != info.Version ? $"version {stored.Package.Version}" : "the changed one";
+            var update = new Button { Content = $"Use {which} from My parts", IsEnabled = editing };
             update.Click += (_, _) => UsePartVersion(stored);
             PropertiesPanel.Children.Add(update);
         }

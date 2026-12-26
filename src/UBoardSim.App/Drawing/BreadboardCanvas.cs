@@ -206,6 +206,12 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
 
     private static Point At(GridPoint point) => new(point.X, point.Y);
 
+    private static Point SocketPoint(PartInstance part, CableSocket socket)
+    {
+        var place = Netlist.SocketPosition(part, socket);
+        return new Point(place.X, place.Y);
+    }
+
     private (Point First, Point Second) LegPoints(PartInstance part, PartDefinition definition) =>
         (At(Netlist.PinPosition(part, definition.Pins[0])), At(Netlist.PinPosition(part, definition.Pins[1])));
 
@@ -442,7 +448,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             return null;
         }
         var definition = Library.Definition(part.Type);
-        return definition.WireEnd(pin.Pin) is { } end ? At(Netlist.PinPosition(part, end)) : null;
+        return definition.HasPin(pin.Pin) ? At(Netlist.PinPosition(part, definition.Pin(pin.Pin))) : definition.Socket(pin.Pin) is { } socket ? SocketPoint(part, socket) : null;
     }
 
     private static Point Snap(Point grid) => new(Math.Round(grid.X), Math.Round(grid.Y));
@@ -504,14 +510,15 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     /// <summary>The pin of <paramref name="part"/> nearest <paramref name="grid"/>, within the pick radius, or else the socket there.</summary>
     private PinDefinition? PinNear(PartInstance part, Point grid)
     {
-        PinDefinition? Nearest(IEnumerable<PinDefinition> places, double radius) => places
-            .Select(place => (Place: place, Distance: Distance(grid, At(Netlist.PinPosition(part, place)))))
+        PinDefinition? Nearest(IEnumerable<(PinDefinition Pin, Point Place)> places, double radius) => places
+            .Select(place => (place.Pin, Distance: Distance(grid, place.Place)))
             .Where(candidate => radius > candidate.Distance)
             .OrderBy(candidate => candidate.Distance)
-            .Select(candidate => candidate.Place)
+            .Select(candidate => candidate.Pin)
             .FirstOrDefault();
         var definition = Library.Definition(part.Type);
-        return Nearest(definition.Pins, PickRadius) ?? Nearest(definition.Sockets.Select(socket => socket.Place), SocketRadius);
+        return Nearest(definition.Pins.Select(pin => (pin, At(Netlist.PinPosition(part, pin)))), PickRadius)
+            ?? Nearest(definition.Sockets.Select(socket => (socket.End, SocketPoint(part, socket))), SocketRadius);
     }
 
     /// <summary>The sockets that a cable from <paramref name="start"/> can go to, and their places; none if it is no socket.</summary>
@@ -520,7 +527,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         from socket in Library.Definition(part.Type).Sockets
         let end = new PinRef(part.Id, socket.Name)
         where end != start && WhyNotWire(start, end) is null
-        select (end, At(Netlist.PinPosition(part, socket.Place)));
+        select (end, SocketPoint(part, socket));
 
     /// <summary>Where a wire from <paramref name="start"/> ends when it is let go at <paramref name="grid"/>: a cable finds a socket near there.</summary>
     private PinRef? WireEndAt(PinRef start, Point grid)
@@ -1166,7 +1173,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         var inDesign = local - panel.Offset;
         foreach (var inner in panel.Parts.Where(inner => "text" != inner.Type).Reverse())
         {
-            if (PartArt.DesignBounds(inner).Contains(inDesign) && PartArt.PlacedMatrix(inner).TryInvert(out var inverse))
+            if (panel.BoundsOf(inner).Contains(inDesign) && panel.MatrixOf(inner).TryInvert(out var inverse))
             {
                 return (PartArt.PanelPart(package, inner), inDesign.Transform(inverse));
             }

@@ -49,17 +49,40 @@ public class FinishedBoardTests
 
             // The microSD socket: dragged, nudged by a key, turned about its middle, and all of it undone.
             var middle = board.PlaceOf("sd").Center;
-            Drag(window, middle, middle + new Vector(-2.2, 0.9));
-            Assert.Equal(new GridPoint(13, 5), Info().PanelPlaces!["sd"]);
+            Drag(window, middle, middle + new Vector(-2.4, 0.9));
+            Assert.Equal(new BoardPoint(12.5, 5), Info().PanelPlaces!["sd"]);
             Assert.Equal("sd", board.SelectedId);
             window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
-            Assert.Equal(new GridPoint(14, 5), Info().PanelPlaces!["sd"]);
+            Assert.Equal(new BoardPoint(13, 5), Info().PanelPlaces!["sd"]);
             window.KeyPress(Key.R, RawInputModifiers.None, PhysicalKey.R, "r");
             Assert.Equal(90, Info().PanelTurns!["sd"]);
-            Assert.True(1.1 > Math.Abs(14 - board.PlaceOf("sd").Center.X));
+            Assert.True(1.1 > Math.Abs(13 - board.PlaceOf("sd").Center.X));
             for (int i = 0; 3 > i; ++i) view.Undo();
-            Assert.Equal(new GridPoint(15, 4), Info().PanelPlaces!["sd"]);
+            Assert.Equal(new BoardPoint(15, 4), Info().PanelPlaces!["sd"]);
             Assert.False(Info().PanelTurns!.ContainsKey("sd"));
+
+            // The battery's socket takes its contacts along, between holes too.
+            CableSocket Jst() => PartPackages.Definition(view.Board.Project).Socket("JST")!;
+            var before = (X: Jst().X, Y: Jst().Y);
+            Drag(window, board.PlaceOf("jst").Center, board.PlaceOf("jst").Center + new Vector(1.5, 0.5));
+            Assert.Equal((before.X + 1.5, before.Y + 0.5), (Jst().X, Jst().Y));
+            Assert.True(board.PlaceOf("jst").Contains(new Point(Jst().X, Jst().Y)));
+            Gui.Screenshot(window, "finished-board-jst");
+
+            // In My parts, the changed board leaves the placed one whole, with its button for the new one.
+            Assert.True(view.AddToMyParts());
+            CableSocket Placed() => outer.View.Board.Library.Definition(Info().Type).Socket("JST")!;
+            Rect PlacedJst()
+            {
+                var panel = Drawing.PartArt.PanelOf(outer.View.Board.Library.Definition(Info().Type))!;
+                return panel.BoundsOf(panel.Parts.First(part => "jst" == part.Id));
+            }
+            Assert.Equal(before, (Placed().X, Placed().Y));
+            Assert.True(PlacedJst().Contains(new Point(Placed().X, Placed().Y)));
+            outer.View.UsePartVersion(Project.FromJson(view.Board.Project.ToJson()));
+            Assert.Equal(before.X + 1.5, Placed().X);
+            Assert.True(PlacedJst().Contains(new Point(Placed().X, Placed().Y)));
+            view.Undo();
 
             // A pin; one cannot go onto another.
             Drag(window, new Point(15, 0), new Point(16, 0));
@@ -128,8 +151,13 @@ public class FinishedBoardTests
         var (button, light, outline) = (board.PlaceOf("sw"), board.PlaceOf("led"), board.Outline);
         Drag(window, light.Center, light.Center + new Vector(1, 0));
         Gui.Screenshot(window, "finished-module-changed");
-        Assert.True(1.2 > Math.Abs(light.X + 1 - board.PlaceOf("led").X));
-        Assert.True(0.6 > Math.Abs(button.X - board.PlaceOf("sw").X) && 0.6 > Math.Abs(button.Y - board.PlaceOf("sw").Y));
+        // Their middles: soldered to a board, they are drawn smaller.
+        const double HalfStep = 0.2501;
+        var (buttonNow, lightNow) = (board.PlaceOf("sw").Center, board.PlaceOf("led").Center);
+        Assert.InRange(lightNow.X - light.Center.X - 1, -HalfStep, HalfStep);
+        Assert.InRange(lightNow.Y - light.Center.Y, -HalfStep, HalfStep);
+        Assert.InRange(buttonNow.X - button.Center.X, -HalfStep, HalfStep);
+        Assert.InRange(buttonNow.Y - button.Center.Y, -HalfStep, HalfStep);
         Assert.True(1.1 > Math.Abs(outline.Width - board.Outline.Width) && 1.1 > Math.Abs(outline.Height - board.Outline.Height));
         Assert.Empty(PartPackages.Problems(view.Board.Project, view.Board.Library));
         view.NewProject();

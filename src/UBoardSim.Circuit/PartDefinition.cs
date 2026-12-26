@@ -23,7 +23,7 @@ public sealed record PinDefinition(string Name, int X, int Y, PinContact Contact
 /// <summary>A socket that takes one end of a cable, such as Adafruit's STEMMA QT for I2C: its name, its position, and the part's
 /// own pins that the cable's conductors reach, in the cable's order. A name that is no pin of the part is a contact of the socket alone.
 /// A cable is a wire between two sockets.</summary>
-public sealed record CableSocket(string Name, int X, int Y, IReadOnlyList<string> Conductors)
+public sealed record CableSocket(string Name, double X, double Y, IReadOnlyList<string> Conductors)
 {
     /// <summary>The names of the sockets on STEMMA QT boards, whose cable has ground, power, SDA, and SCL.</summary>
     public const string Stemma = "QT", SecondStemma = "QT2";
@@ -38,8 +38,8 @@ public sealed record CableSocket(string Name, int X, int Y, IReadOnlyList<string
     /// <summary>The power contact of a STEMMA QT socket whose supply the board switches.</summary>
     public const string SwitchedSupply = "QT_3V";
 
-    /// <summary>The socket's place, as a pin.</summary>
-    public PinDefinition Place { get; } = new(Name, X, Y, PinContact.Cable);
+    /// <summary>The socket as a pin, to start or end a wire at. Its place is <see cref="Netlist.SocketPosition"/>'s, which need not be a hole's.</summary>
+    public PinDefinition End { get; } = new(Name, (int)Math.Round(X), (int)Math.Round(Y), PinContact.Cable);
 }
 
 /// <summary>
@@ -55,6 +55,9 @@ public sealed class PartDefinition
 
     public required IReadOnlyList<PinDefinition> Pins { get; init; }
 
+    /// <summary>The design that a packaged part is made of; null for any other part.</summary>
+    public Project? Design { get; init; }
+
     /// <summary>The outline of a packaged part's board, where its maker set one.</summary>
     public PackageBoard? Board { get; init; }
 
@@ -63,9 +66,6 @@ public sealed class PartDefinition
 
     /// <summary>The socket named <paramref name="name"/>, or null.</summary>
     public CableSocket? Socket(string name) => Sockets.FirstOrDefault(socket => name == socket.Name);
-
-    /// <summary>The place a wire's end named <paramref name="name"/> goes to: a pin or a socket, or null.</summary>
-    public PinDefinition? WireEnd(string name) => HasPin(name) ? Pin(name) : Socket(name)?.Place;
 
     /// <summary>Groups of pins connected inside the part.</summary>
     public IReadOnlyList<IReadOnlyList<string>> InternalConnections { get; init; } = [];

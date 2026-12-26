@@ -179,7 +179,7 @@ public class PackageTests
         Assert.True(PartPackages.IsHeader(PartPackages.Definition(design)));
         PartPackages.PlaceInTwoRows(info, 6);
         info.Panel = ["r1"];
-        info.PanelPlaces = new() { ["r1"] = new(0, 3) };
+        info.PanelPlaces = new() { ["r1"] = new(0.5, 3) };
         info.Board = new PackageBoard(-1, -0.5, 12, 9);
         Assert.Empty(PartPackages.Problems(design, library));
 
@@ -187,11 +187,11 @@ public class PackageTests
         var definition = PartPackages.Definition(copy);
         Assert.False(PartPackages.IsHeader(definition));
         Assert.Equal([("IN", 0, 6), ("OUT", 1, 6), ("GND", 1, 0), ("GND2", 0, 0)], definition.Pins.Select(pin => (pin.Name, pin.X, pin.Y)));
-        Assert.Equal(new GridPoint(0, 3), copy.Package!.PanelPlaces!["r1"]);
+        Assert.Equal(new BoardPoint(0.5, 3), copy.Package!.PanelPlaces!["r1"]);
         Assert.Equal(info.Board, copy.Package.Board);
         Assert.Equal(info.Board, PartPackages.Definition(copy).Board);
         PartPackages.Rename(copy.Package, "r1", "top");
-        Assert.Equal(new GridPoint(0, 3), copy.Package.PanelPlaces["top"]);
+        Assert.Equal(new BoardPoint(0.5, 3), copy.Package.PanelPlaces["top"]);
         Assert.DoesNotContain(copy.Package.Pins, pin => pin.Net.StartsWith("r1.", StringComparison.Ordinal));
 
         info.Pins[1].At = info.Pins[0].At;

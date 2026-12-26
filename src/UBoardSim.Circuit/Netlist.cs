@@ -82,6 +82,22 @@ public sealed class Netlist
         return new GridPoint(part.X + x, part.Y + y);
     }
 
+    /// <summary>Where a placed part's cable socket is.</summary>
+    public static BoardPoint SocketPosition(PartInstance part, CableSocket socket) => SocketPosition(new BoardPoint(part.X, part.Y), part.Rotation, socket);
+
+    /// <summary>Where a socket is on a part at <paramref name="at"/>, turned <paramref name="rotation"/> degrees clockwise.</summary>
+    public static BoardPoint SocketPosition(BoardPoint at, int rotation, CableSocket socket)
+    {
+        var (x, y) = ((rotation % 360 + 360) % 360) switch
+        {
+            90 => (-socket.Y, socket.X),
+            180 => (-socket.X, -socket.Y),
+            270 => (socket.Y, -socket.X),
+            _ => (socket.X, socket.Y),
+        };
+        return new BoardPoint(at.X + x, at.Y + y);
+    }
+
     /// <summary>The pins a wire joins: its two ends, or for a cable between two sockets each of its conductors' ends.</summary>
     private static IEnumerable<(PinRef One, PinRef Other)> Conductors(Dictionary<string, PartDefinition> definitions, PinRef from, PinRef to)
     {
