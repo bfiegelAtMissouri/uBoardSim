@@ -211,6 +211,8 @@ static int Run(string path, ProcessorMode mode, string[] opts)
 
     var c = sim.Cpu;
     Console.WriteLine($"stop: {reason}{(null != sim.LastError ? " - " + sim.LastError : "")}");
+    if (null != sim.LastError && ErrorExplainer.Explain(sim) is { Length: > 0 } explanation) Console.WriteLine("  " + explanation);
+    if (ErrorExplainer.StackNote(sim) is { Length: > 0 } stackNote) Console.WriteLine("note: " + stackNote);
     if (sim.SkippedStopAddress is ushort skipped)
         Console.WriteLine($"note: the STOP at ${skipped:X4} did nothing because the S bit is set; clear S (TPA, ANDA #$7F, TAP) to stop there");
     Console.WriteLine($"A=${c.A:X2} B=${c.B:X2} D=${c.D:X4} X=${c.X:X4} Y=${c.Y:X4} SP=${c.SP:X4} PC=${c.PC:X4} CCR={Convert.ToString(c.CCR, 2).PadLeft(8, '0')} (SXHINZVC)");

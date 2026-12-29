@@ -157,6 +157,7 @@ public sealed class Hc11Assembler
                 line.Messages.RemoveAll(m => m.Text.EndsWith("uses a label that is defined later; define it before this line", StringComparison.Ordinal));
 
             CheckOperandSpaces(line);
+            CheckVariableSize(line, result);
 
             if (line.Mnemonic?.ToUpperInvariant() is "RMB" or "BSZ" or "ZMB" or "FILL" && line.OperandText is { Length: > 0 } countText)
             {
@@ -209,7 +210,7 @@ public sealed class Hc11Assembler
             if (0 <= i) line.Messages[i] = message;
             else line.Messages.Add(message);
         }
-        else if (0 < operand.Length && LooksLikeMoreOperand(comment))
+        else if (0 < operand.Length && GapBeforeComment(line).Length < 3 && !GapBeforeComment(line).Contains('\t') && LooksLikeMoreOperand(comment))
         {
             string rest = 24 >= comment.Length ? comment : comment[..24] + "...";
             AddMessage(line, Hc11MessageKind.Warning,
@@ -217,19 +218,61 @@ public sealed class Hc11Assembler
         }
     }
 
-    /// <summary>True when a comment starts the way an operand continues (+1, -1, ,X, &amp;$0F), not like a remark
-    /// ("- the count", "// note", "* note").</summary>
-    private static bool LooksLikeMoreOperand(string comment)
+    private static string GapBeforeComment(Hc11ListingLine line)
     {
-        char c = comment[0];
-        char next = 1 < comment.Length ? comment[1] : ' ';
-        return c switch
-        {
-            '+' or '&' or '|' or '^' or ',' => true,
-            '-' or '/' or '%' => ' ' != next && '\t' != next && next != c,
-            _ => false,
-        };
+        string before = line.Source[..Math.Max(0, line.Source.LastIndexOf(line.Comment, StringComparison.Ordinal))];
+        return before[before.TrimEnd(Whitespace).Length..];
     }
+
+    /// <summary>True when a comment starts the way an operand continues: an operator, or a comma, and then a number, a defined
+    /// symbol, or X or Y ("+1", "+ 1", ",X"). A remark such as "+ *pointer + CF", "-> result", or "- the count" does not.</summary>
+    private bool LooksLikeMoreOperand(string comment)
+    {
+        if (comment[0] is not ('+' or '-' or '/' or '%' or '&' or '|' or '^' or ',')) return false;
+        string next = comment[1..].TrimStart(Whitespace).Split(OperandEnds, 2)[0];
+        if (0 == next.Length) return false;
+        if (',' == comment[0] && next.ToUpperInvariant() is "X" or "Y") return true;
+        return symbols.ContainsKey(next) || char.IsAsciiDigit(next[0]) || 1 < next.Length && next[0] is '$' or '%' or '@' && char.IsAsciiHexDigit(next[1]);
+    }
+
+    private static readonly char[] OperandEnds = [' ', '\t', ',', '+', '-', '/', '&', '|', '^'];
+
+    /// <summary>
+    /// Says when an instruction names a variable that is too small for it (a 2-byte store in an RMB 1), and when it stores in a label
+    /// that has no memory of its own (no RMB on its line).
+    /// </summary>
+    private void CheckVariableSize(Hc11ListingLine line, Hc11AssemblyResult result)
+    {
+        if (line.Instruction is not { Mode: Hc11AddressingMode.Direct or Hc11AddressingMode.Extended } instruction) return;
+        string name = line.OperandText;
+        if (instruction.Mnemonic is "BSET" or "BCLR" or "JMP" or "JSR" or "BRSET" or "BRCLR") return;
+        var definition = result.Lines.FirstOrDefault(l => name == l.Label);
+        if (null == definition || "EQU" == definition.Mnemonic?.ToUpperInvariant()) return;
+        bool stores = instruction.Mnemonic is "STAA" or "STAB" or "STD" or "STX" or "STY" or "STS" or "CLR" or "INC" or "DEC" or "COM" or "NEG"
+            or "ASL" or "LSL" or "ASR" or "LSR" or "ROL" or "ROR";
+        if (definition.IsInstruction)
+        {
+            if (stores) AddMessage(line, Hc11MessageKind.Warning, $"{instruction.Mnemonic} {name} writes over the instruction at {name} (line {definition.LineNumber})");
+            return;
+        }
+        if (null == definition.Mnemonic)
+        {
+            // The label takes the address of whatever comes next, which may be a variable on the next line.
+            var next = result.Lines.SkipWhile(l => l != definition).Skip(1).FirstOrDefault(l => null != l.Mnemonic);
+            if (stores && next?.Mnemonic?.ToUpperInvariant() is null or "ORG" or "END")
+                AddMessage(line, Hc11MessageKind.Warning, $"{name} (line {definition.LineNumber}) has no memory of its own; reserve it there with RMB 1 or RMB 2");
+            return;
+        }
+        bool twoBytes = instruction.Mnemonic is "STD" or "STX" or "STY" or "STS" or "LDD" or "LDX" or "LDY" or "LDS" or "ADDD" or "SUBD" or "CPD" or "CPX" or "CPY";
+        if (!twoBytes || definition.Address is not int address) return;
+        bool oneByte = "RMB" == definition.Mnemonic.ToUpperInvariant() ? OneByte(definition.OperandText) : "FCB" == definition.Mnemonic.ToUpperInvariant() && 1 == definition.Bytes.Count;
+        if (!oneByte) return;
+        string other = result.Lines.FirstOrDefault(l => address + 1 == l.Address && null != l.Label && "EQU" != l.Mnemonic?.ToUpperInvariant() && l != definition)?.Label is { } after
+            ? after : $"${address + 1:X4}";
+        AddMessage(line, Hc11MessageKind.Warning, $"{instruction.Mnemonic} uses 2 bytes, but {name} (line {definition.LineNumber}) has only 1; the other is {other}");
+    }
+
+    private bool OneByte(string count) => 1 == new Hc11ExpressionEvaluator(name => symbols.TryGetValue(name, out var v) ? v : null, 0).Evaluate(count);
 
     // ------------------------------------------------------------------ parsing
 
@@ -723,7 +766,9 @@ public sealed class Hc11Assembler
             string reg = opnd[(comma + 1)..].ToUpperInvariant();
             if ("X" != reg && "Y" != reg)
             {
-                Error(line, "Indexed addressing needs X or Y after the comma");
+                string next = line.Comment.TrimStart(Whitespace);
+                bool spaced = 0 == reg.Length && 0 < next.Length && next[0] is 'X' or 'x' or 'Y' or 'y' && (1 == next.Length || IsWhite(next[1]));
+                Error(line, "Indexed addressing needs X or Y after the comma" + (spaced ? $", without a space: {opnd}{next[0]}" : ""));
                 reg = "X";                       // Wookie assembles the X form
             }
             var idx = Find(variants, "X" == reg ? Hc11AddressingMode.IndexedX : Hc11AddressingMode.IndexedY);

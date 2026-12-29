@@ -64,8 +64,7 @@ public class Hc11WookieQuirkTests
             return;
         }
         Assert.True(result.Success, $"{name} does not assemble: " + string.Join("; ", result.Messages.Select(x => $"line {x.LineNumber}: {x.Text}")));
-        var sim = new Simulator { Mode = mode, Behavior = behavior };
-        sim.Load(result);
+        var sim = Hc11WookieGoldenTests.AsWookieStarts(mode, behavior, result);
         var reason = sim.Run(1_000_000);
         string stop = StopReason.Error == reason ? "Error " + sim.LastError : reason.ToString();
 

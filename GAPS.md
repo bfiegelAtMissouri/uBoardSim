@@ -1582,8 +1582,12 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   so their `.spec` files hold the simulator's values (checked only in size: one RTI period plus 11 E cycles, and 8 E
   cycles). The default behavior has not been compared with real 68HC11 silicon; there is none at hand.
 - **U5. STOP ends the program by default.** On a 68HC11, reset sets S and STOP does nothing while S is set. The labs
-  end programs with STOP, so uCSim's default (Settings' **STOP ends the program**) halts at any STOP and leaves S clear
-  at reset, as Wookie does; with the setting off it follows the chip. The exercise checker always uses the default.
+  end programs with STOP, so uCSim's default (Settings' **STOP ends the program**) halts at any STOP, though reset sets S
+  as on the chip; with the setting off it follows the chip. The exercise checker always uses the default.
+- **U6. Mistakes uCSim cannot see.** The 68HC11 simulator stops at a register, flag, or variable used before it has a value, at data that runs, at a
+  stack that underflows, and at memory that is not there, and says the likely cause (`RegisterValues`, `ErrorExplainer`). It cannot report a mistake
+  the program's data never reaches (a signed branch while every value is below 128), or a pointer that writes past its own table into another
+  variable's memory. The other processors check memory without a value, but not registers.
 
 ## Boards outside the breadboard
 
@@ -1926,23 +1930,27 @@ accuracy or appearance.
 
 ## Order of work
 
-What the simulator's own code still needs, first to last. Items 1 to 6 need no board that is not at hand; items 7 to 9 wait for one,
+What the simulator's own code still needs, first to last. Items 1 to 9 need no board that is not at hand; items 10 to 12 wait for one,
 and move up when it comes. What a student sees comes before small differences in timing.
 
-1. What the check of every chip's blocks (docs/reference/features.md) found missing that a program can meet, on the chips at hand: the
-   C6's event matrix, and Wi-Fi's promiscuous mode. It comes first so that what a program would meet is done before the smaller differences in the items after it.
-2. The Picos: what is left of the RP and RP2350 entries, small differences in timing and settings that few programs use; as they come up.
-3. The ESP32-S3: the other S3 entries.
-4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-5. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
-   circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
-6. uCSim: what the modern processors have that it does not show yet, from the same check (the two cores, low-power processors, caches,
+1. uCSim's 68HC11, first of everything: common mistakes caught and explained (U6), each feature of its window compared with what the
+   programs of an assembly class need, and its error messages read as a student meets them.
+2. uCSim's other three processors, checked for mistakes the same way: registers used before they have a value, then the explained causes.
+3. uCSim: what the modern processors have that it does not show yet, from the same check (the two cores, low-power processors, caches,
    and perhaps how instructions pass through the pipeline).
-7. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
+4. The example design of an RP2040 board of one's own, compared with a real one: the microSD card, the motion sensor, the buttons, the lights, and the charger.
+5. What the check of every chip's blocks (docs/reference/features.md) found missing that a program can meet, on the chips at hand: the
+   C6's event matrix, and Wi-Fi's promiscuous mode.
+6. The Picos: what is left of the RP and RP2350 entries, small differences in timing and settings that few programs use; as they come up.
+7. The ESP32-S3: the other S3 entries.
+8. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+9. Small leftovers on the boards at hand: what is left of B1 for the Feathers and the XIAOs, the component limits, G24, M4, and the
+   circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
+10. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries, and D6 and B1 for that board.
-8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
-9. The SAMD21 (P6), checked on the QT Py boards.
-10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+11. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+12. The SAMD21 (P6), checked on the QT Py boards.
+13. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 

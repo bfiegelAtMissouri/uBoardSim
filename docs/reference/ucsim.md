@@ -484,10 +484,34 @@ error rather than Wookie's bytes and a warning; with the Motorola spec they are 
 
 On a 68HC11, reset sets the S bit of the CCR, and STOP does nothing while S is set; a program clears S (TPA,
 ANDA #$7F, TAP) before STOP can stop the clock. The labs end every program with STOP, so uCSim's **STOP ends the
-program** setting is on by default: STOP halts the simulation whatever S holds, and reset leaves S clear
-(CCR = $50), as Wookie does. With it off, uCSim follows the chip in either behavior: reset gives CCR = $D0, a STOP
+program** setting is on by default: STOP halts the simulation whatever S holds. Reset gives CCR = $D0 either way (with Wookie
+behavior and the setting on, $50, as in Wookie). With it off, uCSim follows the chip in either behavior: a STOP
 with S set does nothing and the program runs on, and the status line names the first STOP that did so. The exercise
 checker always runs with STOP ending the program.
+
+### Mistakes the simulator reports
+
+A program that is wrong should not seem right because the simulator starts from zeros. These checks go beyond a 68HC11, which would
+run on with whatever its registers held (`Simulator.CheckMistakes`; Wookie behavior has none of them):
+
+- **A register or flag without a value.** Reset sets only S, X, I, and PC. An instruction that computes with, stores, or branches on A, B,
+  X, Y, or N, Z, V, C, or H before the program sets it stops with "STD uses register B, which has no value yet". Pushing, pulling,
+  exchanging, and an interrupt's saving and restoring carry "no value" along without an error (`RegisterValues`). A value typed
+  into the register counts as set.
+- **Data that runs.** An instruction fetched from an address the program filled with FCB, FDB, or FCC stops with "This is data, not an instruction".
+- **Bytes left on the stack.** At STOP, a note gives their number.
+
+`ErrorExplainer` adds to each run-time error what the program's lines and the simulator's state show to be the likely cause: a missing STOP
+or RTS, a forgotten `#`, a variable never stored, a loop that passes the end of its table, a pointer that holds a value and not an address, or
+a mode without memory there. The assembler also warns about a 2-byte instruction on a 1-byte variable, a store to a label with no
+RMB, and a store over an instruction.
+
+What cannot be reported is a mistake that the program's data never reaches: a signed branch in place of an unsigned one gives the right
+result while every value is below 128. The exercise checker's cases are for those.
+
+The stack checks are uCSim's own as well: a 68HC11 pulls whatever is above SP. When a person types SP, the bytes above it that hold values count as
+on the stack (`Simulator.StackTyped`), so one PULX or RTS can be tried on starting values typed in or placed with FCB. Wookie answers a typed SP with
+"stack undefined" until the program's LDS has run.
 
 ### Where the behavior comes from
 
@@ -640,8 +664,7 @@ was changed to match it:
   `page   2` (3, ...); a label on the PAGE line is defined.
 - **Errors in the program**: a branch out of range assembles as `$FE`; an index offset outside 0-255 is an error; a
   label on a line with an unrecognized mnemonic is not defined.
-- **Registers at reset**: A, B, X, Y, SP = 0, CCR = $50 (X and I set), PC = the program start (CCR = $D0 with
-  **STOP ends the program** off).
+- **Registers at reset**: A, B, X, Y, SP = 0, CCR = $50 (X and I set), PC = the program start. uCSim gives CCR = $D0, as the chip does, unless Wookie behavior is on.
 - **STOP**: the simulation halts with PC on the STOP instruction (see [STOP and the S bit](#stop-and-the-s-bit)).
 - **Run-time errors** read "Instruction at c002: Reading from uninitialized memory at b000." The faulting
   instruction completes (an uninitialized byte reads as 0) and PC moves past it.

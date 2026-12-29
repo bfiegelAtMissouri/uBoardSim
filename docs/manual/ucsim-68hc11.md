@@ -62,6 +62,15 @@ the table.
 
 `BHS` and `BLO` compare unsigned numbers; `BGE` and `BLT` compare signed ones. Change 91 to 200 and it still works. Change `BHS` to `BGE`, and 200 counts as −56.
 
+## When something is wrong
+
+uCSim stops at a mistake it can see and says which line it was and what to look at. A 68HC11 starts with nothing certain in A, B, X, Y, or the flags, so a
+program that reads one before setting it stops too, even though the panel shows 0. Leave out the `CLRA` above, for example, and the program stops at the
+first `CMPA`.
+
+Some mistakes give a right answer by luck: a `BGE` where `BHS` belongs works until a value passes 127. Try your program with other values, large ones
+included.
+
 ## Subroutines and the stack
 
 `JSR` puts the return address on the stack and jumps; `RTS` takes it back. The program must say where the stack is first, with

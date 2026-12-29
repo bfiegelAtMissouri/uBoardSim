@@ -151,6 +151,12 @@ Two more differences affect only Wookie's listing, not the assembled bytes, and 
   Wookie, so the next line is read as part of that one. The simulator ends a line at any carriage return.
   (tests/Hc11Golden/asm/P11_s19_split shows it.)
 
+## Reset (W22)
+
+| Topic | Motorola documents | Wookie 2.3.6 | The simulator |
+|:--|:--|:--|:--|
+| The registers after reset (seen right after loading, so there is no program) | S, X, and I are set (CCR = $D0); N, Z, V, C, H, A, B, X, and Y hold anything | CCR = $50, with S clear; the registers are 0 | Wookie behavior: Wookie's. Motorola spec: CCR = $D0, and an instruction that uses a register or flag before the program sets it stops with an error |
+
 ## Reports about Wookie elsewhere
 
 A search in October 2026 found these other descriptions of Wookie's behavior; the simulator matches each one:

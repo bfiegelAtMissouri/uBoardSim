@@ -339,7 +339,15 @@ public sealed class Hc11Processor : IProcessor
 
     public void ClearHistory() => Simulator.ClearHistory();
 
-    public string? LastError => Simulator.LastError;
+    public string? LastError
+    {
+        get
+        {
+            if (Simulator.LastError is not { } error) return null;
+            string explanation = ErrorExplainer.Explain(Simulator);
+            return 0 == explanation.Length ? error : $"{error.TrimEnd('.')}. {explanation}";
+        }
+    }
 
     public int? LastInstructionAddress => Simulator.LastInstructionAddress;
 
@@ -347,7 +355,9 @@ public sealed class Hc11Processor : IProcessor
 
     public long Cycles => (long)Simulator.Cpu.Cycles;
 
-    public string RunNote => Simulator.SkippedStopAddress is ushort address
+    public string RunNote => (ErrorExplainer.StackNote(Simulator) is { Length: > 0 } note ? " " + note : "") + SkippedStopNote;
+
+    private string SkippedStopNote => Simulator.SkippedStopAddress is ushort address
         ? $" The STOP at ${address:X4} did nothing because the S bit is set (a 68HC11 sets S at reset). To stop there, clear S first: TPA, ANDA #$7F, TAP."
         : "";
 
@@ -437,6 +447,7 @@ public sealed class Hc11Processor : IProcessor
             case 7: cpu.CCR = (byte)value; break;
             default: throw new ArgumentOutOfRangeException(nameof(index));
         }
+        Simulator.RegisterSet(index);
     }
 
     public int ProgramCounter => Simulator.Cpu.PC;

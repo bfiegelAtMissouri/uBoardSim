@@ -51,7 +51,7 @@ public sealed class SimulatorState
     internal readonly bool[] Initialized = new bool[0x10000];
     internal readonly string?[] StackTags = new string?[0x10000];
     internal Hc11AssemblyResult? Program;
-    internal bool StackDefined;
+    internal bool StackDefined, StackTyped;
     internal ushort StackBase;
     internal ushort? WookieStackBase, LastErrorAddress, LastInstructionAddress, SkippedStopAddress;
     internal string? LastError;
@@ -60,6 +60,7 @@ public sealed class SimulatorState
     internal readonly List<int> UnmappedProgramBytes = new();
     internal readonly IoPorts.State Ports = new();
     internal readonly List<PinEvent> PinLog = new();
+    internal RegisterValues.State Values;
 }
 
 /// <summary>
@@ -72,7 +73,7 @@ public sealed class SimulatorState
 /// again continues from there. Addresses in messages are hex without leading zeros, as Wookie writes them.
 /// An illegal opcode, or a stack instruction before the stack is defined, stops before the instruction.
 /// </summary>
-public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarget
+public sealed partial class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarget
 {
     private readonly string?[] stackTags = new string?[0x10000];
     private readonly List<(int Address, byte Value, bool Init, string? Tag)> journal = new();
@@ -97,7 +98,26 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
     public bool StackDefined { get; private set; }
 
     /// <summary>SP value when the stack was defined; pulling above it is a stack underflow.</summary>
-    public ushort StackBase { get; private set; }
+    public ushort StackBase
+    {
+        get => StackTyped ? WrittenAbove(stackBase) : stackBase;
+        private set => stackBase = value;
+    }
+
+    private ushort stackBase;
+
+    /// <summary>
+    /// True when a person typed SP. The bytes that hold values above it then count as on the stack, so an exercise's starting values can be
+    /// typed in and a single PULX or RTS tried on them.
+    /// </summary>
+    public bool StackTyped { get; private set; }
+
+    private ushort WrittenAbove(ushort address)
+    {
+        int top = address;
+        while (address + 256 > top && 0xFFFF > top && Memory.IsInitialized(top + 1) && true != Program?.LineOfAddress.ContainsKey(top + 1)) ++top;
+        return (ushort)top;
+    }
 
     public HashSet<ushort> Breakpoints { get; } = new();
     public DataBreakpoint? DataBreakpoint { get; set; }
@@ -175,7 +195,8 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
             XirqAsserted = Cpu.XirqAsserted,
             Program = Program,
             StackDefined = StackDefined,
-            StackBase = StackBase,
+            StackBase = stackBase,
+            StackTyped = StackTyped,
             WookieStackBase = WookieStackBase,
             LastError = LastError,
             LastErrorAddress = LastErrorAddress,
@@ -183,6 +204,7 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
             SkippedStopAddress = SkippedStopAddress,
             InstructionCount = InstructionCount,
             Last = Last,
+            Values = values.Current,
         };
         Memory.Save(state.Memory, state.Initialized);
         Array.Copy(stackTags, state.StackTags, stackTags.Length);
@@ -201,6 +223,7 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
         Program = state.Program;
         StackDefined = state.StackDefined;
         StackBase = state.StackBase;
+        StackTyped = state.StackTyped;
         WookieStackBase = state.WookieStackBase;
         LastError = state.LastError;
         LastErrorAddress = state.LastErrorAddress;
@@ -216,6 +239,8 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
         Ports.PinLog.Clear();
         Ports.PinLog.AddRange(state.PinLog);
         pendingError = null;
+        values.Changed(Registers);
+        values.Current = state.Values;
         ClearHistory();
     }
 
@@ -231,8 +256,8 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
     }
 
     /// <summary>
-    /// True (the default, as in Wookie): STOP ends the program. False: as on the chip, reset sets the S bit and STOP
-    /// does nothing until the program clears S (<see cref="Hc11Cpu.StopEndsProgram"/>). Takes effect at the next
+    /// True (the default, as in Wookie): STOP ends the program. False: as on the chip, STOP
+    /// does nothing until the program clears S, which reset sets (<see cref="Hc11Cpu.StopEndsProgram"/>). Takes effect at the next
     /// <see cref="Reset"/>.
     /// </summary>
     public bool StopEndsProgram
@@ -357,13 +382,16 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
         Cpu.PC = ProcessorMode.RugWarriorBootstrap == Mode ? (ushort)0 : (ushort)(Program?.StartAddress ?? 0);
         StackDefined = false;
         StackBase = 0;
+        StackTyped = false;
         LastError = null;
         LastErrorAddress = null;
         LastInstructionAddress = null;
         SkippedStopAddress = null;
+        AtStop = false;
         InstructionCount = 0;
         Array.Clear(stackTags);
         Ports.Reset(0);
+        values.Reset(Registers);
         ClearHistory();
     }
 
@@ -377,12 +405,13 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
     private sealed class HistoryEntry
     {
         public (byte A, byte B, ushort X, ushort Y, ushort SP, ushort PC, byte CCR, ulong Cycles, bool Waiting) Regs;
-        public bool StackDefined;
+        public bool StackDefined, StackTyped;
         public ushort StackBase;
         public long InstructionCount;
         public ushort? LastInstructionAddress;
         public (int Address, byte Value, bool Init, string? Tag)[] Writes = [];
         public readonly IoPorts.State Ports = new();
+        public RegisterValues.State Values;
     }
 
     private readonly HistoryEntry?[] history = new HistoryEntry?[HistoryLimit];
@@ -412,13 +441,16 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
             stackTags[addr] = tag;
         }
         (Cpu.A, Cpu.B, Cpu.X, Cpu.Y, Cpu.SP, Cpu.PC, Cpu.CCR, Cpu.Cycles, Cpu.Waiting) = entry.Regs;
-        (StackDefined, StackBase) = (entry.StackDefined, entry.StackBase);
+        (StackDefined, StackBase, StackTyped) = (entry.StackDefined, entry.StackBase, entry.StackTyped);
         InstructionCount = entry.InstructionCount;
         LastInstructionAddress = entry.LastInstructionAddress;
         LastError = null;
         LastErrorAddress = null;
+        AtStop = false;
         Last = null;
         Ports.Restore(entry.Ports);
+        values.Changed(Registers);
+        values.Current = entry.Values;
         return true;
     }
 
@@ -444,16 +476,19 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
     private StopReason StepInstruction()
     {
         Last = null;
+        AtStop = false;
         reads.Clear();
 
         var regs = (Cpu.A, Cpu.B, Cpu.X, Cpu.Y, Cpu.SP, Cpu.PC, Cpu.CCR, Cpu.Cycles, Cpu.Waiting);
-        var stackState = (StackDefined, StackBase);
+        var stackState = (StackDefined, stackBase, StackTyped);
         var entry = history[historyNext] ??= new HistoryEntry();
         entry.Regs = regs;
-        (entry.StackDefined, entry.StackBase) = stackState;
+        (entry.StackDefined, entry.StackBase, entry.StackTyped) = stackState;
         entry.InstructionCount = InstructionCount;
         entry.LastInstructionAddress = LastInstructionAddress;
         Ports.Save(entry.Ports);
+        values.Changed(Registers);
+        entry.Values = values.Current;
         journal.Clear();
         journaling = true;
         CurrentInstructionAddress = Cpu.PC;
@@ -467,8 +502,9 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
         {
             Rollback();
             (Cpu.A, Cpu.B, Cpu.X, Cpu.Y, Cpu.SP, Cpu.PC, Cpu.CCR, Cpu.Cycles, Cpu.Waiting) = regs;
-            (StackDefined, StackBase) = stackState;
+            (StackDefined, StackBase, StackTyped) = stackState;
             pendingError = null;
+            values.Current = entry.Values;
             LastError = ex.Message;
             LastErrorAddress = ex.Address;
             return StopReason.Error;
@@ -483,6 +519,7 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
         if (null != info.Instruction && null == info.Interrupt)
             Last = new LastStep(info.Address, info.Instruction, new CpuState(regs.A, regs.B, regs.X, regs.Y, regs.SP, regs.PC, regs.CCR),
                                 reads.ToArray());
+        CheckUse(info, new CpuState(regs.A, regs.B, regs.X, regs.Y, regs.SP, regs.PC, regs.CCR), regs.Waiting);
         historyNext = (historyNext + 1) % HistoryLimit;
         if (historyCount < HistoryLimit) ++historyCount;
 
@@ -504,6 +541,7 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
         LastInstructionAddress = info.Address;
         if (Hc11StepOutcome.Stopped == info.Outcome)
         {
+            AtStop = true;
             Cpu.PC = info.Address;           // as in Wookie, PC stays on the STOP instruction
             return StopReason.Stopped;
         }
@@ -560,8 +598,8 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
     }
 
     /// <summary>
-    /// Sets SP from the user interface (editing the SP register). This defines the stack, with its base at the new SP,
-    /// as an LDS instruction would.
+    /// Sets SP from the user interface (editing the SP register). This defines the stack; the bytes that hold values above the new SP
+    /// are on it (<see cref="StackTyped"/>).
     /// </summary>
     public void SetStackPointer(ushort sp)
     {
@@ -569,6 +607,7 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
         Cpu.SP = sp;
         StackDefined = true;
         StackBase = sp;
+        StackTyped = Hc11Behavior.Wookie != Behavior;
     }
 
     /// <summary>Value at an address for display: the I/O register value in Briefcase mode, otherwise memory.</summary>
@@ -714,6 +753,7 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
             return;
         }
         Record(address);
+        values.Written(address);
         Memory[address] = value;
         stackTags[address] = tag; // a store into the stack replaces whatever was pushed there
     }
@@ -756,6 +796,7 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarg
         {
             StackDefined = true;
             StackBase = sp;
+            StackTyped = false;
         }
     }
 

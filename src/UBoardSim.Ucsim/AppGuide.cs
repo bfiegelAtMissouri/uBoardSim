@@ -102,7 +102,8 @@ public static class AppGuide
             "Register B == 0000 stops when B reaches 0."),
 
         new("When the program stops with an error",
-            "Five errors can stop a running program. The status bar names the instruction's address.\n" +
+            "The status bar names the instruction's address, says what most likely went wrong, and names the line. These errors can " +
+            "stop a running program:\n" +
             "• Reading from uninitialized memory at xxxx: the program read a byte it never wrote, usually a variable reserved " +
             "with RMB that was not given a value first (in the Memory panel, never-written bytes are faded).\n" +
             "• Illegal opcode fetched at xxxx: the program ran into memory that holds no instruction, usually because it " +
@@ -112,10 +113,18 @@ public static class AppGuide
             "• Stack underflow: the program pulled more than it pushed, for example an RTS without a JSR, or a PULA too many.\n" +
             "• Trying to access memory at xxxx, but no memory mapped there: the address has no memory in this processor mode " +
             "(see Processor modes and the memory map).\n" +
+            "• LDAA uses register X, which has no value yet (or another instruction, register, or flag): only S, X, and I in the CCR " +
+            "have known values when a 68HC11 starts. The registers show 0, but a real chip can start with anything in them, so give " +
+            "each one a value first. Saving a register on the stack and pulling it again is always allowed.\n" +
+            "• This is data, not an instruction: the program ran into its own FCB or FDB values, usually because a STOP, RTS, or " +
+            "branch is missing.\n" +
+            "After STOP, the status bar also says when bytes are left on the stack: a push without a pull, or a subroutine that " +
+            "never returned.\n" +
             "Back undoes instructions from there, to see how the program got to the error."),
 
         new("Registers, variables, memory, and the stack",
-            "M68HC11 CPU: every register can be changed by typing over it, then Tab. The CCR bits are buttons. Base: hex " +
+            "M68HC11 CPU: every register can be changed by typing over it, then Tab. The CCR bits are buttons. After typing SP, the bytes " +
+            "above it that hold values count as on the stack, so you can try one PULX or RTS. Base: hex " +
             "switches the registers between hex, decimal, and binary.\n" +
             "Variable Watch: the variables the program reserves or defines (RMB, FCB, FDB). An FCB or FDB table shows one " +
             "row per byte or word (TABLE, TABLE+1, ...), up to 8 rows. Type over " +
@@ -172,6 +181,9 @@ public static class AppGuide
             "• SBC with M = $FF and C = 1, DAA on a value that is not the sum of two BCD numbers, and ASR n,Y.\n" +
             "• Some cycle counts: for example, MUL takes 10 cycles; Wookie counts 11.\n" +
             "• The timer flags (TFLG1 and TFLG2) are $00 after reset; in Wookie they start with other values.\n" +
+            "• The S bit is 1 after reset (CCR = $D0); in Wookie it is 0 (CCR = $50).\n" +
+            "• A program that uses a register or a flag before giving it a value stops with an error; Wookie starts them at 0 and runs on. " +
+            "Running into data stops it too.\n" +
             "• Commas between bit-instruction operands (BSET $10,$80) are an error; Wookie reads them as an indexed " +
             "instruction with a different mask.\n" +
             "• After Assemble, a program starts at the reset vector; Wookie starts at the first instruction, which is the same " +

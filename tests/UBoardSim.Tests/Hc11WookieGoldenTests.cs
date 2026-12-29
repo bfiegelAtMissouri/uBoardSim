@@ -195,8 +195,7 @@ public class Hc11WookieGoldenTests
 
         var result = new Hc11Assembler { Behavior = behavior }.Assemble(source);
         Assert.True(result.Success, $"{name} does not assemble: " + string.Join("; ", result.Messages.Select(m => $"line {m.LineNumber}: {m.Text}")));
-        var sim = new Simulator { Mode = golden.Mode, Behavior = behavior };
-        sim.Load(result);
+        var sim = AsWookieStarts(golden.Mode, behavior, result);
         foreach (var (address, value) in golden.Inputs) sim.Poke(address, value);
         var reason = sim.Run(golden.MaxInstructions);
 
@@ -253,6 +252,19 @@ public class Hc11WookieGoldenTests
             problems.Add($"Incorrect PIOC Setup: Wookie {(warning ? "shows" : "does not show")} it, the simulator {(warning ? "does not" : "does")}");
 
         Assert.True(0 == problems.Count, $"{name}: {problems.Count} difference(s)\n" + string.Join("\n", problems.Take(30)));
+    }
+
+    /// <summary>
+    /// A simulator with the program loaded and Wookie's state after a reset: S clear, and registers that count as 0. The recordings started
+    /// from it, and the programs save registers and flags they never set. <see cref="Hc11MistakeTests"/> tests the state after reset
+    /// and the check for registers without a value.
+    /// </summary>
+    internal static Simulator AsWookieStarts(ProcessorMode mode, Hc11Behavior behavior, Hc11AssemblyResult program)
+    {
+        var sim = new Simulator { Mode = mode, Behavior = behavior, CheckMistakes = false };
+        sim.Load(program);
+        sim.Cpu.CCR &= 0x7F;
+        return sim;
     }
 
     private static string Fields(string hex) =>

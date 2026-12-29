@@ -64,9 +64,8 @@ public sealed partial class Hc11Cpu
     private bool WookieMode => Hc11Behavior.Wookie == Behavior;
 
     /// <summary>
-    /// True (the default, as in Wookie): STOP ends the program whatever the S bit, and reset leaves S clear. False: as
-    /// on the chip, reset sets S and STOP does nothing while S is set; it halts once the program clears S. Takes effect
-    /// for the reset at the next <see cref="Reset"/>.
+    /// True (the default, as in Wookie): STOP ends the program whatever the S bit. False: as
+    /// on the chip, STOP does nothing while S is set, as reset leaves it; it halts once the program clears S.
     /// </summary>
     public bool StopEndsProgram { get; set; } = true;
 
@@ -92,14 +91,14 @@ public sealed partial class Hc11Cpu
     }
 
     /// <summary>
-    /// Register state after reset: X and I set and the other registers cleared. With <see cref="StopEndsProgram"/>
-    /// (the default), S is clear as in Wookie 2.3.6 (CCR = $50); without it, S is set as on the chip (CCR = $D0).
+    /// Register state after reset: S, X, and I set as on the chip (CCR = $D0), and the other registers and condition codes, which hold
+    /// anything on the chip, cleared. In Wookie 2.3.6, S is clear (CCR = $50), unless STOP is to follow the S bit.
     /// </summary>
     public void Reset()
     {
         A = B = 0;
         X = Y = SP = PC = 0;
-        CCR = (byte)(Hc11Ccr.X | Hc11Ccr.I | (StopEndsProgram ? 0 : Hc11Ccr.S));
+        CCR = (byte)(Hc11Ccr.X | Hc11Ccr.I | (WookieMode && StopEndsProgram ? 0 : Hc11Ccr.S));
         Cycles = 0;
         Waiting = false;
     }

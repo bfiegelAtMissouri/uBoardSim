@@ -997,7 +997,7 @@ public sealed partial class MainViewModel : ObservableObject
             case RunOutcome.Stopped:
                 halted = true;
                 SetStatus($"{processor.EndedText.TrimEnd('.')} at {Hx(processor.LastInstructionAddress)}. " +
-                          $"{processor.InstructionCount} instructions, {processor.Cycles} cycles.", false);
+                          $"{processor.InstructionCount} instructions, {processor.Cycles} cycles." + SkippedStopText, false);
                 break;
             case RunOutcome.Breakpoint:
                 SetStatus($"Breakpoint: stopped after the instruction at {Hx(processor.LastInstructionAddress)}.", false);
