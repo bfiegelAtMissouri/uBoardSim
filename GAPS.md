@@ -1588,6 +1588,8 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   stack that underflows, and at memory that is not there, and says the likely cause (`RegisterValues`, `ErrorExplainer`). It cannot report a mistake
   the program's data never reaches (a signed branch while every value is below 128), or a pointer that writes past its own table into another
   variable's memory. The other processors check memory without a value, but not registers.
+- **U7. Two features of Wookie that uCSim has in another form.** Printing: uCSim saves the source and the listing as text, for any program that
+  prints. Running a program against a file of tests (Wookie's `test.txt`): uCSim has exercise files (Check Exercise) and does not read Wookie's.
 
 ## Boards outside the breadboard
 

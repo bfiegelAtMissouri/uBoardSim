@@ -59,8 +59,19 @@ public partial class MainView : UserControl
         {
             if (null != Vm && SourceEditor.Text != Vm.SourceText) Vm.SourceText = SourceEditor.Text;
         };
-        // Tunneling, so the shortcuts work wherever the focus is (except Space and Ctrl+A while typing).
-        AddHandler(KeyDownEvent, OnShortcutKeyDown, RoutingStrategies.Tunnel);
+        // On the window and tunneling, so the shortcuts work wherever the focus is (except Space and Ctrl+A while typing), and when nothing
+        // has it: Assemble hides the Source editor, which loses the focus with it.
+        TopLevel? shortcutRoot = null;
+        AttachedToVisualTree += (_, _) =>
+        {
+            shortcutRoot = TopLevel.GetTopLevel(this);
+            shortcutRoot?.AddHandler(KeyDownEvent, OnShortcutKeyDown, RoutingStrategies.Tunnel);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            shortcutRoot?.RemoveHandler(KeyDownEvent, OnShortcutKeyDown);
+            shortcutRoot = null;
+        };
         SizeChanged += (_, e) => ApplyLayout(e.NewSize);
         // Files opened from Explorer or Finder (see SimulatorApp.RequestOpen) wait until the view can reach storage.
         InitSections();
@@ -542,6 +553,23 @@ public partial class MainView : UserControl
             int index = Vm.Listing.IndexOf(row);
             if (0 <= index) ListingItems.ContainerFromIndex(index)?.BringIntoView();
         }, DispatcherPriority.Background);
+    }
+
+    /// <summary>Puts a double-clicked byte's address and value into the boxes under the memory, ready to type the new value.</summary>
+    private void OnMemoryCellDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is not Control { DataContext: MemoryCellViewModel cell } || Vm is not { } vm || !vm.ChooseMemoryCell(cell)) return;
+        e.Handled = true;
+        PokeValueBox.Focus();
+        PokeValueBox.SelectAll();
+    }
+
+    /// <summary>Enter in the value's box does what Set does.</summary>
+    private void OnPokeValueKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (Key.Enter != e.Key || Vm is not { } vm) return;
+        vm.PokeCommand.Execute(null);
+        e.Handled = true;
     }
 
     /// <summary>Sets or deletes a breakpoint after asking, as Wookie does.</summary>

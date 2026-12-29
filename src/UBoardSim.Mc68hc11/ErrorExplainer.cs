@@ -54,6 +54,11 @@ public static class ErrorExplainer
         if (null == program.StartAddress) return "The program has no instructions yet. Write them after ORG $C000, each starting with a tab.";
         var last = LineAt(program, sim.LastInstructionAddress);
         int at = sim.LastErrorAddress ?? 0;
+        if (LineAt(program, at) is { } missing && sim.UnmappedProgramBytes.Contains(at))
+        {
+            string move = ProcessorMode.Briefcase == sim.Mode ? " Put it at $C000 or above, or choose Rug Warrior Expanded in Settings." : " Move it with ORG.";
+            return $"Line {missing.LineNumber} belongs at ${at:X4}, where this processor mode has no memory, so it was not loaded.{move}";
+        }
         if (null == last)
         {
             return ProcessorMode.RugWarriorBootstrap == sim.Mode && 0 == sim.InstructionCount

@@ -174,7 +174,7 @@ public static class ArmGuide
             "A program with an isr_hardfault gets the HardFaults in its own routine instead, as on the chip."),
 
         new("Registers, variables, memory, and the stack",
-            "Values can be typed over in the CPU panel, Variable Watch, and Memory (Set). Base shows them in hex, decimal, or binary; " +
+            "Values can be typed over in the CPU panel, Variable Watch, and Memory (double-click a byte). Base shows them in hex, decimal, or binary; " +
             "0x in front of a number means hex in any base. PRIMASK is 1 while interrupts are off, and once main has returned.\n" +
             "The Memory panel shows one of three memories: Data (SRAM, from 0x20000000), Program (flash, from 0x10000000), and " +
             "Constants (flash, from 0x10100000). The vector table is at the start of SRAM, and the variables follow it from " +

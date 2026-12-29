@@ -138,7 +138,7 @@ public static class RiscVGuide
             "• An instruction that the core does not have. A program that sets mtvec gets these errors in its own routine instead, as on the chip."),
 
         new("Registers, variables, memory, and the stack",
-            "Values can be typed over in the CPU panel, Variable Watch, and Memory (Set). Base shows them in hex, decimal, or " +
+            "Values can be typed over in the CPU panel, Variable Watch, and Memory (double-click a byte). Base shows them in hex, decimal, or " +
             "binary; 0x in front of a number means hex in any base.\n" +
             "The Memory panel shows one of four memories: Data (SRAM, from 0x3FC80000), Program (flash, from 0x42000000), Constants " +
             "(flash, from 0x3C100000), and RTC memory (from 0x50000000). Faded bytes were never written.\n" +

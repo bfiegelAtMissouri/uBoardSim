@@ -370,4 +370,9 @@ from its LEDs and its register's bits, and strobes it; and
 shows a crash report's panel over the window and closes it; and with a work store, as in the browser, opens the
 program kept from the last visit and keeps an edit.
 
+`ClassTutorialTests` does what a student of an assembly class does, with the keyboard and the mouse: presses F7 while typing in the Source
+tab and steps with the space bar at once, reads the stack, changes a register, a variable, and a double-clicked byte of memory, stops at an
+instruction and at a value, reads port C with two inputs lit, holds IRQ for one step, and meets the error messages of a missing `#`, a missing STOP, a
+stack that was not set up, and a variable without a value.
+
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.

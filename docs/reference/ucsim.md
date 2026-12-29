@@ -199,7 +199,7 @@ Keyboard shortcuts, as in Wookie:
 | Key | Action |
 |:--|:--|
 | F10 | Start/Stop (also F5) |
-| Space or F11 | Step (Space only when the cursor is not in a text box) |
+| Space or F11 | Step (Space only when the cursor is not in a text box; right after Assemble it steps) |
 | Shift+F11 | Step Back (uCSim only) |
 | F1, F2 | Smaller and larger code text (also the A- and A+ buttons, and Ctrl+minus and Ctrl+plus) |
 | Ctrl+N | New |
@@ -256,6 +256,7 @@ On a Mac, Cmd works in place of Ctrl.
 - **Stack**: from SP+1 to the stack base, each byte labeled with its source (A, B, XH, XL, RetH, RetL, CCR, ...). The
   values follow the registers' base (hex, decimal, or binary).
 - **Memory**: 256 bytes at a time. X = no memory mapped, faded = never written, red = changed by the last step or run.
+  Double-click a byte to change it: type the value and press Enter (or use the Set address boxes).
   **Decimal** shows the bytes in decimal (the addresses and column headings stay in hex; Set then takes a decimal
   value). **Show ASCII** adds each row as characters ($20-$7E; other bytes as `.`), as in Wookie. **Clear** sets every
   byte of memory to $00 without loading the program's code and data again (Reset loads them); the registers and the
@@ -274,7 +275,7 @@ On a Mac, Cmd works in place of Ctrl.
   as Wookie does: uppercase letters, digits, and punctuation ($20-$5F) show; lowercase letters and control codes show
   nothing; bit 7 is ignored. With Segments off, the display shows plain ASCII characters. "Incorrect PIOC Setup"
   appears unless PIOC bits HNDS, OIN, PLS, and INVB are 0 (PIOC $00 or $02), as in Wookie; the reset value $03 shows
-  it. While it shows, a write to PORTB is ignored: the character is lost, not shown later when PIOC is corrected.
+  it. In a mode without ports B and C it does not appear, since no value of PIOC would make the display work. While it shows, a write to PORTB is ignored: the character is lost, not shown later when PIOC is corrected.
 - **Keypad** (Briefcase mode): a 16-key keypad on port C, as in Wookie's Keypad window. Keys 0-F are in four rows:
   0-3, 4-7, 8-B, C-F. Key k joins row pin PC(k / 4) to column pin PC(4 + k mod 4). With DDRC = $0F, the columns
   PC7-PC4 read 1, except that while a key is held, its column reads 0 when the program drives its row low. A key is

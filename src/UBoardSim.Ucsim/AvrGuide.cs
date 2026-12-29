@@ -108,7 +108,7 @@ public static class AvrGuide
             "• An instruction the ATmega328P does not have."),
 
         new("Registers, variables, memory, and the stack",
-            "Values can be typed over in the CPU panel, Variable Watch, and Memory (Set). Base shows them in hex, decimal, or " +
+            "Values can be typed over in the CPU panel, Variable Watch, and Memory (double-click a byte). Base shows them in hex, decimal, or " +
             "binary; 0x in front of a number means hex in any base.\n" +
             "X, Y, and Z are r27:r26, r29:r28, and r31:r30 as 16-bit pointers.\n" +
             "The Memory panel shows one of three memories: Data (the registers from 0x0000, the I/O registers from 0x0020, and " +

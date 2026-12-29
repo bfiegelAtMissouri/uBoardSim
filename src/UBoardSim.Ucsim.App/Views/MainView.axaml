@@ -786,6 +786,7 @@
                                            Classes.uninit="{Binding IsUninitialized}"
                                            Classes.unmapped="{Binding IsUnmapped}"
                                            Classes.changed="{Binding IsChanged}"
+                                           Background="Transparent" DoubleTapped="OnMemoryCellDoubleTapped"
                                            Text="{Binding Text}" />
                               </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -799,12 +800,12 @@
                 </StackPanel>
               </ScrollViewer>
               <TextBlock Classes="header" Margin="0,6,0,6" TextWrapping="Wrap"
-                         Text="X = no memory mapped. Faded = never written. Red = changed by the last step or run." />
+                         Text="X = no memory mapped. Faded = never written. Red = changed by the last step or run. Double-click a byte to change it." />
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <TextBlock Text="Set address" VerticalAlignment="Center" />
                 <TextBox Classes="mono" Text="{Binding PokeAddressText}" Width="{Binding AddressBoxWidth}" PlaceholderText="{Binding MemoryAddressText}" />
                 <TextBlock Text="to" VerticalAlignment="Center" />
-                <TextBox Classes="mono" Text="{Binding PokeValueText}" Width="50" PlaceholderText="00"
+                <TextBox x:Name="PokeValueBox" Classes="mono" Text="{Binding PokeValueText}" Width="50" PlaceholderText="00" KeyDown="OnPokeValueKeyDown"
                          ToolTip.Tip="The value in hex (in decimal with Decimal checked); a leading $ or % enters hex or binary" />
                 <Button Content="Set" Command="{Binding PokeCommand}" />
               </StackPanel>
@@ -859,7 +860,7 @@
                 </ItemsControl>
                 <ToggleButton Content="Segments" IsChecked="{Binding DisplaySegments}" VerticalAlignment="Center"
                               ToolTip.Tip="On: 14-segment characters. Off: plain ASCII characters." />
-                <TextBlock Text="Incorrect PIOC Setup" Foreground="#C62828" VerticalAlignment="Center"
+                <TextBlock Text="Incorrect PIOC Setup" Foreground="#C62828" VerticalAlignment="Center" Width="100" TextWrapping="Wrap"
                            IsVisible="{Binding DisplayPiocIncorrect}"
                            ToolTip.Tip="PIOC bits HNDS, OIN, PLS, and INVB must be 0 for the display; until then, writes to PORTB are ignored" />
               </StackPanel>

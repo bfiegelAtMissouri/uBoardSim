@@ -131,8 +131,8 @@ public static class AppGuide
             "a value to change it; Base switches between hex, decimal, and binary; a leading $ or % enters hex or binary in " +
             "any base. Add watches a byte or a word at any address.\n" +
             "Memory: 256 bytes at a time from the address you type. X = no memory at that address in this mode, faded = never " +
-            "written, red = changed by the last step or run. Show ASCII adds the bytes as characters. Clear sets every byte to " +
-            "$00 without loading the program again (Reset loads it).\n" +
+            "written, red = changed by the last step or run. To change a byte, double-click it, type the new value, and press " +
+            "Enter. Show ASCII adds the bytes as characters. Clear sets every byte to $00 without loading the program again (Reset loads it).\n" +
             "Stack: the bytes from SP+1 up to the stack base, each labeled with what put it there (A, B, XH, XL, RetH, RetL, " +
             "CCR, ...)."),
 

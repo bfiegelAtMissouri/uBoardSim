@@ -71,7 +71,7 @@ Click a panel's title to fold or open it, and use the arrows in the title to mov
 |:--|:--|:--|
 | CPU | Registers and flags | Type a new value; click a flag |
 | Variable Watch | The variables your program names | Type a new value; add any address |
-| Memory | 256 bytes at a time. Faded bytes were never written; red ones just changed | Go to an address; set a byte |
+| Memory | 256 bytes at a time. Faded bytes were never written; red ones just changed | Go to an address; double-click a byte to change it |
 | Stack | What is on the stack, and what put it there | |
 | I/O Registers | Every port and peripheral, bit by bit | Click a bit to invert it, or an input to change its level |
 | Serial Port | What the program sends (not on the 68HC11) | Type something for it to receive |

@@ -416,7 +416,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool DisplayAscii => !DisplaySegments;
 
-    /// <summary>True when PIOC is not set up for the 4-character display (Wookie shows "Incorrect PIOC Setup").</summary>
+    /// <summary>True when the mode has the 4-character display and PIOC is not set up for it (Wookie shows "Incorrect PIOC Setup").</summary>
     [ObservableProperty] private bool displayPiocIncorrect;
 
     // ---- Pin Scope
@@ -910,7 +910,27 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshMemory(markChanges: false);
     }
 
-    /// <summary>Writes one byte of memory, like double-clicking a cell in Wookie's Memory window.</summary>
+    /// <summary>Puts a byte of the Memory panel into the boxes that change one. False when no memory is mapped there.</summary>
+    public bool ChooseMemoryCell(MemoryCellViewModel cell)
+    {
+        for (int r = 0; r < MemoryRows.Count; ++r)
+        {
+            int column = MemoryRows[r].Cells.IndexOf(cell);
+            if (0 > column) continue;
+            int address = Wrapped(memoryStart + r * 16 + column);
+            if (!processor.IsMapped(address, ShownSpace))
+            {
+                SetStatus($"No memory is mapped at {Hx(address)} in this processor mode.", true);
+                return false;
+            }
+            PokeAddressText = AddressText(address);
+            PokeValueText = cell.Text;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Writes one byte of memory.</summary>
     [RelayCommand]
     private void Poke()
     {
@@ -1048,7 +1068,7 @@ public sealed partial class MainViewModel : ObservableObject
                 if (DisplayChars[i] != text) DisplayChars[i] = text;
                 if (DisplayCodes[i] != c) DisplayCodes[i] = c;
             }
-            DisplayPiocIncorrect = sim.Ports.DisplayPiocIncorrect;
+            DisplayPiocIncorrect = PortsBAndCWork && sim.Ports.DisplayPiocIncorrect;
             Keypad?.Refresh();
         }
         RefreshScope();

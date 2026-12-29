@@ -154,6 +154,17 @@ public class Hc11MistakeTests
         Assert.Contains("Briefcase mode has no memory at $B000", ErrorExplainer.Explain(sim));
     }
 
+    [Fact(DisplayName = "68HC11 mistakes: an interrupt routine where Briefcase mode has no memory is named, not the interrupted line")]
+    public void RoutineWithoutMemory()
+    {
+        var sim = new Simulator { Mode = ProcessorMode.Briefcase };
+        sim.Load(new Hc11Assembler().Assemble("\tORG\t$C000\n\tLDS\t#$01FF\n\tCLI\nLOOP\tBRA\tLOOP\n\tORG\t$B000\nISR\tRTI\n\tORG\t$FFF2\n\tFDB\tISR\n"));
+        for (int i = 0; i < 4; ++i) sim.Step();
+        sim.Cpu.IrqAsserted = true;
+        for (int i = 0; i < 4 && null == sim.LastError; ++i) sim.Step();
+        Assert.StartsWith("Line 6 belongs at $B000", ErrorExplainer.Explain(sim));
+    }
+
     [Fact(DisplayName = "68HC11 mistakes: bytes left on the stack at STOP are counted")]
     public void StackNote()
     {
