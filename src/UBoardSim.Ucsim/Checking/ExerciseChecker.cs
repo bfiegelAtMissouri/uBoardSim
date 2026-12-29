@@ -100,7 +100,7 @@ public sealed class ExerciseChecker
             report.Checks.Add(new CheckResult(CheckIds.Results, Title(CheckIds.Results), CheckStatus.Fail,
                 ["no test case could run: the program did not assemble"], HintFor(CheckIds.Results)));
             foreach (var id in new[] { CheckIds.SimulatorErrors, CheckIds.InputsChanged, CheckIds.StackBalanced,
-                         CheckIds.MainDataInSubroutine, CheckIds.StaticVariables })
+                         CheckIds.MainDataInSubroutine, CheckIds.StaticVariables, CheckIds.ClosedStack, CheckIds.ResultOnStack })
                 if (Applies(id)) report.Checks.Add(new CheckResult(id, Title(id), CheckStatus.NotChecked, ["the program did not assemble"], HintFor(id)));
         }
 
@@ -119,6 +119,8 @@ public sealed class ExerciseChecker
         CheckIds.StackBalanced => spec.StackBalanced,
         CheckIds.MainDataInSubroutine => spec.Subroutine is { MainDataLabels.Count: > 0 },
         CheckIds.StaticVariables => spec.Subroutine is { NoStaticVariables: true },
+        CheckIds.ClosedStack => spec.NoClosedStack,
+        CheckIds.ResultOnStack => spec.Subroutine is { ResultBytesOnStack: > 0 },
         _ => true,
     };
 
@@ -137,6 +139,8 @@ public sealed class ExerciseChecker
         CheckIds.StackBalanced => $"No bytes left on the stack at {End}",
         CheckIds.MainDataInSubroutine => "Subroutine does not access main-program variables",
         CheckIds.StaticVariables => "Subroutine uses only stack (dynamic) variables",
+        CheckIds.ClosedStack => "No access to a part of the stack that is already closed",
+        CheckIds.ResultOnStack => $"Subroutine returns with its {spec.Subroutine?.ResultBytesOnStack}-byte result on top of the stack",
         _ => id,
     };
 
@@ -382,6 +386,9 @@ public sealed class ExerciseChecker
         public List<string> InputChanges = new();
         public List<string> MainDataAccesses = new();
         public List<string> StaticWrites = new();
+        public List<string> ClosedStackAccesses = new();
+        public List<string> WrongReturns = new();
+        public int Returns;
         public string? StackImbalance;
     }
 
@@ -392,6 +399,9 @@ public sealed class ExerciseChecker
         var mainAccess = new List<string>();
         var staticWrites = new List<string>();
         var stack = new List<string>();
+        var closedStack = new List<string>();
+        var wrongReturns = new List<string>();
+        int returns = 0;
         var caseFailuresByGroup = new Dictionary<string, List<string>>();
 
         foreach (var tc in spec.Cases)
@@ -413,6 +423,9 @@ public sealed class ExerciseChecker
                 }
                 mainAccess.AddRange(outcome.MainDataAccesses.Take(3).Select(s => $"{name}: {s}"));
                 staticWrites.AddRange(outcome.StaticWrites.Take(3).Select(s => $"{name}: {s}"));
+                closedStack.AddRange(outcome.ClosedStackAccesses.Take(3).Select(s => $"{name}: {s}"));
+                wrongReturns.AddRange(outcome.WrongReturns.Take(1).Select(s => $"{name}: {s}"));
+                returns += outcome.Returns;
                 if (RunOutcome.Stopped != outcome.Reason)
                 {
                     string why = RunOutcome.Error == outcome.Reason ? outcome.Error! : $"did not reach {End} within {spec.MaxInstructions:N0} instructions";
@@ -473,6 +486,10 @@ public sealed class ExerciseChecker
         if (Applies(CheckIds.StackBalanced)) Add(report, CheckIds.StackBalanced, Title(CheckIds.StackBalanced), 0 == stack.Count, stack.Take(10).ToList());
         if (Applies(CheckIds.MainDataInSubroutine)) Add(report, CheckIds.MainDataInSubroutine, Title(CheckIds.MainDataInSubroutine), 0 == mainAccess.Count, mainAccess.Take(10).ToList());
         if (Applies(CheckIds.StaticVariables)) Add(report, CheckIds.StaticVariables, Title(CheckIds.StaticVariables), 0 == staticWrites.Count, staticWrites.Take(10).ToList());
+        if (Applies(CheckIds.ClosedStack)) Add(report, CheckIds.ClosedStack, Title(CheckIds.ClosedStack), 0 == closedStack.Count, closedStack.Take(10).ToList());
+        if (Applies(CheckIds.ResultOnStack))
+            Add(report, CheckIds.ResultOnStack, Title(CheckIds.ResultOnStack), 0 < returns && 0 == wrongReturns.Count,
+                0 == returns ? ["the subroutine never returned"] : wrongReturns.Take(10).ToList());
     }
 
     private static void Fail(ExerciseReport report, Dictionary<string, List<string>> byGroup, string name, string group, string why)
@@ -548,6 +565,8 @@ public sealed class ExerciseChecker
             };
         }
 
+        if (spec.NoClosedStack || spec.Subroutine is { ResultBytesOnStack: > 0 }) WatchStack(sim, program, subRange, outcome);
+
         outcome.Reason = sim.Run(spec.MaxInstructions);
         if (RunOutcome.Running == outcome.Reason) outcome.Reason = RunOutcome.NotLoaded; // ran out of instructions
         outcome.Error = sim.LastError;
@@ -561,7 +580,7 @@ public sealed class ExerciseChecker
             if (null != o.CountFrom)
             {
                 var line = program.Lines.FirstOrDefault(l => l.Label == o.CountFrom);
-                int bytes = true == program.DataSizes?.TryGetValue(o.CountFrom, out int size) ? size : line?.Bytes.Count ?? 0;
+                int bytes = true == program.DataSizes?.TryGetValue(o.CountFrom, out int size) ? size : null == line ? 0 : DataBytes(program, line);
                 count = Math.Max(0, bytes + o.CountOffset);
             }
             outcome.Outputs[o.Label] = HighFirst(sim, Snapshot(sim, (addr, addr + o.Bytes * count - 1)), o.Bytes);
@@ -579,6 +598,61 @@ public sealed class ExerciseChecker
             outcome.StackImbalance = $"SP = {sim.HexPrefix}{sim.StackPointer:X4} at {End}, but the stack started at {sim.HexPrefix}{from:X4} ({from - sim.StackPointer} byte(s) left)";
         }
         return outcome;
+    }
+
+    /// <summary>Follows a 68HC11 program's stack while it runs: accesses to bytes already pulled or closed, and where SP is after each
+    /// return of the subroutine.</summary>
+    private void WatchStack(IProcessor sim, AssembledProgram program, (int Lo, int Hi)? subroutine, CaseRun outcome)
+    {
+        var instructionAt = program.Lines.Where(l => l.IsInstruction && l.Address is int).GroupBy(l => l.Address!.Value).ToDictionary(g => g.Key, g => g.First());
+        int resultBytes = spec.Subroutine?.ResultBytesOnStack ?? 0;
+        var before = sim.AccessObserver;
+        int lowest = int.MaxValue;                       // the lowest address SP has had
+        var calls = new Stack<int>();                    // SP before each call that has not returned
+        bool secondByte = false;                         // of the return address, which calls and returns access low byte first or last
+        sim.AccessObserver = (pc, address, write) =>
+        {
+            before?.Invoke(pc, address, write);
+            if (!sim.StackDefined || !instructionAt.TryGetValue(pc, out var line)) return;
+            if (line.IsCall && write || line.IsReturn && !write)
+            {
+                if (line.IsCall && !secondByte) calls.Push(address);                      // the low byte goes where SP pointed
+                if (line.IsReturn && secondByte && calls.TryPop(out int atCall) && subroutine is { } s && pc >= s.Lo && pc <= s.Hi)
+                {
+                    ++outcome.Returns;
+                    int left = atCall - address;                                          // SP is at the low byte after the return
+                    if (left != resultBytes)
+                        outcome.WrongReturns.Add($"{LineText(program, pc)}: after the return, the stack holds {left} byte(s) more than before the call, not {resultBytes}");
+                }
+                secondByte = !secondByte;
+                lowest = Math.Min(lowest, address - 1);
+                return;
+            }
+            string mnemonic = line.Instruction ?? "";
+            if (mnemonic.StartsWith("PSH", StringComparison.Ordinal)) lowest = Math.Min(lowest, address - 1);
+            else if (!mnemonic.StartsWith("PUL", StringComparison.Ordinal))
+            {
+                lowest = Math.Min(lowest, sim.StackPointer);
+                if (address > lowest && address <= sim.StackPointer && 20 > outcome.ClosedStackAccesses.Count)
+                    outcome.ClosedStackAccesses.Add($"{LineText(program, pc)} {(write ? "writes" : "reads")} {sim.HexPrefix}{address:X4}, but SP is {sim.HexPrefix}{sim.StackPointer:X4}");
+            }
+        };
+    }
+
+    /// <summary>The number of bytes a data line defines, with the unlabeled FCB, FDB, and FCC lines right after it that go on with its list.</summary>
+    private static int DataBytes(AssembledProgram program, ProgramLine line)
+    {
+        if (0 == line.Bytes.Count || !IsData(line)) return line.Bytes.Count;
+        int size = line.Bytes.Count;
+        foreach (var next in program.Lines.SkipWhile(l => l != line).Skip(1))
+        {
+            if (string.IsNullOrEmpty(next.Mnemonic) && string.IsNullOrEmpty(next.Label)) continue;      // blank and comment lines
+            if (!string.IsNullOrEmpty(next.Label) || !IsData(next) || next.Address != line.Address + size) break;
+            size += next.Bytes.Count;
+        }
+        return size;
+
+        static bool IsData(ProgramLine l) => l.Mnemonic?.ToUpperInvariant() is "FCB" or "FDB" or "FCC";
     }
 
     /// <summary>The register an output such as "@A" or "@SP" names (by its short name), or null for a label.</summary>
@@ -605,7 +679,7 @@ public sealed class ExerciseChecker
             return program.DataSizes.TryGetValue(label, out int bytes) && 0 < bytes ? (program.Symbols[label], program.Symbols[label] + bytes - 1) : null;
         var line = program.Lines.FirstOrDefault(l => l.Label == label);
         if (line?.Address is not int a) return null;
-        int size = line.Bytes.Count;
+        int size = DataBytes(program, line);
         if (0 == size && true == line.Mnemonic?.Equals("RMB", StringComparison.OrdinalIgnoreCase))
         {
             var v = program.Variables.FirstOrDefault(x => x.Name == label);

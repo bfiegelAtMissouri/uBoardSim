@@ -51,6 +51,56 @@ public class UcsimTests
         foreach (var id in ids) Check(CheckStatus.Fail == Status(r, id), $"{id} should fail:\n{ExerciseChecker.Format(r, Spec(Path.GetFileNameWithoutExtension(r.FileName)))}");
     }
 
+    private const string StackResult = """
+        	ORG	$B000
+        VALUE	FCB	5
+        RESULT	RMB	2
+        	ORG	$C000
+        	LDS	#$01FF
+        	LDAA	VALUE
+        	JSR	SQUARE
+        	PULA
+        	PULB
+        	STD	RESULT
+        	STOP
+        	ORG	$E000
+        SQUARE	TAB
+        	MUL
+        	PULX
+        	PSHB
+        	PSHA
+        	PSHX
+        	RTS
+        """;
+
+    private static ExerciseReport RunStack(string source) => new ExerciseChecker(ExerciseSpec.Load("""
+        { "id": "stack", "noClosedStack": true, "stackBalanced": true, "outputs": [ { "label": "RESULT", "bytes": 2 } ],
+          "subroutine": { "orgPattern": "ORG\\s+\\$E000", "resultBytesOnStack": 2 },
+          "cases": [ { "name": "20", "set": { "VALUE": "20" }, "expect": { "RESULT": "400" } } ] }
+        """)).Check(source, "stack.asm");
+
+    [Fact(DisplayName = "Checker: a result passed over the stack is found on top after RTS; a hole opened by the caller, a result in a register, and a read of pulled bytes are reported")]
+    public void CheckerStackResult()
+    {
+        Check(!RunStack(StackResult).Failed.Any(), "the correct program passes");
+        var inRegister = RunStack(Replace(Replace(StackResult, "\tPULA\n\tPULB\n", ""), "\tPSHB\n\tPSHA\n", ""));
+        Check(inRegister.Failed.Select(c => c.Id).SequenceEqual([CheckIds.ResultOnStack]), "a result in D");
+        var holeInMain = RunStack(Replace(Replace(StackResult, "\tJSR", "\tDES\n\tDES\n\tJSR"), "\tPULX\n\tPSHB\n\tPSHA\n\tPSHX\n", "\tTSX\n\tSTD\t2,X\n"));
+        Check(holeInMain.Failed.Select(c => c.Id).SequenceEqual([CheckIds.ResultOnStack]), "a hole opened by the main program");
+        var closed = RunStack(Replace(StackResult, "\tSTD\tRESULT", "\tTSX\n\tDEX\n\tDEX\n\tLDD\t0,X\n\tSTD\tRESULT"));
+        Check(closed.Failed.Select(c => c.Id).SequenceEqual([CheckIds.ClosedStack]), "a read of bytes already pulled");
+        Check(CheckStatus.Fail == Status(RunStack(Replace(StackResult, "\tJSR\tSQUARE\n\tPULA\n\tPULB\n", "\tTAB\n\tMUL\n")), CheckIds.ResultOnStack), "no call at all");
+    }
+
+    [Fact(DisplayName = "Checker: a change past the first line of a long input table is found")]
+    public void CheckerLongInputs()
+    {
+        var spec = ExerciseSpec.Load("""{ "id": "long", "inputs": [ "TABLE" ], "outputs": [ { "label": "@A" } ], "cases": [ { "name": "long", "set": { "TABLE": "rep(300,7)" }, "expect": { "@A": "0" } } ] }""");
+        string source = "\tORG\t$B000\nTABLE\tFCB\t1\n\tORG\t$C000\n\tLDX\t#TABLE\n\tLDAB\t#200\n\tABX\n\tCLRA\n\tSTAA\t0,X\n\tSTOP\n";
+        Check(CheckStatus.Fail == Status(new ExerciseChecker(spec).Check(source, "long.asm"), CheckIds.InputsChanged), "byte 200 of TABLE changed");
+        Check(CheckStatus.Pass == Status(new ExerciseChecker(spec).Check(Replace(source, "\tSTAA\t0,X\n", ""), "long.asm"), CheckIds.InputsChanged), "TABLE unchanged");
+    }
+
     [Fact(DisplayName = "Checker: example exercise file loads; reference programs pass every check")]
     public void CheckerReferencesPass()
     {

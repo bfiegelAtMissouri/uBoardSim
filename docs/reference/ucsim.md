@@ -452,6 +452,7 @@ describes every field.
 | Simulator errors | `cases` | any run-time error, or no STOP, in a results test case |
 | Inputs changed | `inputs` | the input bytes after STOP differ from before |
 | Stack balanced | `stackBalanced` | SP back at its LDS value at STOP |
+| Closed stack | `noClosedStack` | 68HC11: an instruction other than a push, a pull, a call, or a return reads or writes a byte between SP and the lowest place SP has been |
 | Header fields | `header.fields` | each field's regular expression must match a line of the leading comment block |
 | Description, pseudocode | `header.requireDescription`, `requirePseudocode`, headings, minimum words or lines | text under the heading in the header |
 | Pseudocode constructs | `header.forbiddenInPseudocode` | regular expressions that must not match a pseudocode line |
@@ -461,7 +462,7 @@ describes every field.
 | STOP count | `maxStop` | at least one and at most this many |
 | Hard-coded addresses | `noHardcodedAddresses` | a number as a direct or extended operand (`LDAA $B000`), or a number of $0100 or more loaded into X or Y |
 | Required lines | `requiredLines` | regular expressions that must match a line (for example a template's data section) |
-| Subroutine | `subroutine` | number of RTS in the subroutine section; reads or writes of main-program labels by subroutine instructions; writes outside the stack (`noStaticVariables`); INS and DES outside the subroutine |
+| Subroutine | `subroutine` | number of RTS in the subroutine section; reads or writes of main-program labels by subroutine instructions; writes outside the stack (`noStaticVariables`); INS and DES outside the subroutine; how far SP is below its place before the call after each RTS (`resultBytesOnStack`, for a result passed over the stack) |
 
 A misspelled field name in an exercise file is reported as an error, so a typo does not silently turn a check off.
 

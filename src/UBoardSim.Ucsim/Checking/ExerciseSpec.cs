@@ -70,6 +70,9 @@ public sealed partial class ExerciseSpec
     /// <summary>At STOP, SP must equal the value the program loaded with LDS (no bytes left on the stack).</summary>
     public bool StackBalanced { get; set; }
 
+    /// <summary>The program must not read or write bytes of the stack that it has already pulled or closed (68HC11 only).</summary>
+    public bool NoClosedStack { get; set; }
+
     public List<TestCase> Cases { get; set; } = new();
 
     /// <summary>Title, hint, and visibility per check id (see <see cref="CheckIds"/>, and each test case's group).</summary>
@@ -99,6 +102,8 @@ public sealed partial class ExerciseSpec
             if (exercise.IsFor68HC11) continue;
             if (0 < exercise.MaxStop) throw new InvalidDataException($"exercise \"{exercise.Id}\": maxStop counts the 68HC11's STOP instructions");
             if (exercise.Subroutine is { InsDesOnlyInSubroutine: true }) throw new InvalidDataException($"exercise \"{exercise.Id}\": insDesOnlyInSubroutine is about the 68HC11's INS and DES");
+            if (exercise.NoClosedStack) throw new InvalidDataException($"exercise \"{exercise.Id}\": noClosedStack is for the 68HC11");
+            if (exercise.Subroutine is { ResultBytesOnStack: > 0 }) throw new InvalidDataException($"exercise \"{exercise.Id}\": resultBytesOnStack is for the 68HC11");
         }
         return file;
     }
@@ -215,6 +220,9 @@ public sealed class SubroutineRule
 
     /// <summary>INS and DES may appear only in the subroutine.</summary>
     public bool InsDesOnlyInSubroutine { get; set; }
+
+    /// <summary>How many bytes of result the subroutine leaves on top of the stack after RTS (0 disables the check; 68HC11 only).</summary>
+    public int ResultBytesOnStack { get; set; }
 }
 
 public sealed class TestCase
@@ -285,6 +293,8 @@ public static class CheckIds
     public const string StaticVariables = "staticVariables";
     public const string InsDesInMain = "insDesInMain";
     public const string StackBalanced = "stackBalanced";
+    public const string ClosedStack = "closedStack";
+    public const string ResultOnStack = "resultOnStack";
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, ReadCommentHandling = JsonCommentHandling.Skip,

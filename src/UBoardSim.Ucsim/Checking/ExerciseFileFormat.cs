@@ -170,6 +170,8 @@ public static class ExerciseFileFormat
                                                               (for a table that ends with a sentinel)
         inputs           labels whose bytes the program must not change, for example [ "FIRST", "SECOND" ]
         stackBalanced    true: SP must be back at the value the program loaded with LDS
+        noClosedStack    true: no instruction may read or write a byte of the stack that was already pulled or closed
+                         with INS, TXS, or the like (68HC11 only)
 
 
         TEST CASES
@@ -228,6 +230,8 @@ public static class ExerciseFileFormat
           mainDataLabels         labels the subroutine must not read or write
           noStaticVariables      true: the subroutine writes only to the stack
           insDesOnlyInSubroutine true: INS and DES appear only in the subroutine
+          resultBytesOnStack     each call leaves exactly this many bytes, its result, on top of the stack after RTS
+                                 (68HC11 only)
 
 
         TITLES AND HINTS
@@ -237,7 +241,8 @@ public static class ExerciseFileFormat
         Check ids:       assemblerErrors, simulatorErrors, results, inputsChanged, stackBalanced, header,
                          description, pseudocode, pseudocodeWords, comments, branchLabels, forbiddenMnemonics,
                          requiredMnemonics, multipleStop, hardcodedAddresses, requiredLines, multipleRts,
-                         mainDataInSubroutine, staticVariables, insDesInMain, and each case group.
+                         mainDataInSubroutine, staticVariables, insDesInMain, closedStack, resultOnStack, and
+                         each case group.
 
         """;
 }
