@@ -78,6 +78,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         var fieldsOf = GnuSourceLine.Split(result.Listing.Select(line => line.Source).ToArray(), SourceDialect);
         var lines = new List<ProgramLine>(result.Listing.Count);
         var lineOfAddress = new Dictionary<int, int>();
+        var dataInCode = new Dictionary<int, int>();
         for (int i = 0; result.Listing.Count > i; ++i)
         {
             var listed = result.Listing[i];
@@ -93,6 +94,10 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
                 }
             }
             var facts = null == mnemonic ? null : FactsOf(mnemonic, fields.Operand.Split(',', StringSplitOptions.TrimEntries), listed.Bytes);
+            if (null == mnemonic && GnuSection.Text == listed.Section && null != fields.Mnemonic && IsDataDirective(fields.Mnemonic))
+            {
+                for (int k = 0; listed.Bytes.Length > k; ++k) dataInCode.TryAdd(listed.Address + k, listed.Line);
+            }
             lines.Add(new ProgramLine
             {
                 LineNumber = listed.Line,
@@ -131,6 +136,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
             Image = image,
             StartAddress = result.Start,
             LineOfAddress = lineOfAddress,
+            DataInCode = dataInCode,
             Native = result,
         };
     }
@@ -234,6 +240,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
             PutInMemory(variable.Address, new byte[variable.Size]);
         }
         Array.Fill(written, true, 0, VariablesEnd - sramStart);
+        foreach (int address in Padding(sramStart, sramEnd, 4)) written[address - sramStart] = false;
     }
 
     /// <summary>Whether an address in flash holds an instruction or data of the program's .text.</summary>
@@ -251,6 +258,11 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
 
     /// <summary>The loads and stores of the last instruction.</summary>
     protected List<DataAccess> Accesses { get; } = [];
+
+    protected override void CollectAccesses(List<(int Address, int Size, bool Write)> into)
+    {
+        foreach (var access in Accesses) into.Add(((int)access.Address, access.Size, access.Write));
+    }
 
     protected void Accessed(uint address, int size, bool write, uint value)
     {
@@ -270,6 +282,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         {
             int place = (int)(address - alias + k);
             if (!InSram(place) || IsWritten(place)) continue;
+            if (null == PendingError) MistakenAddress = place;
             PendingError ??= UsesStackPointer && address >= (uint)Self.StackPointer
                 ? $"Reading from uninitialized memory at {Hex(address)}: nothing has been stored in this place of the stack"
                 : $"Reading from uninitialized memory at {Hex(address)}{Named((int)address)}";

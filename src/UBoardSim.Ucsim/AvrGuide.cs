@@ -99,7 +99,11 @@ public static class AvrGuide
 
         new("When the program stops with an error",
             "uCSim stops at mistakes that a real chip runs through without a sign:\n" +
-            "• Reading from uninitialized memory: the program read a variable it never wrote. A real chip's SRAM holds anything " +
+            "• A register or flag that has no value yet: a real chip starts with anything in it, though the panel shows 0. Load it first (ldi r16, 0), or clear the carry with clc.\n" +
+            "• The program ran into its data, or ran on into a subroutine: end main with ret before them.\n" +
+            "• ret went to an address that is no return address: a push without its pop, or a pop too many, in the subroutine.\n" +
+            "• Nothing at an address: X, Y, or Z does not have the address the program meant.\n" +
+            "• Reading from uninitialized memory: the program read a variable it never wrote, or read past the end of its table. A real chip's SRAM holds anything " +
             "at power-on. Write the variable first, or have .bss cleared.\n" +
             "• The program ran past its end: there is no instruction there. End main with ret, or with a loop.\n" +
             "• Stack overflow: the stack has grown down into the variables, usually from a push without its pop, or a subroutine " +

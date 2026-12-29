@@ -67,6 +67,58 @@ internal sealed class AvrPreprocessor
         return null;
     }
 
+    /// <summary>
+    /// The first name of a register in a source line that does not turn it into an I/O address, with the I/O address it has; or null. A
+    /// program that defines __SFR_OFFSET as 0 gives the names their I/O addresses.
+    /// </summary>
+    public (string Register, int Address)? RegisterWithoutIoAddress(string line)
+    {
+        if (!DeviceIncluded || null == device || !macros.TryGetValue("__SFR_OFFSET", out var offset) || "0" == offset.Body.Trim())
+        {
+            return null;
+        }
+        bool inBlockComment = false;
+        string text = WithoutComments(line, ref inBlockComment);
+        return text.Contains("SFR_", StringComparison.Ordinal) ? null : RegisterIn(text, 0);
+    }
+
+    private (string Register, int Address)? RegisterIn(string text, int depth)
+    {
+        for (int i = 0; text.Length > i;)
+        {
+            if (!IsStart(text[i]))
+            {
+                ++i;
+                continue;
+            }
+            int end = NameEnd(text, i);
+            string name = text[i..end];
+            i = end;
+            if (device!.Macros.TryGetValue(name, out string? body))
+            {
+                if (body.StartsWith("_SFR_", StringComparison.Ordinal) && AddressOf(body) is int address) return (name, address);
+            }
+            else if (8 > depth && macros.TryGetValue(name, out var macro) && !macro.Body.Contains("SFR_", StringComparison.Ordinal)
+                && RegisterIn(macro.Body, depth + 1) is { } register)
+            {
+                return register;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The I/O address in a register's definition, such as _SFR_IO8(0x05) or _SFR_MEM8(0x6E).</summary>
+    private int? AddressOf(string body)
+    {
+        int open = body.IndexOf('('), close = body.IndexOf(')');
+        if (0 > open || open > close || !body[(open + 1)..close].Trim().StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            || !int.TryParse(body[(open + 1)..close].Trim()[2..], System.Globalization.NumberStyles.HexNumber, null, out int address))
+        {
+            return null;
+        }
+        return body.StartsWith("_SFR_IO", StringComparison.Ordinal) ? address : address - device!.IoOffset;
+    }
+
     /// <summary>The chip's name for an interrupt vector's symbol, such as TIMER0_OVF_vect for __vector_16, or
     /// null.</summary>
     public string? NameOfVector(string symbol) =>
@@ -74,7 +126,7 @@ internal sealed class AvrPreprocessor
 
     private static bool IsStart(char c) => '_' == c || char.IsAsciiLetter(c);
 
-    private static int NameEnd(string text, int start)
+    internal static int NameEnd(string text, int start)
     {
         int end = start;
         while (text.Length > end && ('_' == text[end] || char.IsAsciiLetterOrDigit(text[end])))

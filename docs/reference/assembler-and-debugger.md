@@ -20,7 +20,7 @@ What it accepts, as GNU as does:
 - Numbers: decimal, `0x` hexadecimal, `0b` binary, `0` octal, and character constants such as `'A'` and `'\n'`.
 - Labels (case-sensitive) and numeric local labels (`1:` with `1b` and `1f`).
 - Expressions with GNU as precedence, which differs from C (`1<<3+1` is 9), and `lo8`, `hi8`, `hh8` (`hlo8`),
-  `hhi8`, `pm`, `pm_lo8`, `pm_hi8`, and `pm_hh8`. A comparison gives -1 for true.
+  `hhi8`, `pm`, `gs`, `pm_lo8`, `pm_hi8`, and `pm_hh8`. A comparison gives -1 for true.
 - `.` is the address of the next instruction in an instruction's operands (so `rjmp .-2` jumps to itself), and the
   current address in a data directive.
 - Directives: `.org` (forward only; pads with 0 or the fill value), `.byte`, `.word`/`.short`/`.2byte`,

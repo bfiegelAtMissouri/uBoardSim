@@ -11,7 +11,7 @@ public sealed class AssemblerException(string message) : Exception(message);
 /// C: from highest to lowest, the prefix operators (- ~ !); * / % &lt;&lt; &gt;&gt;; | &amp; ^ and binary ! (or-not);
 /// + - and the comparisons (== != &lt;&gt; &lt; &gt; &lt;= &gt;=); &amp;&amp;; ||. Operators of one level are left
 /// associative. A comparison gives -1 for true and 0 for false; &amp;&amp; and || give 1 or 0. Division truncates
-/// toward zero. The AVR byte-select functions lo8, hi8, hh8 (hlo8), hhi8, pm, pm_lo8, pm_hi8, and pm_hh8 are built in.
+/// toward zero. The AVR byte-select functions lo8, hi8, hh8 (hlo8), hhi8, pm, gs, pm_lo8, pm_hi8, and pm_hh8 are built in.
 /// </summary>
 public sealed class ExpressionEvaluator
 {
@@ -342,7 +342,7 @@ public sealed class ExpressionEvaluator
             "hi8" => v => (v >> 8) & 0xFF,
             "hh8" or "hlo8" => v => (v >> 16) & 0xFF,
             "hhi8" => v => (v >> 24) & 0xFF,
-            "pm" => v => v >> 1,
+            "pm" or "gs" => v => v >> 1, // gs adds a stub only for code past 128 KB
             "pm_lo8" => v => (v >> 1) & 0xFF,
             "pm_hi8" => v => (v >> 9) & 0xFF,
             "pm_hh8" => v => (v >> 17) & 0xFF,

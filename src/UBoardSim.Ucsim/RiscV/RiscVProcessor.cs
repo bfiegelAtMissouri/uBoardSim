@@ -406,6 +406,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     {
         uint address = Core.Pc;
         bool waits = Waits, interrupted = !waits && Core.InterruptPending;
+        ranInstruction = !waits && !interrupted;
         Accesses.Clear();
         uint word = 0;
         ulong ticks;
@@ -457,6 +458,8 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
         {
             chip.Reset(cause);
             StartUp();
+            StartFollowing();
+            ranInstruction = false;
             Connect();
             NotePins(0);
         }
@@ -583,6 +586,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
         }
         Change(processor =>
         {
+            processor.Define(index);
             if (PcIndex != index)
             {
                 processor.Core.SetX(index, (uint)value);

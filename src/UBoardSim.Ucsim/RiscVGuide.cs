@@ -128,7 +128,11 @@ public static class RiscVGuide
 
         new("When the program stops with an error",
             "uCSim stops at mistakes that a real chip runs through without a sign, or that restart it:\n" +
-            "• Reading from uninitialized memory: the program read a place of SRAM or of the stack that it never wrote.\n" +
+            "• A register or flag that has no value yet: a real chip starts with anything in it, though the panel shows 0. Load it first (li t0, 0).\n" +
+            "• The program ran into its data, or ran on into a subroutine: end main with ret before them.\n" +
+            "• ret returns to a place that a call has returned to already: a call puts its return address in ra. A routine that calls another saves " +
+            "ra on the stack first.\n" +
+            "• Reading from uninitialized memory: the program read a place of SRAM or of the stack that it never wrote, or read past the end of its table.\n" +
             "• The program ran past its end: there is no instruction there. End main with ret, or with a loop.\n" +
             "• Nothing to read or write at an address: usually a register that does not have the address the program meant.\n" +
             "• Writing to flash: a variable is in .text or .section .rodata.\n" +

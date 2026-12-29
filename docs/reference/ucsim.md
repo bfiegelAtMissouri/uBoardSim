@@ -508,6 +508,23 @@ or RTS, a forgotten `#`, a variable never stored, a loop that passes the end of 
 a mode without memory there. The assembler also warns about a 2-byte instruction on a 1-byte variable, a store to a label with no
 RMB, and a store over an instruction.
 
+The ATmega328P, the ESP32-C3, and the RP2040 have the same kind of checks (`ReplayedProcessor.Mistakes.cs`, on in every program;
+`CheckMistakes` turns them off for tests of single instructions):
+
+- **A register or flag without a value.** The start-up code sets only r1 on the ATmega328P, ra, sp, gp, and tp on the ESP32-C3, and sp and lr
+  on the RP2040. The first instruction that needs another one stops the program: "ADD uses r16, which has no value yet". Each
+  processor's `RegisterUse` table says what an instruction needs and sets. Moves, saving on the stack, and an exception's
+  own saving carry "no value" along, and clearing a register by itself (`eor r16, r16`) needs none.
+- **Return addresses.** A `ret` that takes other bytes than its call pushed, and a return through `ra` or `lr` to a call that has returned
+  already. An address the program pushed or computed itself is a jump, and passes.
+- **Data that runs, and running on into a subroutine**, once the program has called it and all calls have returned. A main program that
+  falls into its subroutine on purpose, to run it a second time, stops here too.
+- **Past the end of a table.** The start-up code fills .data with zeros up to the next word. These bytes count as never written.
+- **Bytes left on the stack** when main returns, as a note, on the ESP32-C3 and the RP2040.
+
+The ATmega328P's assembler adds what avr-gcc does not say: a register's name where an I/O address belongs (`out PORTB, r16` without
+`_SFR_IO_ADDR` reaches another register), `lds` and `sts` with a label in flash, and the address of a variable in `ldi`.
+
 What cannot be reported is a mistake that the program's data never reaches: a signed branch in place of an unsigned one gives the right
 result while every value is below 128. The exercise checker's cases are for those.
 

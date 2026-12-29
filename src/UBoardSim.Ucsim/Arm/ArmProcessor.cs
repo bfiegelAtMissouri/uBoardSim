@@ -531,6 +531,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
         Accesses.Clear();
         if (core.Sleeping && Wait())
         {
+            fetched = false;
             last = null;
             RestartAfterReset();
             return new StepResult(false, !CanBeInterrupted);
@@ -568,6 +569,8 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
         ReceiveBytes();
         if (!interrupted) LastInstructionAddress = (int)address;
         int exception = faulted || called || interrupted ? core.Ipsr : 0;
+        returnedFromException = 0 != exceptionBefore && 0 == exception && exceptionBefore != core.Ipsr;
+        if (exceptionBefore != core.Ipsr) FollowException(0 != exception);
         if (!Replaying) last = new LastInstruction((int)address, opcode, interrupted ? 0 : LengthOf(opcode), core.Pc, exception, flags);
         if (0 != exception && WhyNotHandled(exception) is { } reason)
         {
@@ -577,6 +580,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
             core.SetRegister(LinkNumber, registersBefore[LinkNumber]);
             PendingError ??= faulted ? FaultText(address, opcode) + reason : $"{Rp2040Peripherals.ExceptionName(exception)} came{reason}";
         }
+        else if (faulted) fetched = false; // what it accessed is the exception's frame, and its registers are as before
         AfterAccesses();
         RestartAfterReset();
         return new StepResult(!interrupted, 0 == exception && AtRest(address));
@@ -641,6 +645,8 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
         if (coreResetRequested) chip.Reset();
         if (chip.ResetCount == resets) return;
         StartUp();
+        StartFollowing();
+        fetched = false;
     }
 
     /// <summary>The cycles of 125 MHz since the program started. A program that sets another speed for the CPU takes more or fewer
@@ -667,6 +673,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
         }
         Change(processor =>
         {
+            processor.Define(index);
             switch (index)
             {
                 case PcIndex:

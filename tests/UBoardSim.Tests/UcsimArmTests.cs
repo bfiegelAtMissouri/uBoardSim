@@ -258,7 +258,7 @@ public class UcsimArmTests
         Assert.StartsWith("Interrupt 0 (TIMER_IRQ_0) came, but its routine's address in the vector table, 0x100002", ErrorOf(Counter.Replace(".thumb_func\nisr_irq0", "\nisr_irq0")));
         Assert.Equal("Interrupt 0 (TIMER_IRQ_0) came, but the program has no routine for it: add one with .global isr_irq0, .thumb_func, and the label isr_irq0", ErrorOf(Counter.Replace(".global isr_irq0", "")));
         Assert.StartsWith("SysTick's interrupt came, but the program has no routine for it", ErrorOf(Counter.Replace("isr_systick", "other")));
-        Assert.Equal("Stack overflow: the stack has grown down into the variables, at 0x200000C0 (x)",
+        Assert.Equal("Stack overflow: the stack has grown down into the variables, at 0x200000C0 (x). Line 9: push {r0}",
             ErrorOf(" .syntax unified\n .bss\nx: .space 4\n .text\n .global main\n .thumb_func\nmain: ldr r0, =x + 4\n mov sp, r0\n push {r0}\n"));
     }
 
@@ -290,7 +290,7 @@ public class UcsimArmTests
         Assert.Equal((6, 7, 0x2004_2000), (Register(processor, "r6"), Register(processor, "r7"), processor.StackPointer));
         processor = Loaded(Source.Replace("movs r6, #6", "ldr r6, [r0]"));
         Assert.Equal(RunOutcome.Error, processor.Run(100));
-        Assert.Equal("There is nothing at 0x30000000: no memory or I/O register has this address, in the routine of a HardFault or on the way to it, so the core has stopped", processor.LastError);
+        Assert.StartsWith("There is nothing at 0x30000000: no memory or I/O register has this address, in the routine of a HardFault or on the way to it, so the core has stopped. Line 14 (ldr r6, [r0]): r0 holds 0x30000000.", processor.LastError);
     }
 
     [Fact(DisplayName = "uCSim RP2040: a program ends when main returns, at a WFI nothing ends, and at a loop that no interrupt can come to")]

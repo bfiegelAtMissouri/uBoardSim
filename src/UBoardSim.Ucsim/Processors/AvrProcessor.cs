@@ -139,6 +139,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
         var fieldsOf = GnuSourceLine.Split(result.Listing.Select(line => line.Source).ToArray(), Dialect);
         var lines = new List<ProgramLine>(result.Listing.Count);
         var lineOfAddress = new Dictionary<int, int>();
+        var dataInCode = new Dictionary<int, int>();
         for (int i = 0; result.Listing.Count > i; ++i)
         {
             var listed = result.Listing[i];
@@ -149,6 +150,10 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
             if (instruction)
             {
                 lineOfAddress.TryAdd(listed.Address, listed.Line);
+            }
+            if (null == mnemonic && AvrSection.Text == listed.Section && null != fields.Mnemonic && IsDataDirective(fields.Mnemonic))
+            {
+                for (int k = 0; listed.Bytes.Length > k; ++k) dataInCode.TryAdd(listed.Address + k, listed.Line);
             }
             lines.Add(new ProgramLine
             {
@@ -194,6 +199,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
             Image = image,
             StartAddress = start,
             LineOfAddress = lineOfAddress,
+            DataInCode = dataInCode,
             Native = result,
         };
     }
@@ -291,6 +297,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
                 chip.Step();
             }
             PendingError = null;
+            foreach (int address in Padding(SramStart, SramEnd + 1, 2)) written[address] = false;
         }
         startCycles = Cpu.Cycles;
         Record();
@@ -316,6 +323,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
             }
             else if (!written[address])
             {
+                if (null == PendingError) MistakenAddress = address;
                 PendingError ??= $"Reading from uninitialized memory at {Hex(address)}{Named(address)}";
             }
         }
@@ -341,8 +349,11 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
     protected override string? Astray()
     {
         int address = ProgramCounter;
+        bool ranOn = LastInstructionAddress is int from && null != Program && Program.LineOfAddress.ContainsKey(from) && from + LengthAt(from) == address
+            && !IsOfSource(address);
         return !Cpu.Sleeping && (inProgram.Length <= address || !inProgram[address])
-            ? $"The program ran past its end, to {Hex(address)}, where flash is erased: end it with a loop, such as here: rjmp here" : null;
+            ? $"The program ran past its end, to {Hex(address)}, where flash is erased: end it with a loop, such as here: rjmp here"
+            : CheckMistakes && ranOn ? $"The program ran past its end, to {Hex(address)}, into the C library's code: end it with ret, or with a loop, such as here: rjmp here" : null;
     }
 
     protected override StepResult RunOne()
@@ -361,11 +372,17 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
         {
             last = null;
         }
+        ranInstruction = !slept;
         LastInstructionAddress = address;
         CheckStack();
         // An endless loop with nothing to interrupt it, as after main returns, or a sleep nothing ends.
         return new StepResult(true, address == ProgramCounter && 0 == (Cpu.Data[AvrCpu.StatusRegisterAddress] & 0x80) && (slept || IsJumpToItself(address)));
     }
+
+    private bool ranInstruction;
+
+    /// <summary>Whether the instruction that ran finds its data by the stack pointer: a push, a pop, a call, or a return.</summary>
+    private bool ByStack() => IsPush() || 0x900F == (Cpu.ProgramWord(CurrentInstruction / 2) & 0xFE0F) || 0x9508 == (Cpu.ProgramWord(CurrentInstruction / 2) & 0xFFEF);
 
     private bool IsJumpToItself(int address)
     {
@@ -382,7 +399,11 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
         }
         foreach (var (address, write) in accesses)
         {
-            if (SramEnd < address)
+            if (SramEnd < address && !ByStack())
+            {
+                PendingError ??= $"There is nothing at {Hex(address)}: the ATmega328P's SRAM ends at {Hex(SramEnd)}";
+            }
+            else if (SramEnd < address)
             {
                 PendingError ??= $"Stack underflow: the instruction took {Hex(address)}, past the end of SRAM, from an empty stack";
             }
@@ -447,6 +468,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
         }
         Change(processor =>
         {
+            processor.Define(index);
             var cpu = processor.Cpu;
             switch (index)
             {

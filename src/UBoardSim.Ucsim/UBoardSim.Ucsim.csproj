@@ -29,4 +29,8 @@
     <ProjectReference Include="..\UBoardSim.Debug\UBoardSim.Debug.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="UBoardSim.Tests" />
+  </ItemGroup>
+
 </Project>

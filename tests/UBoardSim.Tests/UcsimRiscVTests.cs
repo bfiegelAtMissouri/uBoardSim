@@ -207,7 +207,7 @@ public class UcsimRiscVTests
     {
         var processor = Loaded(".bss\nx: .space 4\n.text\n.global main\nmain: la sp, x\n addi sp, sp, 4\n addi sp, sp, -4\n sw ra, 0(sp)\n");
         Assert.Equal(RunOutcome.Error, processor.Run(100));
-        Assert.Equal("Stack overflow: the stack has grown down into the variables, at 0x3FC80000 (x)", processor.LastError);
+        Assert.Equal("Stack overflow: the stack has grown down into the variables, at 0x3FC80000 (x). Line 8: sw ra, 0(sp)", processor.LastError);
         processor = Loaded(Counter.Replace("csrw mtvec, a0", "nop"));
         Assert.Equal(RunOutcome.Error, processor.Run(100_000));
         Assert.Equal("Interrupt 3 came, but the program has not set mtvec to its table of traps", processor.LastError);
@@ -441,6 +441,7 @@ public class UcsimRiscVTests
                  addi s1, s1, -1
                  bnez s1, again
                 """);
+            processor.CheckMistakes = false; // the examples' registers have no values
             var symbols = processor.Program!.Symbols;
             int before = 0;
             long started = 0, cycles = 0;

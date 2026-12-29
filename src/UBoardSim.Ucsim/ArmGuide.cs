@@ -159,7 +159,11 @@ public static class ArmGuide
 
         new("When the program stops with an error",
             "uCSim stops at mistakes that a real chip runs through without a sign, or answers with a HardFault:\n" +
-            "• Reading from uninitialized memory: the program read a place of SRAM or of the stack that it never wrote.\n" +
+            "• A register or flag that has no value yet: a real chip starts with anything in it, though the panel shows 0. Load it first (movs r0, #0).\n" +
+            "• The program ran into its data, or ran on into a subroutine: end main with bx lr before them.\n" +
+            "• bx returns to a place that a call has returned to already: bl puts its return address in lr. A routine that calls another starts " +
+            "with push {lr} and ends with pop {pc}.\n" +
+            "• Reading from uninitialized memory: the program read a place of SRAM or of the stack that it never wrote, or read past the end of its table.\n" +
             "• The program ran past its end: there is no instruction there. End main with bx lr, or with a loop.\n" +
             "• Nothing at an address: usually a register that does not have the address the program meant. An address near 0 is often " +
             "a register that was never given one.\n" +

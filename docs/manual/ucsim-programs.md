@@ -89,7 +89,11 @@ uCSim stops at mistakes that a real chip lets pass, where they show up later as 
 
 | It says | Usual cause |
 |:--|:--|
-| Reading from uninitialized memory | A variable that never got a value |
+| … has no value yet | A register or flag used before the program set it. The panel shows 0, but a real chip starts with anything there |
+| Reading from uninitialized memory | A variable that never got a value, or a loop that runs past the end of its table |
+| The program ran into its data, or ran on into a subroutine | No return, loop, or `STOP` at the end of the main program |
+| … which is no return address | A push without its pop, or a pop too many, in a subroutine |
+| … returns to … again | On the ESP32-C3 and the RP2040, a routine that calls another without saving `ra` or `lr` |
 | Illegal opcode | The program ran past its end. It has no `STOP`, or a jump went astray |
 | Stack undefined | A 68HC11 program that uses the stack without `LDS` first |
 | Stack underflow | More taken off the stack than was put on, such as `RTS` without `JSR` |

@@ -15,7 +15,7 @@ namespace UBoardSim.Ucsim.Processors;
 /// </para>
 /// </summary>
 /// <typeparam name="TSelf">The processor itself, which <see cref="Change"/>'s changes are made to.</typeparam>
-public abstract class ReplayedProcessor<TSelf> where TSelf : ReplayedProcessor<TSelf>, IProcessor
+public abstract partial class ReplayedProcessor<TSelf> where TSelf : ReplayedProcessor<TSelf>, IProcessor
 {
     /// <summary>At most this many level changes of a pin, and bytes sent, are kept.</summary>
     private const int MostEdges = 100_000, MostSent = 20_000;
@@ -60,7 +60,6 @@ public abstract class ReplayedProcessor<TSelf> where TSelf : ReplayedProcessor<T
 
     public string? UnmappedProgramWarning => null;
 
-    public string RunNote => "";
 
     public bool StackDefined => null != Program;
 
@@ -141,6 +140,7 @@ public abstract class ReplayedProcessor<TSelf> where TSelf : ReplayedProcessor<T
         PendingError = null;
         ended = false;
         Restart();
+        StartFollowing();
     }
 
     public RunOutcome Step()
@@ -159,15 +159,19 @@ public abstract class ReplayedProcessor<TSelf> where TSelf : ReplayedProcessor<T
         }
         if (!Replaying && Execution.HaltBefore(0, (uint)Self.ProgramCounter))
         {
+            RememberAtHalt();
             return RunOutcome.Halted;
         }
-        if (Astray() is { } reason)
+        TakeDebuggersChanges();
+        if ((Astray() ?? AstrayInProgram()) is { } reason)
         {
-            LastError = reason;
+            LastError = Explained(reason, LastInstructionAddress);
             return RunOutcome.Error;
         }
         CurrentInstruction = Self.ProgramCounter;
+        BeforeInstruction();
         var result = RunOne();
+        AfterInstruction();
         ++InstructionCount;
         if (!Replaying)
         {
@@ -175,7 +179,7 @@ public abstract class ReplayedProcessor<TSelf> where TSelf : ReplayedProcessor<T
         }
         if (null != PendingError)
         {
-            LastError = PendingError;
+            LastError = Explained(PendingError, UseAt(CurrentInstruction) is null ? null : CurrentInstruction); // an interrupt is no line's
             return RunOutcome.Error;
         }
         if (result.AtRest && !(PeripheralsRunOn && PeripheralsActive))

@@ -117,6 +117,8 @@ public static class AvrAssembler
         public readonly Dictionary<int, int> LineAddress = [];
         public bool SecondPass;
         public AvrPreprocessor? Preprocessor;
+        /// <summary>The program as written, for messages: a statement has its macros replaced.</summary>
+        public string[] SourceLines = [];
         /// <summary>The start of each section and the current address in it; SRAM's are 0x800000 up, as avr-ld's.</summary>
         public readonly long[] Base = new long[4];
         public readonly long[] Locations = new long[4];
@@ -197,7 +199,7 @@ public static class AvrAssembler
 
         State FirstPass(long text, long data, long bss, State? known = null)
         {
-            var pass = new State(flashBytes, instructions, chipName) { Preprocessor = preprocessor };
+            var pass = new State(flashBytes, instructions, chipName) { Preprocessor = preprocessor, SourceLines = sourceLines };
             pass.Base[(int)AvrSection.Text] = text;
             pass.Base[(int)AvrSection.Data] = Aligned(data, known?.Alignment[(int)AvrSection.Data] ?? 1);
             pass.Base[(int)AvrSection.Bss] = Aligned(bss, known?.Alignment[(int)AvrSection.Bss] ?? 1);
@@ -1195,16 +1197,16 @@ public static class AvrAssembler
                 case OperandForm.RdBit:
                     return [(ushort)(op | DestinationBits(Register(0)) | Range(1, 0, 7, "bit number"))];
                 case OperandForm.IoBit:
-                    return [(ushort)(op | (Range(0, 0, 31, "I/O address") << 3) | Range(1, 0, 7, "bit number"))];
+                    return [(ushort)(op | (IoAddress(0, 31) << 3) | Range(1, 0, 7, "bit number"))];
                 case OperandForm.RdIo:
                 {
                     int r = Register(0);
-                    int a = Range(1, 0, 63, "I/O address");
+                    int a = IoAddress(1, 63);
                     return [(ushort)(op | DestinationBits(r) | ((a & 0x30) << 5) | (a & 0x0F))];
                 }
                 case OperandForm.IoRr:
                 {
-                    int a = Range(0, 0, 63, "I/O address");
+                    int a = IoAddress(0, 63);
                     int r = Register(1);
                     return [(ushort)(op | DestinationBits(r) | ((a & 0x30) << 5) | (a & 0x0F))];
                 }
@@ -1305,7 +1307,8 @@ public static class AvrAssembler
             if (text.Length < 2 || 'r' != char.ToLowerInvariant(text[0]) || !text[1..].All(char.IsAsciiDigit)
                 || !int.TryParse(text[1..], out int r) || r > 31)
             {
-                throw new AssemblerException($"{Name} needs a register (r0-r31) as operand {index + 1}, not \"{operands[index]}\"");
+                string hint = state.Preprocessor?.NeedsInclude(text) is { } name ? $": {name} is a name from avr/io.h, so start the program with #include <avr/io.h>" : "";
+                throw new AssemblerException($"{Name} needs a register (r0-r31) as operand {index + 1}, not \"{operands[index]}\"{hint}");
             }
             if (r < min || r > max)
             {
@@ -1336,9 +1339,51 @@ public static class AvrAssembler
             return (int)value;
         }
 
+        /// <summary>
+        /// An I/O address. The registers' names stand for data addresses, 0x20 higher, which avr-gcc takes here without a word when they
+        /// are in range, and so reaches another register.
+        /// </summary>
+        private int IoAddress(int index, int max)
+        {
+            string source = state.SourceLines.Length >= line ? state.SourceLines[line - 1] : "";
+            if (state.Preprocessor?.RegisterWithoutIoAddress(source) is not var (register, address))
+            {
+                long given = Expression(index);
+                if (max < given && 0xE0 > given)
+                {
+                    throw new AssemblerException($"{Name} I/O address {given} is out of range (0 to {max}): "
+                        + (63 >= given ? $"{Name} does not reach this register, so use in and out" : "this register is above the I/O addresses, so use lds and sts, without _SFR_IO_ADDR"));
+                }
+                return Range(index, 0, max, "I/O address");
+            }
+            string hint = max >= address ? $"write _SFR_IO_ADDR({register})"
+                : 63 >= address ? $"{Name} does not reach {register}: use in, out, lds, or sts"
+                : $"{register} is above the I/O addresses: use lds or sts";
+            long value = Expression(index);
+            if (0 > value || max < value)
+            {
+                throw new AssemblerException($"{Name} I/O address {value} is out of range (0 to {max}): {hint}");
+            }
+            state.Warnings.Add(new AssemblerMessage(line, $"{Name} takes an I/O address, and {register} is a data address, so this reaches another register: {hint}"));
+            return (int)value;
+        }
+
+        /// <summary>The label that an operand starts with, when it is in flash; otherwise null.</summary>
+        private string? LabelInFlash(int index)
+        {
+            string text = operands[index].Trim();
+            string name = text[..AvrPreprocessor.NameEnd(text, 0)];
+            return state.LabelPlace.TryGetValue(name, out var place) && AvrSection.Text == place.Section ? name : null;
+        }
+
         /// <summary>A data address, as a number or as a variable's label.</summary>
         private int DataAddress(int index)
         {
+            if (LabelInFlash(index) is { } label)
+            {
+                state.Warnings.Add(new AssemblerMessage(line,
+                    $"{label} is in .text, which is in flash, and {Name} reaches SRAM: put {label} in .data or .bss, or read it with lpm"));
+            }
             long value = WithoutSramOffset(Expression(index));
             if (0 > value || 0xFFFF < value)
             {
@@ -1351,6 +1396,12 @@ public static class AvrAssembler
         private int Immediate8(int index)
         {
             long value = Expression(index);
+            if (SramOffset <= value || (value is < -128 or > 255 && null != LabelInFlash(index)))
+            {
+                string text = operands[index].Trim();
+                throw new AssemblerException($"{Name} takes 8 bits, and {text} is an address, which has 16: lo8({text}) is its low byte, and hi8({text}) its high byte"
+                    + (SramOffset <= value ? $". For the value stored there, use lds" : ""));
+            }
             if (value < -128 || value > 255)
             {
                 throw new AssemblerException($"{Name} constant {value} is out of range (-128 to 255)");

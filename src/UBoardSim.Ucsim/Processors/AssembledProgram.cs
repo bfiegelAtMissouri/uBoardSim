@@ -135,6 +135,9 @@ public sealed class AssembledProgram
     /// <summary>The line number of the instruction at each address.</summary>
     public required IReadOnlyDictionary<int, int> LineOfAddress { get; init; }
 
+    /// <summary>The line number of each byte of data among the instructions, which must not run.</summary>
+    public IReadOnlyDictionary<int, int> DataInCode { get; init; } = new Dictionary<int, int>();
+
     public IEnumerable<AssemblerMessage> Messages => Lines.SelectMany(l => l.Messages);
 
     public int ErrorCount => Messages.Count(m => !m.IsWarning);
