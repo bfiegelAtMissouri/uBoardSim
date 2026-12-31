@@ -170,7 +170,6 @@ public class MainViewTests
     {
         Gui.Run((window, vm) =>
         {
-            Assert.False(vm.ShowsSerial);
             Assert.Equal(("PC0", "PC1"), (vm.ScopePinNames[vm.ScopeChannels[0].PinIndex], vm.ScopePinNames[vm.ScopeChannels[1].PinIndex]));
             vm.SelectProcessor("avr");
             Assert.True(vm.ShowsSerial);
@@ -211,6 +210,24 @@ public class MainViewTests
             Expand(window, false, "Peripherals", "Memory");
             Gui.Screenshot(window, "ucsim-avr-serial");
             Expand(window, true, "Peripherals", "Memory");
+        });
+    }
+
+    [Fact(DisplayName = "uCSim: the 68HC11's Serial Port echoes what is typed")]
+    public void Hc11Serial()
+    {
+        Gui.Run((_, vm) =>
+        {
+            Assert.True(vm.ShowsSerial);
+            vm.SourceText = "\tORG $C000\n\tLDAA #$0C\n\tSTAA $102D\nLOOP\tLDAA $102E\n\tANDA #$20\n\tBEQ LOOP\n\tLDAA $102F\n\tSTAA $102F\n\tBRA LOOP\n";
+            vm.AssembleCommand.Execute(null);
+            vm.SerialExpanded = true;
+            for (int step = 0; 2 > step; ++step) vm.StepCommand.Execute(null);
+            vm.SerialInput = "Hello";
+            vm.SendSerialCommand.Execute(null);
+            Assert.False(vm.StatusIsError, vm.StatusText);
+            for (int step = 0; 1000 > step; ++step) vm.StepCommand.Execute(null);
+            Assert.Equal("Hello\n", vm.SerialText);
         });
     }
 
