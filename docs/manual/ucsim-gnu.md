@@ -277,6 +277,35 @@ shows what is in it. Step through a loop and watch: the first time around, an in
 which takes over a hundred cycles on the ESP32-C3. From then on each one hits. The last instruction's address is shown split as the cache uses it: the set
 where it looks, the byte in the line, and the tag, which tells the lines of one set apart.
 
+On the ESP32-C3, code can be in SRAM instead, where it never waits for flash. The start-up code copies what follows
+`.section .iram1, "ax"` there before the program starts:
+
+```asm
+        .section .iram1, "ax"                   # in SRAM
+add3:   lw      t0, 0(a0)                       # a1 = the sum of three words at a0
+        lw      t1, 4(a0)
+        lw      t2, 8(a0)
+        add     a1, t0, t1
+        add     a1, a1, t2
+        ret
+
+        .data
+table:  .word   22, 5, 40
+sum:    .word   0
+
+        .text                                   # in flash
+        .global main
+main:   mv      s0, ra                          # call changes ra
+        la      a0, table
+        call    add3
+        la      a0, sum
+        sw      a1, 0(a0)
+        jr      s0
+```
+
+Step through it: in `add3` the Cache panel's reads stand still. Put `.text` in place of the `.section` line, and they count again. Use `call`
+to go from flash to SRAM, since `jal` and `j` do not reach that far.
+
 ## From uCSim to a board
 
 A `.S` file for the ATmega328P runs on an Uno: in uBoardSim, load it into an Uno in a design

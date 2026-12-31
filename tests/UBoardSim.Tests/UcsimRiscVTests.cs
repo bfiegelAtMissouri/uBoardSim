@@ -113,7 +113,7 @@ public class UcsimRiscVTests
         Assert.Equal(["zero", "ra", "sp", "t6", "PC"], new[] { 0, 1, 2, 31, 32 }.Select(index => processor.Registers[index].Name));
         Assert.DoesNotContain(processor.Registers, register => RegisterRole.Flags == register.Role);
         Assert.Equal(0, processor.ReadPeripheral(IoRegister(processor, "mstatus")) & 8);
-        Assert.Equal([8, 8, 8, 8], processor.MemorySpaces.Select(space => space.AddressDigits));
+        Assert.Equal([8, 8, 8, 8, 8], processor.MemorySpaces.Select(space => space.AddressDigits));
     }
 
     [Fact(DisplayName = "uCSim ESP32-C3: every step back, through timer interrupts and changes made by hand, gives the state there was, cycles and timers included")]

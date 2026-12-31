@@ -8,18 +8,26 @@ using UBoardSim.Avr;
 namespace UBoardSim.Ucsim.Processors;
 
 /// <summary>The part of memory a line's bytes are in: the program and constants in flash (<see cref="Text"/> and
-/// <see cref="ReadOnly"/>), and variables in SRAM with values (<see cref="Data"/>) and without (<see cref="Bss"/>).</summary>
-public enum GnuSection { Text, ReadOnly, Data, Bss }
+/// <see cref="ReadOnly"/>), variables in SRAM with values (<see cref="Data"/>) and without (<see cref="Bss"/>), and code that the
+/// start-up code puts in SRAM (<see cref="RamText"/>).</summary>
+public enum GnuSection { Text, ReadOnly, Data, Bss, RamText }
+
+internal static class GnuSections
+{
+    public static bool IsCode(this GnuSection section) => section is GnuSection.Text or GnuSection.RamText;
+}
 
 /// <summary>One source line of the listing: its line number, the address of its first byte, its bytes, and its
 /// text.</summary>
 public sealed record GnuListingLine(int Line, int Address, byte[] Bytes, string Source, GnuSection Section);
 
-/// <summary>A label outside .text: its address and the bytes up to the next one.</summary>
+/// <summary>A label outside the code: its address and the bytes up to the next one.</summary>
 public sealed record GnuVariable(string Name, int Address, int Size, GnuSection Section);
 
 /// <summary>Where the sections start and how large they can be.</summary>
-public sealed record GnuMemoryLayout(int TextStart, int TextEnd, int ReadOnlyStart, int ReadOnlyEnd, int DataStart, int DataEnd);
+/// <param name="RamTextStart">The address that <paramref name="DataStart"/>'s memory has for instructions, where code in SRAM goes, with the
+/// variables after it; 0 for a processor without such sections.</param>
+public sealed record GnuMemoryLayout(int TextStart, int TextEnd, int ReadOnlyStart, int ReadOnlyEnd, int DataStart, int DataEnd, int RamTextStart = 0);
 
 /// <summary>A value the assembler put in the program for an instruction that loads it (a literal pool's word), in the source
 /// after <paramref name="Line"/>, with the expression it is the value of.</summary>
@@ -28,8 +36,14 @@ public sealed record GnuLiteral(int Line, int Address, byte[] Bytes, string Expr
 /// <summary>The result of an assembler in GNU as syntax.</summary>
 public sealed class GnuAssemblyResult
 {
-    /// <summary>The program's bytes with their addresses, by address: .text, .rodata, and .data's values.</summary>
+    /// <summary>The program's bytes with their addresses, by address: .text, .rodata, .data's values, and the code in SRAM.</summary>
     public required IReadOnlyList<IntelHexBlock> Blocks { get; init; }
+
+    /// <summary>The one of <see cref="Blocks"/> that is code in SRAM, or null.</summary>
+    public IntelHexBlock? RamCode => Blocks.FirstOrDefault(block => 0 != RamTextStart && RamTextStart == block.Address);
+
+    /// <summary>Where code in SRAM goes; 0 for a processor without it.</summary>
+    public required int RamTextStart { get; init; }
 
     /// <summary>The errors and warnings, by line.</summary>
     public required IReadOnlyList<AssemblerMessage> Messages { get; init; }
@@ -116,7 +130,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
     private readonly Dictionary<int, List<byte>> lineBytes = [];
     private readonly Dictionary<int, (int Address, GnuSection Section)> linePlace = [];
     private Section[] sections = [];
-    private long bssStart;
+    private long dataStart, bssStart;
     private bool changed, ended, tooLong;
 
     /// <param name="readFile">Gives the text of a file that the program includes, or null when there is none; null itself when no file
@@ -126,7 +140,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         (this.layout, this.language) = (layout, language);
         preprocessor = new GnuPreprocessor(language, readFile, (line, text) => messages.Add(new AssemblerMessage(line, false, text)));
         expander = new AssemblyExpander(this, readFile);
-        bssStart = layout.DataStart;
+        dataStart = bssStart = layout.DataStart;
     }
 
     /// <summary>The symbols as the pass before left them, and with this pass's definitions so far.</summary>
@@ -225,8 +239,8 @@ public abstract partial class GnuAssembler : IExpandingAssembler
 
     protected bool IsGlobal(string name) => globals.Contains(name);
 
-    /// <summary>Whether a name is a label in .text.</summary>
-    protected bool IsCodeLabel(string name) => labels.TryGetValue(name, out var place) && GnuSection.Text == place.Section;
+    /// <summary>Whether a name is an instruction's label.</summary>
+    protected bool IsCodeLabel(string name) => labels.TryGetValue(name, out var place) && place.Section.IsCode();
 
     /// <summary>Assembles what follows as if it stood in another section, and comes back.</summary>
     protected void InSection(GnuSection section, Action assemble)
@@ -293,10 +307,11 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         }
         return new GnuAssemblyResult
         {
-            Blocks = !succeeded ? [] : new[] { GnuSection.ReadOnly, GnuSection.Data, GnuSection.Text }
+            Blocks = !succeeded ? [] : new[] { GnuSection.ReadOnly, GnuSection.Data, GnuSection.RamText, GnuSection.Text }
                 .Select(section => sections[(int)section]).Where(section => 0 < section.Bytes.Count)
                 .Select(section => new IntelHexBlock(section.Start, [.. section.Bytes])).ToArray(),
             Messages = messages.Distinct().OrderBy(message => message.LineNumber).ToArray(),
+            RamTextStart = layout.RamTextStart,
             Listing = listing,
             Expansions = expander.Expansions.ToArray(),
             MacroNames = expander.MacroNames,
@@ -312,7 +327,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
 
     private List<GnuVariable> VariablesOf()
     {
-        var data = labels.Where(label => GnuSection.Text != label.Value.Section && Symbols.ContainsKey(label.Key))
+        var data = labels.Where(label => !label.Value.Section.IsCode() && Symbols.ContainsKey(label.Key))
             .Select(label => (Name: label.Key, Address: Symbols[label.Key], label.Value.Section)).OrderBy(label => label.Address).ToList();
         return data.Select(label =>
         {
@@ -330,7 +345,8 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         sections =
         [
             new Section(layout.TextStart, layout.TextEnd) { Alignment = 2 }, new Section(layout.ReadOnlyStart, layout.ReadOnlyEnd),
-            new Section(layout.DataStart, layout.DataEnd), new Section((int)bssStart, layout.DataEnd),
+            new Section((int)dataStart, layout.DataEnd), new Section((int)bssStart, layout.DataEnd),
+            new Section(layout.RamTextStart, layout.RamTextStart + layout.DataEnd - layout.DataStart) { Alignment = 2 },
         ];
         history.Restart();
         ended = false;
@@ -354,6 +370,11 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         {
             changed |= !localLabels.TryGetValue(number, out var before) || !before.SequenceEqual(places);
         }
+        // The variables come after the code in SRAM, which GNU as fills up to its alignment.
+        var ramText = sections[(int)GnuSection.RamText];
+        long data = Aligned(layout.DataStart + Aligned(ramText.Location, ramText.Alignment) - layout.RamTextStart, Math.Max(4, sections[(int)GnuSection.Data].Alignment));
+        changed |= data != dataStart;
+        dataStart = data;
         long bss = Aligned(sections[(int)GnuSection.Data].Location, Math.Max(4, sections[(int)GnuSection.Bss].Alignment));
         changed |= bss != bssStart;
         bssStart = bss;
@@ -573,7 +594,8 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         if (section.End < section.Location + count - 1)
         {
             throw new AssemblerException(GnuSection.Text == Current || GnuSection.ReadOnly == Current
-                ? "the program is larger than the part of the flash uCSim maps for it" : "the variables are larger than SRAM");
+                ? "the program is larger than the part of the flash uCSim maps for it"
+                : GnuSection.RamText == Current ? "the code is larger than SRAM" : "the variables are larger than SRAM");
         }
         if (GnuSection.Bss == Current)
         {
@@ -789,7 +811,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
             Fill(count, Value(args[1]), directive);
             return;
         }
-        if (GnuSection.Text != Current)
+        if (!Current.IsCode())
         {
             Fill(count, 0, directive);
             return;

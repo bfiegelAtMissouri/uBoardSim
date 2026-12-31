@@ -18,7 +18,7 @@ public abstract partial class GnuAssembler
 
     /// <summary>The part of memory for a section by its name, or, for a name of the program's own, by its flags: "ax" code, "aw"
     /// variables, and "a" constants.</summary>
-    private static GnuSection NamedSection(List<string> args)
+    private GnuSection NamedSection(List<string> args)
     {
         string name = 0 < args.Count ? args[0].Trim('"') : "";
         if (0 == name.Length)
@@ -26,13 +26,19 @@ public abstract partial class GnuAssembler
             throw new AssemblerException(".section needs a name: .text, .rodata, .data, .bss, or one of your own with flags, such as .section .tables, \"a\"");
         }
         if (SectionNamed(name) is { } known) return known;
-        if (name.StartsWith(".iram", StringComparison.Ordinal) || name.StartsWith(".rtc", StringComparison.Ordinal))
+        bool isRamCode = name.StartsWith(".iram", StringComparison.Ordinal);
+        if ((isRamCode && 0 == layout.RamTextStart) || name.StartsWith(".rtc", StringComparison.Ordinal))
         {
             throw new AssemblerException($"section {name} is not supported: uCSim puts code in flash (.text) and variables in SRAM (.data and .bss)");
         }
         if (name.StartsWith(".dram", StringComparison.Ordinal)) return GnuSection.Data;
         if (name.StartsWith(".noinit", StringComparison.Ordinal)) return GnuSection.Bss;
         string flags = 1 < args.Count ? args[1].Trim('"') : "";
+        if (isRamCode)
+        {
+            return flags.Contains('a') ? GnuSection.RamText
+                : throw new AssemblerException($"section {name} needs flags, or the chip does not get it: .section {name}, \"ax\"");
+        }
         if (!flags.Contains('a'))
         {
             throw new AssemblerException($"section {name} needs flags, or the chip does not get it: .section {name}, \"a\" for constants, \"aw\" for variables, or \"ax\" for code");

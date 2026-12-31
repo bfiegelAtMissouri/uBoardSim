@@ -85,14 +85,14 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         var dataInCode = new Dictionary<int, int>();
         ProgramLine LineOf(int number, string source, int address, byte[] bytes, GnuSection section, GnuSourceLine fields, AssemblerMessage[] messages)
         {
-            string? mnemonic = null != fields.Mnemonic && GnuSection.Text == section && 0 < bytes.Length ? KeyOf(fields.Mnemonic) : null;
+            string? mnemonic = null != fields.Mnemonic && section.IsCode() && 0 < bytes.Length ? KeyOf(fields.Mnemonic) : null;
             if (null != mnemonic)
             {
                 // One line can be two instructions, and hold several statements.
                 for (int k = 0; bytes.Length > k; k += LengthOf(bytes, k)) lineOfAddress.TryAdd(address + k, number);
             }
             var facts = null == mnemonic ? null : FactsOf(mnemonic, fields.Operand.Split(',', StringSplitOptions.TrimEntries), bytes);
-            if (null == mnemonic && GnuSection.Text == section && null != fields.Mnemonic && IsDataDirective(fields.Mnemonic))
+            if (null == mnemonic && section.IsCode() && null != fields.Mnemonic && IsDataDirective(fields.Mnemonic))
             {
                 for (int k = 0; bytes.Length > k; ++k) dataInCode.TryAdd(address + k, number);
             }
@@ -188,13 +188,13 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
 
     public string? ObjectText(AssembledProgram program) => program.Success ? GnuAssembler.ToIntelHex(Native(program).Blocks) : null;
 
-    /// <summary>The program's code in flash, and each variable or table of constants.</summary>
+    /// <summary>The program's code, and each variable or table of constants. Code in SRAM is there at both of its addresses.</summary>
     public IReadOnlyList<MapBlock> ProgramBlocks(AssembledProgram program)
     {
         var native = Native(program);
         int LineAt(int address) => program.AllLines.FirstOrDefault(line => address == line.Address && 0 < line.Bytes.Count)?.LineNumber ?? 1;
-        return native.Blocks.Where(block => IsCode(block) && 0 < block.Bytes.Length)
-            .Select(block => new MapBlock(block.Address, block.Address + block.Bytes.Length - 1, true, true, LineAt(block.Address), false))
+        return native.Blocks.Where(block => IsCode(block) || native.RamCode == block).SelectMany(block =>
+            new[] { block.Address, SramAddress(block.Address) }.Distinct().Select(start => new MapBlock(start, start + block.Bytes.Length - 1, true, true, LineAt(block.Address), false)))
             .Concat(native.Variables.Where(variable => 0 < variable.Size).Select(variable => new MapBlock(variable.Address, variable.Address + variable.Size - 1, false, true,
                 program.AllLines.FirstOrDefault(line => variable.Name == line.Label)?.LineNumber ?? 1, GnuSection.Bss == variable.Section))).ToArray();
     }
@@ -203,6 +203,13 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
 
     /// <summary>The end of the variables, which the stack must not reach.</summary>
     protected int VariablesEnd { get; private set; }
+
+    /// <summary>The end of the program's code in SRAM, which the variables come after; where the variables start without any.</summary>
+    private int RamCodeEnd { get; set; }
+
+    /// <summary>The address for data of a place in SRAM that <paramref name="address"/> can name for instructions; another address as it
+    /// is.</summary>
+    protected virtual int SramAddress(int address) => address;
 
     private bool InSram(int address) => sramStart <= address && sramEnd > address;
 
@@ -216,10 +223,11 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
     {
         Array.Clear(written);
         inProgram = [];
-        VariablesEnd = variablesStart;
+        VariablesEnd = RamCodeEnd = variablesStart;
         if (null == Program) return;
         var native = Native(Program);
         VariablesEnd = native.VariablesEnd;
+        if (native.RamCode is { } ramCode) RamCodeEnd = SramAddress(ramCode.Address) + ramCode.Bytes.Length;
         foreach (var block in native.Blocks.Where(block => !InSram(block.Address)))
         {
             PutInMemory(block.Address, block.Bytes);
@@ -245,6 +253,9 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         Array.Fill(written, true, 0, VariablesEnd - sramStart);
         foreach (int address in Padding(sramStart, sramEnd, 4)) written[address - sramStart] = false;
     }
+
+    /// <summary>Whether an instruction at one address and the next at another go past the end of the code in SRAM.</summary>
+    protected bool LeavesRamCode(int from, int to) => RamCodeEnd > variablesStart && RamCodeEnd > SramAddress(from) && variablesStart <= SramAddress(from) && RamCodeEnd <= SramAddress(to) && SramAddress(from) + 4 >= SramAddress(to);
 
     /// <summary>Whether an address in flash holds an instruction or data of the program's .text.</summary>
     protected bool IsProgramText(int address) => (uint)inProgram.Length > (uint)(address - programStart) && inProgram[address - programStart];
@@ -302,7 +313,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
             if (!Replaying) AccessObserver?.Invoke(CurrentInstruction, (int)access.Address, access.Write);
             if (access.Write && VariablesEnd > access.Address && sramStart <= access.Address && UsesStackPointer)
             {
-                PendingError ??= $"Stack overflow: the stack has grown down into the {(variablesStart > access.Address ? "vector table" : "variables")}, at {Hex(access.Address)}{Named((int)access.Address)}";
+                PendingError ??= $"Stack overflow: the stack has grown down into the {(variablesStart > access.Address ? "vector table" : RamCodeEnd > access.Address ? "code in SRAM" : "variables")}, at {Hex(access.Address)}{Named((int)access.Address)}";
             }
         }
     }
@@ -341,7 +352,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         {
             return 0;
         }
-        initialized = InSram(address) ? IsWritten(address) : Self.CodeSpace == space ? IsProgramText(address)
+        initialized = InSram(SramAddress(address)) ? IsWritten(SramAddress(address)) : Self.CodeSpace == space ? IsProgramText(address)
             : !IsFlash((uint)address) || (null != Program && Program.Image.ContainsKey(address));
         return ReadMemory(address) ?? 0;
     }
@@ -361,9 +372,9 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
     private void PokeNow(int address, byte value, int space)
     {
         PutInMemory(address, [value]);
-        if (InSram(address))
+        if (InSram(SramAddress(address)))
         {
-            SetWritten(address, 1);
+            SetWritten(SramAddress(address), 1);
         }
         else if (Self.CodeSpace == space)
         {

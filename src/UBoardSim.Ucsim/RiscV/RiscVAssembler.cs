@@ -287,7 +287,7 @@ public sealed class RiscVAssembler : GnuAssembler
 
     protected override void Instruction(string mnemonic, string operandText)
     {
-        if (GnuSection.Text != Current)
+        if (!Current.IsCode())
         {
             throw new AssemblerException("an instruction belongs in .text: put .text before the program's code");
         }
@@ -555,7 +555,7 @@ public sealed class RiscVAssembler : GnuAssembler
     {
         if (!Fits(distance, 21))
         {
-            throw new AssemblerException($"{target} is {distance} bytes away, beyond a jump's reach of 1 MB: use call or tail");
+            throw new AssemblerException($"{target} is {distance} bytes away, beyond a jump's reach of 1 MB: use {(0 == link ? "tail" : "call")}");
         }
         Emit(RiscVEncoder.Jump(link, distance), 4);
     }

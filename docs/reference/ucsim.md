@@ -53,7 +53,7 @@ without linker relaxation. The simulator is uBoardSim's chip at 160 MHz, with th
   when `main` returns, or at a loop or a `wfi` that nothing can interrupt, once the LED PWM controller drives no pin, no
   byte is on its way out of the serial port, and no watchdog is about to reset the chip.
 - Registers, addresses, and words are 32 bits. The Memory panel shows SRAM, the program in flash, the constants in flash,
-  or RTC memory, and changes to the one that holds the address typed. GPIO9 holds that pin low while pressed in.
+  RTC memory, or SRAM at its addresses for code, and changes to the one that holds the address typed. GPIO9 holds that pin low while pressed in.
 - The I/O Registers panel lists the pins, their IO MUX, interrupts, and outputs, the interrupt controller, the timers, the
   LED PWM controller, UART0 and UART1, the USB serial port, the A/D converter, SPI, I2C, the RMT, the clocks, and the CPU's
   control registers, with the pins open at first.
@@ -100,7 +100,9 @@ The assemblers of the ATmega328P, the ESP32-C3, and the RP2040 take the GNU asse
   folder in it. The program has to be saved, or opened from a file, first. The browser version cannot read other files, and the exercise checker's batch
   takes programs of one file.
 - **Sections**, for the ESP32-C3 and the RP2040: besides `.text`, `.rodata`, `.data`, and `.bss`, a name of the program's own with its flags: `"ax"` is code, `"a"`
-  constants, and `"aw"` variables (with `@nobits`, those without values). The ATmega328P's names begin
+  constants, and `"aw"` variables (with `@nobits`, those without values). On the ESP32-C3, a name that
+  begins with `.iram` (`.section .iram1, "ax"`) is code in SRAM, at 0x40380000: the start-up code puts it there, the variables come after it,
+  as ESP-IDF's linker has them, and it runs without the cache. The ATmega328P's names begin
   with `.text`, `.data`, `.bss`, `.noinit`, or `.progmem` (tables in flash). `.pushsection`, `.popsection`, and `.previous` go between them on each processor.
 
 The List View shows each instruction that a macro, a repeat, or a file puts in the program below the line that uses it, with +

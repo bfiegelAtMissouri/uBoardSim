@@ -228,7 +228,8 @@ public class UcsimMacroTests
     [InlineData("#include \"self.h\"\nmain: nop\n", "2: self.h includes itself")]
     [InlineData("main: nop\n .error \"too big\"\n", "3: too big")]
     [InlineData("main: nop\n .section .mine\n", "3: section .mine needs flags")]
-    [InlineData("main: nop\n .section .iram1.f, \"ax\"\n", "3: section .iram1.f is not supported")]
+    [InlineData("main: nop\n .section .iram1.f\n", "3: section .iram1.f needs flags, or the chip does not get it: .section .iram1.f, \"ax\"")]
+    [InlineData("main: call f\n jal f\n ret\n .section .iram1, \"ax\"\nf: ret\n", "3: f is -29884456 bytes away, beyond a jump's reach of 1 MB: use call")]
     [InlineData(" .macro a\nloop: j loop\n .endm\nmain: a\n a\n", "6: symbol \"loop\" is already defined, on line 5: in a macro, end a label's name with \\@, or use a number, such as 1:")]
     public void Mistakes(string source, string message) => Assert.Contains(message,
         Messages(Processor("rv32imc", ("bad.inc", " nop\n bogus\n"), ("bad.h", "#if\n#endif\n"), ("self.h", "#include \"self.h\"\n")), Global + source));

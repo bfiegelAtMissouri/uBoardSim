@@ -57,10 +57,13 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     /// <summary>The most reference cycles before the peripherals count the time that has passed.</summary>
     private const ulong LongestUnflushed = 8000;
 
+    /// <summary>The address of SRAM's first byte for instructions.</summary>
+    private const int SramCodeStart = (int)Esp32C3Bus.IramHigh - (SramEnd - SramStart);
+
     /// <summary>The program after the hidden loop, the constants on flash pages of their own (one MMU table maps both
-    /// windows), and the variables from the start of SRAM.</summary>
+    /// windows), and the code in SRAM and the variables from the start of SRAM.</summary>
     internal static readonly GnuMemoryLayout Layout = new(ProgramStart + 0x20, ProgramStart + ProgramSize - 1,
-        ConstantsStart, ConstantsStart + ConstantsSize - 1, SramStart, SramEnd - 1);
+        ConstantsStart, ConstantsStart + ConstantsSize - 1, SramStart, SramEnd - 1, SramCodeStart);
 
     public static ProcessorInfo Description { get; } = new(Id, "ESP32-C3 (RISC-V)", "RV32IMC CPU",
         "The 32-bit RISC-V core (RV32IMC) of the ESP32-C3.", Available: true);
@@ -81,6 +84,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
         new("program", "Program (flash)", ProgramSize, Start: ProgramStart),
         new("constants", "Constants (flash)", ConstantsSize, Start: ConstantsStart),
         new("rtc", "RTC memory", RtcSize, Start: RtcStart),
+        new("sram-code", "Code (SRAM)", SramEnd - SramStart, Start: SramCodeStart),
     ];
 
     /// <summary>The peripherals whose clocks a program turns on, by the upper bits of their addresses, with the bit of
@@ -197,8 +201,8 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     public IReadOnlyList<MapRegion> MemoryRegions() =>
     [
         new(ConstantsStart, ConstantsStart + ConstantsSize - 1, MapRegionKind.Ram, "Flash, as data", "Constants (.rodata). A program can only read them."),
-        new(SramStart, SramEnd - 1, MapRegionKind.Ram, "SRAM", "384 KB: variables from the start, and the stack from the end down."),
-        new((int)Esp32C3Bus.IramLow, (int)Esp32C3Bus.IramHigh - 1, MapRegionKind.Ram, "SRAM, as code", "16 KB more, and the same 384 KB from 0x40380000. A program can run code that it writes there."),
+        new(SramStart, SramEnd - 1, MapRegionKind.Ram, "SRAM", "384 KB: code from .iram1 and then variables from the start, and the stack from the end down."),
+        new((int)Esp32C3Bus.IramLow, (int)Esp32C3Bus.IramHigh - 1, MapRegionKind.Ram, "SRAM, as code", "16 KB more, and the same 384 KB from 0x40380000, where the code from .iram1 runs. A program can run code that it writes there too."),
         new(ProgramStart, ProgramStart + ProgramSize - 1, MapRegionKind.Ram, "Flash, as code", "The program (.text)."),
         new(RtcStart, RtcStart + RtcSize - 1, MapRegionKind.Ram, "RTC memory", "8 KB that keep their values in deep sleep."),
         new((int)Esp32C3Peripherals.Base, (int)Esp32C3Peripherals.End - 1, MapRegionKind.Registers, "I/O registers", "The pins, timers, serial ports, and other peripherals. They take whole words."),
@@ -324,9 +328,10 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     private static int SramIndex(uint address)
     {
         if (SramStart <= address && SramEnd > address) return (int)(address - SramStart);
-        const uint CodeStart = Esp32C3Bus.IramHigh - (SramEnd - SramStart);
-        return CodeStart <= address && Esp32C3Bus.IramHigh > address ? (int)(address - CodeStart) : -1;
+        return SramCodeStart <= address && Esp32C3Bus.IramHigh > address ? (int)(address - SramCodeStart) : -1;
     }
+
+    protected override int SramAddress(int address) => 0 <= SramIndex((uint)address) ? SramStart + SramIndex((uint)address) : address;
 
     private void Reading(uint address, int size)
     {
@@ -400,7 +405,9 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
             Core.SetInterruptLines(Devices.CpuLines());
         }
         uint address = Core.Pc;
-        if (Waits || Core.InterruptPending || Core.Waiting || IsProgram(address)) return null;
+        if (Waits || Core.InterruptPending || Core.Waiting) return null;
+        bool leaves = LastInstructionAddress is int last && LeavesRamCode(last, (int)address);
+        if (IsProgram(address) && !leaves) return null;
         return LastInstructionAddress is int from && 0 < address - from && 4 >= address - from
             ? $"The program ran past its end, to {Hex(address)}: end it with ret, or with a loop, such as here: j here"
             : $"The program went to {Hex(address)}, where it has no instructions";

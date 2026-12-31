@@ -146,7 +146,9 @@ internal static class RiscVInstructionHelp
     public static IReadOnlyList<DirectiveEntry> Directives { get; } =
     [
         new("#include", "The chip's names", "#include \"soc/gpio_reg.h\"", "Gives the program ESP-IDF's names of a peripheral's registers and their bits: GPIO_OUT_REG, UART_FIFO_REG(0). The headers are gpio_reg.h, io_mux_reg.h, uart_reg.h, ledc_reg.h, timer_group_reg.h, systimer_reg.h, interrupt_core0_reg.h, system_reg.h, and others."),
-        .. GnuHelp.Directives("#define", ".equ", ".global", ".text", ".data", ".bss", ".section", ".byte"),
+        .. GnuHelp.Directives("#define", ".equ", ".global", ".text", ".data", ".bss", ".section"),
+        new(".iram1", "Code in SRAM follows", ".section .iram1, \"ax\"", "Instructions that the start-up code copies to SRAM, where they never wait for flash. Reach them with call."),
+        .. GnuHelp.Directives(".byte"),
         new(".half", "16-bit halfwords", "size: .half 1000", "Two bytes for each value, the low byte first. .short and .2byte are the same."),
         .. GnuHelp.Directives(".word"),
         new(".dword", "64-bit doublewords", "big: .dword 1", "Eight bytes for each value, the lowest first."),

@@ -452,7 +452,7 @@ public class MainViewTests
         });
     }
 
-    [Fact(DisplayName = "uCSim: the ESP32-C3 is chosen in the selector; its sample assembles, runs, and steps back, with 32-bit registers, watches, and stack, its four memories, and its registers' bits")]
+    [Fact(DisplayName = "uCSim: the ESP32-C3 is chosen in the selector; its sample assembles, runs, and steps back, with 32-bit registers, watches, and stack, its five memories, and its registers' bits")]
     public void Esp32C3()
     {
         Gui.Run((window, vm) =>
@@ -504,7 +504,7 @@ public class MainViewTests
             Assert.DoesNotContain("a7", vm.LastInstructionText);
 
             // The memories are parts of one address space: Go shows the one an address is in.
-            Assert.Equal(["Data (SRAM)", "Program (flash)", "Constants (flash)", "RTC memory"], vm.MemorySpaceNames);
+            Assert.Equal(["Data (SRAM)", "Program (flash)", "Constants (flash)", "RTC memory", "Code (SRAM)"], vm.MemorySpaceNames);
             vm.MemoryAddressText = "0x42000020";
             vm.GoToMemoryCommand.Execute(null);
             Assert.Equal((1, "42000020"), (vm.MemorySpaceIndex, vm.MemoryRows[0].AddressText));

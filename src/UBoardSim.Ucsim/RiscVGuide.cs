@@ -186,6 +186,16 @@ public static class RiscVGuide
             "A loop misses the first time around and hits after that. When a program uses more lines of one set than the set has, they push " +
             "one another out, and miss again."),
 
+        new("Code in SRAM",
+            "A subroutine can be in SRAM, where it does not need the cache:\n" +
+            "        .section .iram1, \"ax\"\n" +
+            "fast:   addi    a0, a0, 1\n" +
+            "        ret\n" +
+            "        .text\n" +
+            "The start-up code copies it there before main, and the variables come after it. The Cache panel counts no reads while it runs, but its " +
+            "constants in .rodata are still in flash. Call it with call: jal and j do not reach from flash to SRAM. ESP-IDF's IRAM_ATTR does the same " +
+            "for a C function, such as an interrupt routine that must never wait for flash."),
+
         new("Number Converter",
             "The Number Converter panel shows a number in every form: hex, unsigned decimal, signed decimal, binary, and the ASCII " +
             "character. Type it as the assembler writes numbers: 0x7F for hex, 0b01111111 for " +
