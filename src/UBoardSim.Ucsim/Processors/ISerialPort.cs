@@ -6,8 +6,12 @@ namespace UBoardSim.Ucsim.Processors;
 /// <summary>A processor's serial port with a terminal on the other end of its two pins.</summary>
 public interface ISerialPort
 {
-    /// <summary>The port's name in the chip's documentation, with its pins.</summary>
+    /// <summary>The port's name in the chip's documentation, with its pins. The part before the colon tells it from the processor's other
+    /// ports.</summary>
     string Name { get; }
+
+    /// <summary>Whether bytes take the time of a baud rate; not over USB.</summary>
+    bool HasBaudRate => true;
 
     /// <summary>What the program has set: which directions are on, the baud rate, and the frame.</summary>
     string Settings { get; }

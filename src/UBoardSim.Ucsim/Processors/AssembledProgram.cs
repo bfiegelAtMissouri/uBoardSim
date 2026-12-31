@@ -138,6 +138,18 @@ public sealed class AssembledProgram
     /// <summary>The line number of each byte of data among the instructions, which must not run.</summary>
     public IReadOnlyDictionary<int, int> DataInCode { get; init; } = new Dictionary<int, int>();
 
+    /// <summary>What macros, repeated blocks, and included files put in the program: each statement as a line with the number of the
+    /// source line that brings it in.</summary>
+    public IReadOnlyList<ProgramLine> Expansions { get; init; } = [];
+
+    /// <summary>The source's lines, and then <see cref="Expansions"/>.</summary>
+    public IEnumerable<ProgramLine> AllLines => Lines.Concat(Expansions);
+
+    /// <summary>The line with the instruction at an address, which can be a macro's, or null.</summary>
+    public ProgramLine? LineHolding(int address) =>
+        !LineOfAddress.TryGetValue(address, out int number) ? null
+        : Expansions.FirstOrDefault(line => line.LineNumber == number && line.IsInstruction && line.Address is int at && at <= address && at + line.Bytes.Count > address) ?? Line(number);
+
     public IEnumerable<AssemblerMessage> Messages => Lines.SelectMany(l => l.Messages);
 
     public int ErrorCount => Messages.Count(m => !m.IsWarning);

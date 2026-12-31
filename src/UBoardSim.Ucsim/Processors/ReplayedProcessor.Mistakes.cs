@@ -90,7 +90,7 @@ public abstract partial class ReplayedProcessor<TSelf>
     {
         if (!CheckMistakes || null == Program) yield break;
         int end = low;
-        foreach (var line in Program.Lines.Where(line => 0 < line.Bytes.Count && (line.Address & AddressMask) is int at && low <= at && high > at)
+        foreach (var line in Program.AllLines.Where(line => 0 < line.Bytes.Count && (line.Address & AddressMask) is int at && low <= at && high > at)
             .OrderBy(line => line.Address))
         {
             int start = line.Address!.Value & AddressMask;
@@ -267,7 +267,7 @@ public abstract partial class ReplayedProcessor<TSelf>
 
     private string Address(int address) => "0x" + address.ToString("X" + (HasLinkRegister ? 8 : 4), CultureInfo.InvariantCulture);
 
-    private ProgramLine? LineAt(int address) => null != Program && Program.LineOfAddress.TryGetValue(address, out int number) ? Program.Line(number) : null;
+    private ProgramLine? LineAt(int address) => null != Program && 0 <= address ? Program.LineHolding(address) : null;
 
     private string Mnemonic(int address) => LineAt(address)?.Instruction ?? "The instruction";
 
@@ -320,7 +320,7 @@ public abstract partial class ReplayedProcessor<TSelf>
                 if (0 < size && Program.Symbols.TryGetValue(name, out int start) && start + size == place)
                     return $"this is just past the end of {name}. Does the loop stop at the last element?";
             }
-            if (Program.Lines.Any(line => 0 < line.Bytes.Count && line.Address is int at && (at & AddressMask) <= place && (at & AddressMask) + line.Bytes.Count > place))
+            if (Program.AllLines.Any(line => 0 < line.Bytes.Count && line.Address is int at && (at & AddressMask) <= place && (at & AddressMask) + line.Bytes.Count > place))
                 return "this byte only fills the room that .align made after the data before it. Does the loop stop at the last element?";
         }
         if (error.Contains("Stack underflow", StringComparison.Ordinal)) return StackAdvice;

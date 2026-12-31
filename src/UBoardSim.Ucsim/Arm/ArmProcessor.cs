@@ -5,6 +5,7 @@
 using System.Globalization;
 using UBoardSim.Arm;
 using UBoardSim.Rp2040;
+using XipCache = UBoardSim.Rp2040.Peripherals.XipCache;
 
 namespace UBoardSim.Ucsim.Processors;
 
@@ -185,7 +186,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
 
     private protected override GnuDialect SourceDialect => Dialect;
 
-    protected override GnuAssemblyResult AssembleSource(string source) => ArmAssembler.Assemble(source, Layout);
+    protected override GnuAssemblyResult AssembleSource(string source) => ArmAssembler.Assemble(source, Layout, ReadFile);
 
     protected override string? KeyOf(string mnemonic) => ArmInstructionHelp.KeyOf(mnemonic);
 
@@ -223,6 +224,14 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
 
     // ------------------------------------------------------------------ starting
 
+    private const uint FlashStart = 0x1000_0000;
+
+    public ProcessorCache Cache { get; private set; } = null!; // Restart makes it
+
+    /// <summary>What a way of a set of the flash cache holds, for <see cref="Cache"/>: a line's two words come one at a time.</summary>
+    private (uint Address, string Note)? LineInCache(int set, int way) => chip.Bus.XipCache.LineAt(set, way) is { } line
+        ? (FlashStart + line.Offset, line is { First: true, Second: true } ? "" : line.First ? "first word" : "second word") : null;
+
     /// <summary>A new chip with the program in flash, at the end of its start-up code.</summary>
     protected override void Restart()
     {
@@ -230,6 +239,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
         chip.Connections.SerialTerminals[0] = Rp2040.Peripherals.SerialTerminal.InsteadOfPin;
         last = null;
         now = pending = cycleRemainder = 0;
+        Cache = new ProcessorCache("the program and its constants", XipCache.Sets, XipCache.Ways, XipCache.LineSize, LineInCache);
         PutInMemory((int)EndLoop, BitConverter.GetBytes(EndlessLoop));
         PutInMemory((int)NoHandler, BitConverter.GetBytes(EndlessLoop));
         PlaceProgram();
@@ -238,7 +248,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
         chip.LoadRom(SleepingRom);
         chip.ConsoleWritten += SerialByteSent;
         StartUp();
-        ClearReceiveLine();
+        ClearReceiveLines();
         arrivals.Clear();
         StartRecording(PinNumbers.Select(chip.Gpio.Level));
     }
@@ -264,6 +274,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
     {
         while (!chip.Cores[0].Sleeping || !chip.Cores[1].Sleeping) chip.RunRound();
         resets = chip.ResetCount;
+        chip.Bus.XipCache.Looked = (address, hit) => Cache.Note(FlashStart | (address & 0xFF_FFFF), hit);
         coreResetRequested = false;
         // The chip's own core 0 counts the ticks of SysTick's reference clock for this one.
         chip.Cores[0].WriteSystemRegister(Rp2040Peripherals.SysTickReload, TickCounterMask);
@@ -552,6 +563,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
         uint stored = null == operand ? 0 : core.GetRegister(operand.Value.Register);
         if (ownRegister) Flush();
 
+        Cache.Begin();
         ulong cycles = (ulong)core.Step();
         if (cycles > countedCycles) Pass(cycles - countedCycles);
 
@@ -565,7 +577,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
             Accessed(access.Address, access.Size, access.Write, access.Write ? stored : core.GetRegister(access.Register));
         }
         if (registerReached || pending >= untilDeadline) Flush();
-        DriveReceiveLine();
+        DriveReceiveLines();
         ReceiveBytes();
         if (!interrupted) LastInstructionAddress = (int)address;
         int exception = faulted || called || interrupted ? core.Ipsr : 0;
@@ -776,7 +788,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
     /// own.</summary>
     private string? WrittenMnemonic(int address, ushort opcode)
     {
-        if (null != Program && Program.LineOfAddress.TryGetValue(address, out int number) && Program.Line(number) is { Instruction: { } written } line && LengthOf(opcode) == line.Bytes.Count) return written;
+        if (null != Program && Program.LineHolding(address) is { Instruction: { } written } line && LengthOf(opcode) == line.Bytes.Count) return written;
         return ArmDisassembler.Disassemble(opcode, HalfwordAt((uint)address + 2), (uint)address) is { } text ? ArmInstructionHelp.KeyOf(text.Split(' ', '\t')[0]) : null;
     }
 

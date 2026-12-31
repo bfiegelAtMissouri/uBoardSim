@@ -1097,6 +1097,9 @@ public sealed class UsbSerialJtag : EspDevice
     /// chip's program sends keeps the endpoint full.</summary>
     public bool PortOpen { get; set; } = true;
 
+    /// <summary>Whether a packet is on its way to the host.</summary>
+    public bool Sending => sending && PortOpen && Connected;
+
     /// <summary>The bytes the program has sent to the host, in order.</summary>
     public readonly List<byte> Transmitted = [];
 

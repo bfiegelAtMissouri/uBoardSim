@@ -47,6 +47,7 @@ peripherals, at 16 MHz.
 Choosing **ESP32-C3 (RISC-V)** changes the same things to the RV32IMC core's. The assembler takes the GNU assembler's
 syntax, with ESP-IDF's register names (`#include "soc/gpio_reg.h"`), and gives the bytes the GNU assembler and linker do
 without linker relaxation. The simulator is uBoardSim's chip at 160 MHz, with the cycles measured on a real one.
+[Macros and included files](#macros-and-included-files) work as in the GNU assembler.
 
 - A program starts at `main` with `sp` at the end of SRAM, `.bss` cleared, interrupts off, and the watchdogs off. It ends
   when `main` returns, or at a loop or a `wfi` that nothing can interrupt, once the LED PWM controller drives no pin, no
@@ -66,7 +67,7 @@ without linker relaxation. The simulator is uBoardSim's chip at 160 MHz, with th
 
 Choosing **RP2040 (Cortex-M0+)** changes the same things to the Cortex-M0+ core's. The assembler takes the GNU
 assembler's unified syntax, with the pico-sdk's register names (`#include "hardware/regs/sio.h"`) and literal pools
-(`ldr r0, =value`, `.ltorg`), and gives the bytes the GNU assembler and linker do. The simulator is core 0 of uBoardSim's
+(`ldr r0, =value`, `.ltorg`), [macros, and included files](#macros-and-included-files), and gives the bytes the GNU assembler and linker do. The simulator is core 0 of uBoardSim's
 chip at 125 MHz; it needs no boot ROM.
 
 - A program starts at `main` as after the pico-sdk's start-up code: `sp` at the end of SRAM, `.bss` cleared, interrupts
@@ -84,6 +85,25 @@ chip at 125 MHz; it needs no boot ROM.
 - Back is offered for the first 10 million instructions.
 - `ucsim -p cortex-m0plus asm FILE.S` writes the listing and an Intel HEX file; `ucsim -p cortex-m0plus run FILE.S` runs
   the program and prints the registers and variables.
+
+### Macros and included files
+
+The assemblers of the ESP32-C3 and the RP2040 take the GNU assembler's directives for these:
+
+- **Macros**: `.macro name first, second=5, third:req, rest:vararg` to `.endm`, with `\first` for a value, `\@` for the number of the
+  macro's use, `\()` to end a name, `.exitm`, and `.purgem`. Values are separated by commas or spaces, and can be given by name
+  (`second=7`).
+- **Repeats**: `.rept`, `.irp`, and `.irpc` to `.endr`.
+- **Conditions**: `.if`, `.ifdef`, `.ifndef`, `.ifb`, `.ifnb`, `.ifc`, `.ifnc`, `.ifeq`, `.ifne`, `.ifgt`, `.ifge`, `.iflt`, and `.ifle`, with
+  `.elseif`, `.else`, and `.endif`; `.error` and `.warning`.
+- **Files**: `.include "delay.inc"`, and `#include "own.h"` for a file with `#define`s, from the folder of the program's file or a
+  folder in it. The program has to be saved, or opened from a file, first. The browser version cannot read other files, and the exercise checker's batch
+  takes programs of one file.
+- **Sections**: besides `.text`, `.rodata`, `.data`, and `.bss`, a name of the program's own with its flags: `"ax"` is code, `"a"`
+  constants, and `"aw"` variables (with `@nobits`, those without values). `.pushsection`, `.popsection`, and `.previous` go between them.
+
+The List View shows each instruction that a macro, a repeat, or a file puts in the program below the line that uses it, with +
+before it; Step goes through them, and each takes a breakpoint. A message names the line that uses the macro, and the macro's own line after it.
 
 ### Running uCSim
 
@@ -176,7 +196,7 @@ Bootstrap, or Rug Warrior Expanded, the default), the Run speed, **Strict Motoro
 page closes it.
 
 **Panels**: the window is columns of panels. The **Program** panel holds the Source, List View, Help, and Check
-Exercise tabs; the others are CPU, Variable Watch, Stack, I/O Registers, Memory, Pin Scope, Serial Port, Memory Map,
+Exercise tabs; the others are CPU, Variable Watch, Stack, I/O Registers, Memory, Cache, Pin Scope, Serial Port, Memory Map,
 and Number Converter. At first there are three columns: CPU, Variable Watch, and Stack on the left; Program in the
 middle; the rest on the right. Click a panel's title to collapse or expand it. In the title, ▲ and ▼ move the panel up
 or down, and ◀ and ▶ move it to the column on that side, at the same height. Moving a panel past the outermost column
@@ -290,6 +310,11 @@ On a Mac, Cmd works in place of Ctrl.
 - **Cycles** (all but the 68HC11): the explanation of the last step ends with the instruction's clock cycles and what the pipeline did in
   them: fetched the next instruction, held it, or dropped it at a jump. On the ESP32-C3 and the RP2040 it also says when
   most of the cycles were a wait for flash, at a miss of the cache.
+- **Cache** (the ESP32-C3 and the RP2040): the cache through which the CPU reads its program and constants from flash. It shows the
+  reads so far with the hits and misses, where each read of the last instruction was looked for (set, byte in the line, and tag), and the
+  lines in each set, with those just read in bold. The ESP32-C3's has 64 sets of 8 lines of 32 bytes; the
+  RP2040's 1024 sets of 2 lines of 8 bytes, whose two words come from flash one at a time. A read is an instruction, once for each line it is in, or a
+  constant; on the RP2040 it is a word that the core fetches, which can hold two instructions. The cache is empty at the program's start.
 - **Analog inputs**, in the I/O Registers panel's A/D converter: a slider and a box for the voltage on each analog pin.
   The 68HC11 has PE0 to PE7, 0 to 5 V; the ATmega328P ADC0 to ADC5, and AIN0 and AIN1 under Analog comparator, 0 to 5 V (AVCC and AREF are 5 V); the RP2040 GPIO26 to GPIO29
   and the ESP32-C3 GPIO0 to GPIO4, 0 to 3.3 V. The voltage stays over a reset. The pin's digital input sees it too: a voltage between the
@@ -297,7 +322,9 @@ On a Mac, Cmd works in place of Ctrl.
 - **Serial Port**: what the program sends from its first serial port (the ATmega328P's USART0, the 68HC11's SCI), as text or in hex, the baud rate and frame it has set,
   and a box for text to send to it. The text arrives on PD0 (RXD) as frames at the program's baud rate, so the Pin Scope
   shows them, and the program loses bytes that it does not read in time. A byte shows when the program writes it to UDR0,
-  a frame before its last bit leaves PD1; the 68HC11's shows when its start bit does.
+  a frame before its last bit leaves PD1; the 68HC11's shows when its start bit does. For the ESP32-C3 the panel has a
+  choice of port: UART0, UART1 (on the pins the program gives it in the GPIO matrix), and the USB Serial/JTAG port, which has packets
+  and no baud rate.
 - **Memory Map**: the current processor mode's regions (RAM, the control registers, the vectors, and the addresses
   with no memory) and, after Assemble, where the program's code, data, and RMB variables are; a block where the mode
   has no memory is red.

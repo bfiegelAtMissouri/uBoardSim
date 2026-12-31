@@ -213,6 +213,72 @@ public class MainViewTests
         });
     }
 
+    [Fact(DisplayName = "uCSim: the ESP32-C3's List View shows a macro's instructions, its Cache panel the lines, and its Serial Port the port chosen")]
+    public void MacrosCacheAndPorts()
+    {
+        Gui.Run((window, vm) =>
+        {
+            Assert.False(vm.ShowsCache);
+            Assert.False(vm.HasSerialChoice);
+            vm.SelectProcessor("rv32imc");
+            Assert.True(vm.ShowsCache);
+            Assert.Equal(["UART0", "UART1", "USB Serial/JTAG"], vm.SerialPortNames);
+            string folder = Directory.CreateTempSubdirectory("ucsim").FullName;
+            try
+            {
+                File.WriteAllText(Path.Combine(folder, "send.inc"), "        .macro send c\n        li   a0, \\c\n        sw   a0, 0(s0)\n        .endm\n");
+                const string Source = """
+                    #include "soc/usb_serial_jtag_reg.h"
+                            .include "send.inc"
+                            .section .rodata
+                    limit:  .word 3
+                            .text
+                            .global main
+                    main:   li   s0, USB_SERIAL_JTAG_EP1_REG
+                            la   t0, limit
+                            lw   s1, 0(t0)
+                    again:  send 'H'
+                            send 'i'
+                            addi s1, s1, -1
+                            bnez s1, again
+                            li   a1, USB_SERIAL_JTAG_WR_DONE
+                            sw   a1, 4(s0)
+                    done:   j    done
+
+                    """;
+                vm.SourceText = Source;
+                vm.AssembleCommand.Execute(null);
+                Assert.True(vm.StatusIsError);
+                vm.SourceFolder = folder;
+                vm.AssembleCommand.Execute(null);
+                Assert.False(vm.StatusIsError, vm.StatusText);
+                Assert.Equal(4, vm.Listing.Count(row => row.Text.Contains(" + ")));
+                vm.CacheExpanded = vm.SerialExpanded = true;
+                Assert.StartsWith("Nothing read yet", vm.CacheCounts);
+                for (int step = 0; 6 > step; ++step) vm.StepCommand.Execute(null);
+                Assert.Contains("2 misses", vm.CacheCounts);
+                Assert.Equal(2, vm.CacheRows.Count);
+                Assert.StartsWith("Last (line 10, sw a0, 0(s0))", vm.LastInstructionText);
+                vm.SerialPortIndex = 2;
+                for (int step = 0; 2000 > step; ++step) vm.StepCommand.Execute(null);
+                Assert.Equal("HiHiHi", vm.SerialText);
+                Assert.StartsWith("USB", vm.SerialName);
+                vm.SelectedTab = 1;
+                Expand(window, false, "Peripherals", "Memory");
+                Gui.Screenshot(window, "ucsim-c3-cache");
+                Expand(window, true, "Peripherals", "Memory");
+                vm.SelectProcessor("hc11");
+                Gui.Settle();
+                Assert.Equal(0, vm.SerialPortIndex);
+                Assert.StartsWith("SCI", vm.SerialName);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        });
+    }
+
     [Fact(DisplayName = "uCSim: the 68HC11's Serial Port echoes what is typed")]
     public void Hc11Serial()
     {

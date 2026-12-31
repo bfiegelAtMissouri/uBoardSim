@@ -141,7 +141,7 @@ internal static class ArmInstructionHelp
         new(".ltorg", "The literal pool goes here", ".ltorg", "The values that ldr r0, =value loads are at the end of .text. In a program of more than 1 KB, put .ltorg after a bx lr or a b, where the program does not run into it. .pool is the same."),
         new(".req", "A name for a register", "count .req r4", "Every later count is r4."),
         new(".inst", "An instruction as a number", ".inst 0xBF00", "For an instruction by its opcode."),
-        .. GnuHelp.Directives(".end"),
+        .. GnuHelp.Directives(".macro", ".rept", ".if", ".include", ".end"),
     ];
 
     /// <summary>How a source line is written, a topic at a time.</summary>

@@ -50,6 +50,17 @@ public abstract class EspRiscVTiming(EspCacheShape shape) : IRiscVMemoryTiming
     ulong firstWordAt, nextLineFrom;
     int wordCycles;
 
+    /// <summary>The number of sets, and of lines in each.</summary>
+    public int Sets => shape.Sets;
+
+    public int Ways => shape.Ways;
+
+    /// <summary>The address of the line that a way of a set holds, or null.</summary>
+    public uint? LineAt(int set, int way) => lines[set * shape.Ways + way] is var line && Empty != line ? line << LineShift : null;
+
+    /// <summary>Called with the address of each line that the cache reads from flash.</summary>
+    public Action<uint>? Filled { get; set; }
+
     static uint[] NewLines(EspCacheShape shape)
     {
         var none = new uint[shape.Sets * shape.Ways];
@@ -92,6 +103,7 @@ public abstract class EspRiscVTiming(EspCacheShape shape) : IRiscVMemoryTiming
             wordCycles = word;
             firstWordAt = begins + (ulong)(shape.ToCore + header + word);
             nextLineFrom = begins + (ulong)(shape.ToNextLine + header + Words * word);
+            Filled?.Invoke(line << LineShift);
         }
         else if (line != arriving) return 0;
         ulong at = firstWordAt + (address >> 2 & Words - 1) * (ulong)wordCycles;

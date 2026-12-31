@@ -25,7 +25,15 @@ public partial class MainView : UserControl
     private MainViewModel? subscribed;
 
     /// <summary>The source file opened or saved last, so Save can write it again without a picker.</summary>
-    private IStorageFile? sourceFile;
+    private IStorageFile? sourceFile
+    {
+        get;
+        set
+        {
+            field = value;
+            if (null != Vm) Vm.SourceFolder = Path.GetDirectoryName(value?.TryGetLocalPath());
+        }
+    }
 
     public MainView()
     {
@@ -92,11 +100,11 @@ public partial class MainView : UserControl
     [
         ["Cpu", "Watch", "Stack"],
         [CodeKey],
-        ["Peripherals", "Memory", "Scope", "Serial", "MemoryMap", "Converter"],
+        ["Peripherals", "Memory", "Cache", "Scope", "Serial", "MemoryMap", "Converter"],
     ];
 
     /// <summary>The panels expanded the first time uCSim runs; the others start collapsed.</summary>
-    private static readonly string[] DefaultExpandedSections = [CodeKey, "Cpu", "Watch", "Stack", "Peripherals", "Memory"];
+    private static readonly string[] DefaultExpandedSections = [CodeKey, "Cpu", "Watch", "Stack", "Peripherals", "Memory", "Cache"];
 
     /// <summary>The width of a new column of panels, and the space between columns (where the divider is).</summary>
     private const double DefaultColumnWidth = 432, ColumnGap = 8;

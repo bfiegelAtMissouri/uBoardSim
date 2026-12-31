@@ -467,7 +467,8 @@ public class UcsimRiscVTests
         var reference = new RiscVProcessor().Reference;
         foreach (var item in reference.Directives)
         {
-            var program = new RiscVProcessor().Assemble($"{(item.Key is ".space" or ".comm" or ".bss" ? " .bss\n" : " .data\n")}{reference.Directive(item.Key)!.Syntax}\n");
+            string end = item.Key switch { ".macro" => " .endm\n", ".rept" => " .endr\n", ".if" => " .endif\n", _ => "" };
+            var program = new RiscVProcessor { ReadFile = _ => "" }.Assemble($" .equ limit, 12\n{(item.Key is ".space" or ".comm" or ".bss" ? " .bss\n" : " .data\n")}{reference.Directive(item.Key)!.Syntax}\n{end}");
             Assert.True(program.Success, $"{item.Key}: {string.Join("; ", program.Messages.Select(message => message.Text))}");
         }
     }

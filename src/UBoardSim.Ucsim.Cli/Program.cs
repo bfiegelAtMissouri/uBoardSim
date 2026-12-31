@@ -82,6 +82,7 @@ static int Usage()
 // asm and run for any processor, through its IProcessor.
 static int Generic(IProcessor processor, string command, string path, string[] opts)
 {
+    processor.ReadFile = IncludedFiles.In(Path.GetDirectoryName(Path.GetFullPath(path))!);
     var program = processor.Assemble(File.ReadAllText(path));
     foreach (var m in program.Messages)
         Console.WriteLine($"{path}:{m.LineNumber}: {(m.IsWarning ? "warning" : "error")}: {m.Text}");

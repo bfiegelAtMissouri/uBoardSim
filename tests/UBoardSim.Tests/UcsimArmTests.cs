@@ -614,7 +614,8 @@ public class UcsimArmTests
         foreach (var item in reference.Directives)
         {
             string section = item.Key is ".space" or ".comm" or ".bss" ? " .bss\n" : item.Key is ".inst" or ".ltorg" or ".thumb_func" ? " .text\n" : " .data\n";
-            var program = new ArmProcessor().Assemble($"{section}{reference.Directive(item.Key)!.Syntax}\n");
+            string end = item.Key switch { ".macro" => " .endm\n", ".rept" => " .endr\n", ".if" => " .endif\n", _ => "" };
+            var program = new ArmProcessor { ReadFile = _ => "" }.Assemble($" .equ limit, 12\n{section}{reference.Directive(item.Key)!.Syntax}\n{end}");
             Assert.True(program.Success, $"{item.Key}: {string.Join("; ", program.Messages.Select(message => message.Text))}");
         }
     }

@@ -19,7 +19,7 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// </summary>
 public sealed class XipCache : IRpDevice
 {
-    const int Sets = 1024, Ways = 2;
+    public const int Sets = 1024, Ways = 2, LineSize = 8;
 
     /// <summary>A line's tag, with a valid bit for each of its two words at the top.</summary>
     const uint FirstWordValid = 0x8000_0000, TagBits = 0x7FF;
@@ -103,6 +103,21 @@ public sealed class XipCache : IRpDevice
     /// <summary>Counts an access to <paramref name="address"/> in the XIP window (0x10000000 to 0x13FFFFFF). Returns
     /// true when the access reads the flash (a miss, or an access that does not look up the cache).</summary>
     public bool Access(uint address)
+    {
+        bool reads = Find(address);
+        if (Enabled && 3 != ((address >> 24) & 3)) Looked?.Invoke(address, !reads);
+        return reads;
+    }
+
+    /// <summary>Called with each address looked for in the cache, and whether it was there.</summary>
+    public Action<uint, bool>? Looked { get; set; }
+
+    /// <summary>The offset in flash of the line that a way of a set holds, and which of its two words are there; null for an empty
+    /// one.</summary>
+    public (uint Offset, bool First, bool Second)? LineAt(int set, int way) => tags[set * Ways + way] is var line && 0 != (line & ~TagBits)
+        ? ((line & TagBits) << 13 | (uint)set << 3, 0 != (line & FirstWordValid), 0 != (line & FirstWordValid >> 1)) : null;
+
+    bool Find(uint address)
     {
         if (uint.MaxValue != accesses) ++accesses;
         int alias = (int)((address >> 24) & 3);

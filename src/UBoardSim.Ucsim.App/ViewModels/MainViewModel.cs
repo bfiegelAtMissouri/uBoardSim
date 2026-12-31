@@ -71,7 +71,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         SetScopePins();
 
-        ExerciseCheck = new ExerciseCheckViewModel(() => SourceText) { ChosenProcessor = () => ProcessorId };
+        ExerciseCheck = new ExerciseCheckViewModel(() => SourceText) { ChosenProcessor = () => ProcessorId, ReadFile = () => processor.ReadFile };
         Batch = new BatchCheckViewModel(ExerciseCheck);
         BuildInterruptLines();
         SourceText = processor.SampleProgram;
@@ -149,6 +149,17 @@ public sealed partial class MainViewModel : ObservableObject
         return index == firstComing ? "coming next" : "planned";
     }
 
+    /// <summary>The folder of the program's file, whose files it can include, or null when it is in none.</summary>
+    public string? SourceFolder
+    {
+        get;
+        set
+        {
+            field = value;
+            processor.ReadFile = null == value ? null : IncludedFiles.In(value);
+        }
+    }
+
     /// <summary>
     /// Chooses the processor with this id when it is available and not already chosen: the program must be assembled
     /// again, and the registers, the modes, the Help tab, and the processor's own panels change to the new
@@ -165,6 +176,7 @@ public sealed partial class MainViewModel : ObservableObject
         // The program that a new window starts with gives way to the new processor's.
         bool sample = processor.SampleProgram == SourceText;
         processor = chosen;
+        SourceFolder = SourceFolder;
         program = null;
         sourceDirty = false;
         halted = false;
@@ -191,11 +203,12 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedProcessorIndex = ProcessorIndex(ProcessorId);
         foreach (var name in new[] { nameof(Processor), nameof(ProcessorId), nameof(ProcessorName), nameof(CpuTitle),
                      nameof(WindowTitle), nameof(AboutText), nameof(HasProgram), nameof(HasKeypadAndDisplay),
-                     nameof(ScopeNote), nameof(ShowsSerial), nameof(SerialName), nameof(HasStrictSyntaxOption),
+                     nameof(ScopeNote), nameof(ShowsSerial), nameof(SerialPortNames), nameof(HasSerialChoice), nameof(ShowsCache), nameof(HasStrictSyntaxOption),
                      nameof(HasStopEndsProgramOption), nameof(HasResetsOption), nameof(PortsBAndCWork), nameof(ProcessorModeName), nameof(VariablesNote), nameof(ConverterHint), nameof(ConverterTip),
                      nameof(MemorySpaceNames), nameof(HasMemorySpaces), nameof(NumberTip), nameof(CyclesTip),
                      nameof(MemoryAddressWidth), nameof(WatchAddressWidth), nameof(AddressBoxWidth), nameof(WordTip) })
             OnPropertyChanged(name);
+        SerialPortIndex = 0; // the list of new names has cleared it
         RefreshSimulationCommands();
         RefreshAll(markChanges: false);
         SetStatus($"Processor: {ProcessorName}. Press Assemble (F7).", false);
@@ -1084,6 +1097,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         RefreshScope();
         RefreshSerial();
+        RefreshCache();
         CountersText = $"Instructions: {processor.InstructionCount:N0}   Cycles: {processor.Cycles:N0}";
 
         if (program is { Success: true } && !sourceDirty)
@@ -1111,7 +1125,7 @@ public sealed partial class MainViewModel : ObservableObject
             LastInstructionText = "";
             return;
         }
-        var line = true == program?.LineOfAddress.TryGetValue(explanation.Address, out int number) ? program.Line(number) : null;
+        var line = program?.LineHolding(explanation.Address);
         string where = null != line ? $"line {line.LineNumber}, {(line.Mnemonic + " " + line.OperandText).Trim()}" : $"{Hx(explanation.Address)}";
         LastInstructionText = $"Last ({where}): {explanation.Text}";
     }
@@ -1183,16 +1197,27 @@ public sealed partial class MainViewModel : ObservableObject
 
     public string[] SerialLineEnds { get; } = ["Nothing after it", "Then LF (\\n)", "Then CR (\\r)", "Then CR LF"];
 
-    public bool ShowsSerial => null != processor.Serial;
+    public bool ShowsSerial => 0 < processor.SerialPorts.Count;
 
-    public string SerialName => processor.Serial?.Name ?? "";
+    /// <summary>The ports to choose from, by the first part of their names.</summary>
+    public string[] SerialPortNames => processor.SerialPorts.Select(port => port.Name.Split(':')[0]).ToArray();
+
+    public bool HasSerialChoice => 1 < processor.SerialPorts.Count;
+
+    [ObservableProperty] private int serialPortIndex;
+    [ObservableProperty] private string serialName = "";
+
+    private ISerialPort? SerialShown => processor.SerialPorts.ElementAtOrDefault(Math.Max(0, SerialPortIndex)) ?? processor.Serial;
+
+    partial void OnSerialPortIndexChanged(int value) => RefreshSerial();
 
     partial void OnSerialExpandedChanged(bool value) => RefreshSerial();
     partial void OnSerialHexChanged(bool value) => RefreshSerial();
 
     private void RefreshSerial()
     {
-        if (!SerialExpanded || processor.Serial is not { } serial) return;
+        if (!SerialExpanded || SerialShown is not { } serial) return;
+        SerialName = serial.Name;
         SerialSettings = serial.Settings;
         SerialText = SerialHex ? string.Join(" ", serial.Sent.Select(value => value.ToString("X2"))) : TextOf(serial.Sent);
     }
@@ -1218,7 +1243,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void SendSerial()
     {
-        if (processor.Serial is not { } serial) return;
+        if (SerialShown is not { } serial) return;
         var bytes = System.Text.Encoding.UTF8.GetBytes(SerialInput + SerialLineEndIndex switch { 1 => "\n", 2 => "\r", 3 => "\r\n", _ => "" });
         if (0 == bytes.Length) return;
         if (serial.Send(bytes) is { } problem)
@@ -1227,7 +1252,38 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
         SerialInput = "";
-        SetStatus($"Sending {bytes.Length} byte(s) to the program at its baud rate" + (IsRunning ? "." : ": they arrive as it runs."), false);
+        SetStatus($"Sending {bytes.Length} byte(s) to the program {(serial.HasBaudRate ? "at its baud rate" : "over USB")}" + (IsRunning ? "." : ": they arrive as it runs."), false);
+    }
+
+    // ---- Cache
+
+    [ObservableProperty] private bool cacheExpanded;
+    [ObservableProperty] private string cacheText = "";
+    [ObservableProperty] private string cacheCounts = "";
+    [ObservableProperty] private string cacheLast = "";
+    [ObservableProperty] private IReadOnlyList<CacheSetRow> cacheRows = [];
+
+    public bool ShowsCache => null != processor.Cache;
+
+    partial void OnCacheExpandedChanged(bool value) => RefreshCache();
+
+    private void RefreshCache()
+    {
+        if (!CacheExpanded || processor.Cache is not { } cache) return;
+        CacheText = cache.Text + ".";
+        long hits = cache.Reads - cache.Misses;
+        CacheCounts = 0 == cache.Reads ? "Nothing read yet: the cache is empty."
+            : $"{cache.Reads:N0} reads: {hits:N0} hits ({100.0 * hits / cache.Reads:F1} %) and {cache.Misses:N0} misses, each of which waits for flash.";
+        CacheLast = string.Join("\n", cache.Last.Select(read => $"0x{read.Address:X8}: {(read.Hit ? "hit" : "miss")}, {cache.PlaceOf(read.Address)}"));
+        var used = cache.Last.Select(read => read.Set).ToHashSet();
+        var rows = new List<CacheSetRow>();
+        for (int set = 0; cache.Sets > set; ++set)
+        {
+            var lines = Enumerable.Range(0, cache.Ways).Select(way => cache.LineAt(set, way)).OfType<(uint Address, string Note)>()
+                .Select(line => line.Address.ToString("X8") + (0 < line.Note.Length ? $" ({line.Note})" : "")).ToArray();
+            if (0 < lines.Length) rows.Add(new CacheSetRow(set, string.Join("  ", lines), used.Contains(set)));
+        }
+        if (!rows.SequenceEqual(CacheRows)) CacheRows = rows;
     }
 
     private static string FormatHz(double hz) =>
@@ -1513,3 +1569,7 @@ public sealed partial class MainViewModel : ObservableObject
     // ------------------------------------------------------------------ sample
 
 }
+
+/// <summary>A set of the cache that holds something: its lines' first addresses, and whether the last instruction read from
+/// it.</summary>
+public sealed record CacheSetRow(int Set, string Lines, bool IsLast);

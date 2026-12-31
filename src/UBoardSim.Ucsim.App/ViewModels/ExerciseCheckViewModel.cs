@@ -47,6 +47,9 @@ public sealed partial class ExerciseCheckViewModel : ObservableObject
     /// another one (the 68HC11 when null).</summary>
     public Func<string>? ChosenProcessor { get; set; }
 
+    /// <summary>Gives what reads the files that the program includes.</summary>
+    public Func<Func<string, string?>?>? ReadFile { get; set; }
+
     private string ChosenId => ChosenProcessor?.Invoke() ?? ProcessorCatalog.DefaultId;
 
     /// <summary>Clears results that belong to the program of the processor chosen before.</summary>
@@ -224,7 +227,8 @@ public sealed partial class ExerciseCheckViewModel : ObservableObject
         {
             var spec = exercises[SelectedExerciseIndex];
             string text = source();
-            var report = await Task.Run(() => new ExerciseChecker(spec).Check(text, "editor"));
+            var readFile = ReadFile?.Invoke();
+            var report = await Task.Run(() => new ExerciseChecker(spec) { ReadFile = readFile }.Check(text, "editor"));
 
             foreach (var c in report.Checks)
             {

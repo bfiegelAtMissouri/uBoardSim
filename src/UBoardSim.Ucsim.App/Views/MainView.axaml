@@ -1087,6 +1087,8 @@
               </Grid>
             </Expander.Header>
             <StackPanel Spacing="6">
+              <ComboBox x:Name="SerialPortChoice" ItemsSource="{Binding SerialPortNames}" SelectedIndex="{Binding SerialPortIndex}" IsVisible="{Binding HasSerialChoice}"
+                        ToolTip.Tip="The serial port to show and send to" />
               <TextBlock Classes="header" Text="{Binding SerialName}" TextWrapping="Wrap" />
               <TextBlock Text="{Binding SerialSettings}" TextWrapping="Wrap" />
               <TextBox x:Name="SerialOutput" Classes="mono" Text="{Binding SerialText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
@@ -1103,6 +1105,40 @@
                           ToolTip.Tip="What is sent after the text" />
                 <Button Grid.Column="2" Content="Send" Command="{Binding SendSerialCommand}" />
               </Grid>
+            </StackPanel>
+          </Expander>
+
+          <!-- Cache -->
+          <Expander x:Name="CacheSection" Classes="panel" Tag="Cache" IsVisible="{Binding ShowsCache}" IsExpanded="{Binding CacheExpanded}">
+            <Expander.Header>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Text="Cache" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
+                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
+                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
+                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
+              </Grid>
+            </Expander.Header>
+            <StackPanel Spacing="6">
+              <TextBlock Classes="header" Text="{Binding CacheText}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding CacheCounts}" TextWrapping="Wrap" />
+              <TextBlock Text="The last instruction read from:" />
+              <TextBlock Classes="mono" Text="{Binding CacheLast}" TextWrapping="Wrap" MinHeight="18" />
+              <TextBlock Text="The sets in use, and the address at which each of their lines starts:" TextWrapping="Wrap" />
+              <ListBox x:Name="CacheSets" ItemsSource="{Binding CacheRows}" Height="140" Padding="0">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CacheSetRow">
+                    <Grid ColumnDefinitions="60,*">
+                      <TextBlock Classes="mono" Text="{Binding Set}" />
+                      <TextBlock Grid.Column="1" Classes="mono" Classes.lastRead="{Binding IsLast}" Text="{Binding Lines}" TextWrapping="Wrap" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+                <ListBox.Styles>
+                  <Style Selector="ListBoxItem"><Setter Property="Padding" Value="4,1" /></Style>
+                  <Style Selector="TextBlock.lastRead"><Setter Property="FontWeight" Value="Bold" /></Style>
+                </ListBox.Styles>
+              </ListBox>
             </StackPanel>
           </Expander>
 

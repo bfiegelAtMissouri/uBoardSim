@@ -189,8 +189,21 @@ public interface IProcessor
     /// <paramref name="sinceCycle"/> and each change after it, and before it enough to measure a period.</summary>
     IReadOnlyList<UBoardSim.Mc68hc11.Edge> PinEdges(int pin, long sinceCycle);
 
+    /// <summary>Gives the text of a file that a program includes, by its name in the program; null when no file can be had.</summary>
+    Func<string, string?>? ReadFile
+    {
+        get => null;
+        set { }
+    }
+
     /// <summary>The serial port that the Serial Port panel shows, or null when none is simulated.</summary>
     ISerialPort? Serial { get; }
+
+    /// <summary>All the serial ports that the panel can show, <see cref="Serial"/> first.</summary>
+    IReadOnlyList<ISerialPort> SerialPorts => Serial is { } serial ? [serial] : [];
+
+    /// <summary>The cache between the CPU and its flash, or null for a processor without one.</summary>
+    ProcessorCache? Cache => null;
 
     /// <summary>Whether a program in its last loop goes on while the chip still does something on its pins, such as a timer
     /// driving an output. The exercise checker turns it off: there the last loop is the program's end.</summary>

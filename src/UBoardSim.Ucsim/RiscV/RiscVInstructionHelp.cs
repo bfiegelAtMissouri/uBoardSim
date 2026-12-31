@@ -152,7 +152,7 @@ internal static class RiscVInstructionHelp
         new(".dword", "64-bit doublewords", "big: .dword 1", "Eight bytes for each value, the lowest first."),
         .. GnuHelp.Directives(".ascii", ".asciz", ".space", ".comm", ".balign", ".align"),
         new(".option", "How instructions are written", ".option norvc", "norvc keeps every instruction at 32 bits, as an interrupt table needs, and rvc allows 16 bits again. push and pop save the choice and put it back."),
-        .. GnuHelp.Directives(".end"),
+        .. GnuHelp.Directives(".macro", ".rept", ".if", ".include", ".end"),
     ];
 
     /// <summary>How a source line is written, a topic at a time.</summary>

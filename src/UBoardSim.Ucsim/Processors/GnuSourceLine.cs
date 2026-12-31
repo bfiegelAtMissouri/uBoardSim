@@ -11,6 +11,9 @@ namespace UBoardSim.Ucsim.Processors;
 /// Except on the AVR, ';' ends a statement.</param>
 internal sealed record GnuDialect(Func<string, bool> IsInstruction, char CommentStart)
 {
+    /// <summary>The names of the program's macros, whose uses are colored as directives.</summary>
+    public IReadOnlySet<string> Macros { get; init; } = new HashSet<string>();
+
     public bool SemicolonSeparates => ';' != CommentStart;
 }
 
@@ -88,7 +91,7 @@ internal sealed class GnuSourceLine
                 continue;
             }
             // At the start of a line, # can be the preprocessor's.
-            if ((dialect.CommentStart == c && ('#' != c || !string.IsNullOrWhiteSpace(text[..i]))) || ('/' == c && text.Length > i + 1 && '/' == text[i + 1]))
+            if ((dialect.CommentStart == c && (0 == i || '\\' != text[i - 1]) && ('#' != c || !string.IsNullOrWhiteSpace(text[..i]))) || ('/' == c && text.Length > i + 1 && '/' == text[i + 1]))
             {
                 comments.Add((i, text.Length - i));
                 break;
@@ -153,7 +156,7 @@ internal sealed class GnuSourceLine
             Skip();
             int word = at;
             while (statement.Length > at && char.IsAsciiLetter(statement[at])) ++at;
-            if (statement[word..at] is not ("include" or "define" or "undef" or "if" or "ifdef" or "ifndef" or "elif" or "else" or "endif" or "error"))
+            if (statement[word..at] is not ("include" or "define" or "undef" or "if" or "ifdef" or "ifndef" or "elif" or "else" or "endif" or "error" or "pragma"))
             {
                 return false;
             }
@@ -182,7 +185,7 @@ internal sealed class GnuSourceLine
             mnemonic = statement[start..at];
             string rest = statement[at..].TrimStart();
             parts.Add((start, at - start, dialect.IsInstruction(mnemonic) ? SourceFieldKind.Instruction
-                : '.' == mnemonic[0] || rest.StartsWith('=') || rest.StartsWith(".req", StringComparison.OrdinalIgnoreCase) ? SourceFieldKind.Directive : SourceFieldKind.Unknown));
+                : '.' == mnemonic[0] || dialect.Macros.Contains(mnemonic) || rest.StartsWith('=') || rest.StartsWith(".req", StringComparison.OrdinalIgnoreCase) ? SourceFieldKind.Directive : SourceFieldKind.Unknown));
         }
         Skip();
         string operand = statement[Math.Min(at, statement.Length)..].TrimEnd();

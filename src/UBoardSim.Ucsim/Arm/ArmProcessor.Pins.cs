@@ -24,7 +24,6 @@ public sealed partial class ArmProcessor
     /// <summary>The time and the chip's cycle at which the peripherals last stopped, for dating a pin's change.</summary>
     private (ulong Time, ulong Cycle) mark;
 
-    private int receivePin = ReceivePins[0];
     private SerialPort? serial;
 
     // ------------------------------------------------------------------ time
@@ -142,7 +141,7 @@ public sealed partial class ArmProcessor
             passed += cycles;
             Pass(cycles);
             Flush();
-            DriveReceiveLine();
+            DriveReceiveLines();
             ReceiveBytes();
         }
         return 0 < passed;
@@ -207,10 +206,10 @@ public sealed partial class ArmProcessor
 
     private bool IsUartPin(int pin) => UartFunction == chip.Gpio.Function(pin);
 
-    protected override void DriveReceivePin(bool high)
+    protected override void DriveReceivePin(int pin, bool high)
     {
         Flush();
-        chip.Gpio.Drive(receivePin, high);
+        chip.Gpio.Drive(pin, high);
         Flush();
     }
 
@@ -256,8 +255,7 @@ public sealed partial class ArmProcessor
     private void SendBytes(byte[] bytes)
     {
         if (SerialSettings is not { } frame) return;
-        receivePin = ReceivePins.FirstOrDefault(IsUartPin, ReceivePins[0]);
-        double start = SendFrames(bytes, frame);
+        double start = SendFrames(bytes, frame, ReceivePins.FirstOrDefault(IsUartPin, ReceivePins[0]));
         for (int k = 0; bytes.Length > k; ++k) arrivals.Enqueue(((long)Math.Round(start + (k + 1) * frame.Bits * frame.BitCycles), bytes[k]));
     }
 

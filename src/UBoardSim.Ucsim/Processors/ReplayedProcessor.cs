@@ -25,7 +25,7 @@ public abstract partial class ReplayedProcessor<TSelf> where TSelf : ReplayedPro
 
     private readonly HashSet<int> breakpoints = [];
     private readonly List<(long Before, Action<TSelf> Change)> changes = [];
-    private readonly List<byte> sent = [];
+    private readonly Dictionary<int, List<byte>> sent = [];
     private List<Edge>[] edges = [];
     private long historyStart;
     private bool ended;
@@ -362,8 +362,11 @@ public abstract partial class ReplayedProcessor<TSelf> where TSelf : ReplayedPro
         return changed.GetRange(from, changed.Count - from);
     }
 
-    /// <summary>The bytes the program has sent from its serial port.</summary>
-    protected IReadOnlyList<byte> Sent => sent;
+    /// <summary>The bytes the program has sent from its first serial port.</summary>
+    protected IReadOnlyList<byte> Sent => SentFrom(0);
+
+    /// <summary>The bytes the program has sent from a serial port, by its number.</summary>
+    protected IReadOnlyList<byte> SentFrom(int port) => sent.TryGetValue(port, out var bytes) ? bytes : [];
 
     /// <summary>Starts to record the pins, from the levels they have at the program's start, and what the serial port
     /// sends.</summary>
@@ -382,7 +385,11 @@ public abstract partial class ReplayedProcessor<TSelf> where TSelf : ReplayedPro
         if (level != last.Level) Append(edges[pin], new Edge(Math.Max(cycle, last.Cycle), level), MostEdges);
     }
 
-    protected void NoteSent(byte value) => Append(sent, value, MostSent);
+    protected void NoteSent(byte value, int port = 0)
+    {
+        if (!sent.TryGetValue(port, out var bytes)) sent[port] = bytes = [];
+        Append(bytes, value, MostSent);
+    }
 
     private static void Append<T>(List<T> list, T item, int most)
     {

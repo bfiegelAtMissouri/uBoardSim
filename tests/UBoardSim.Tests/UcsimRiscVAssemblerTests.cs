@@ -30,7 +30,7 @@ public class UcsimRiscVAssemblerTests
     [InlineData(" lw a0, 4(5)", "")]
     [InlineData(" j nowhere", "nowhere")]
     [InlineData(" .data\n nop", ".text")]
-    [InlineData(" .macro inc", ".macro is not supported")]
+    [InlineData(" .macro inc", "this .macro has no .endm")]
     [InlineData("x: nop\nx: nop", "x")]
     [InlineData("#include \"nothing.h\"\n nop", "nothing.h")]
     public void Errors(string source, string part)

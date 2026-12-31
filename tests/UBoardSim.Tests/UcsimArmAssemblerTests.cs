@@ -76,7 +76,7 @@ public class UcsimArmAssemblerTests
     [InlineData(" ldr r0, =1000\n .space 1100\n nop", ".ltorg")]
     [InlineData(" .data\n nop", ".text")]
     [InlineData(" .syntax divided", ".syntax unified")]
-    [InlineData(" .macro inc", ".macro is not supported")]
+    [InlineData(" .macro inc", "this .macro has no .endm")]
     [InlineData("x: nop\nx: nop", "x")]
     [InlineData("#include \"nothing.h\"\n nop", "nothing.h")]
     [InlineData(" ldr r0, =SIO_BASE", "hardware/regs/addressmap.h")]

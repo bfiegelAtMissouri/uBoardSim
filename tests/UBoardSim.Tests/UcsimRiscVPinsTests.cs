@@ -153,4 +153,112 @@ public class UcsimRiscVPinsTests
         Assert.InRange(processor.Cycles, 20 * 1380, 21 * 1400);
         Assert.Contains("ended", processor.Serial!.Send("x"u8.ToArray()));
     }
+
+    /// <summary>Turns UART1 on with TXD on GPIO5 and RXD on GPIO4, sends "Hi", and returns each byte it receives plus 1.</summary>
+    private const string SecondPort = """
+        #include "soc/uart_reg.h"
+        #include "soc/system_reg.h"
+        #include "soc/gpio_reg.h"
+        #include "soc/gpio_sig_map.h"
+        #include "soc/io_mux_reg.h"
+                .global main
+        main:   li   t0, SYSTEM_PERIP_CLK_EN0_REG
+                lw   t1, 0(t0)
+                ori  t1, t1, SYSTEM_UART1_CLK_EN
+                sw   t1, 0(t0)
+                li   t0, UART_CLK_CONF_REG(1)
+                li   t1, UART_TX_SCLK_EN | UART_RX_SCLK_EN | UART_SCLK_EN | (3 << UART_SCLK_SEL_S)
+                sw   t1, 0(t0)
+                li   t0, UART_CLKDIV_REG(1)
+                li   t1, (3 << UART_CLKDIV_FRAG_S) | 347 # 40 MHz / 115,200
+                sw   t1, 0(t0)
+                li   t0, GPIO_FUNC5_OUT_SEL_CFG_REG
+                li   t1, U1TXD_OUT_IDX
+                sw   t1, 0(t0)
+                li   t0, GPIO_ENABLE_W1TS_REG
+                li   t1, 1 << 5
+                sw   t1, 0(t0)
+                li   t0, IO_MUX_GPIO5_REG
+                li   t1, 1 << MCU_SEL_S          # GPIO5 starts as a debugger's pin
+                sw   t1, 0(t0)
+                li   t0, IO_MUX_GPIO4_REG
+                li   t1, (1 << MCU_SEL_S) | FUN_IE | FUN_PU
+                sw   t1, 0(t0)
+                li   t0, GPIO_FUNC9_IN_SEL_CFG_REG
+                li   t1, GPIO_SIG9_IN_SEL | 4
+                sw   t1, 0(t0)
+                li   s0, UART_FIFO_REG(1)
+                li   s1, UART_STATUS_REG(1)
+                li   a0, 'H'
+                sw   a0, 0(s0)
+                li   a0, 'i'
+                sw   a0, 0(s0)
+        loop:   lw   a1, 0(s1)
+                andi a1, a1, 0xFF
+                beqz a1, loop
+                lw   a0, 0(s0)
+                addi a0, a0, 1
+                sw   a0, 0(s0)
+                j    loop
+        """;
+
+    private static string Text(ISerialPort port) => Encoding.ASCII.GetString(port.Sent.ToArray());
+
+    [Fact(DisplayName = "uCSim ESP32-C3: UART1 sends and receives on the pins the program gives it, beside UART0, and steps back")]
+    public void SecondSerialPort()
+    {
+        var processor = Loaded(SecondPort);
+        var port = processor.SerialPorts[1];
+        Assert.StartsWith("The program has not turned the port on", port.Settings);
+        Assert.StartsWith("The program has not turned the port on", port.Send("x"u8.ToArray()));
+        Assert.Equal("UART1: TXD is no pin yet, and RXD is no pin yet", port.Name);
+        processor.Run(40_000);
+        Assert.Equal("UART1: TXD is GPIO5, and RXD is GPIO4", port.Name);
+        Assert.Matches("^115,[12]\\d\\d baud, 8N1$", port.Settings);
+        Assert.Equal("Hi", Text(port));
+        Assert.Null(port.Send("A"u8.ToArray()));
+        Assert.Null(processor.Serial!.Send("Q"u8.ToArray()));
+        while ("Hi" == Text(port)) Assert.Equal(RunOutcome.Running, processor.Step());
+        Assert.Equal("HiB", Text(port));
+        Assert.True(processor.StepBack());
+        Assert.Equal("Hi", Text(port));
+        Assert.Empty(processor.Serial.Sent);
+    }
+
+    [Theory(DisplayName = "uCSim ESP32-C3: UART1 says why it cannot receive")]
+    [InlineData("GPIO_SIG9_IN_SEL | 4", "4", "The program has given UART1 no receive pin")]
+    [InlineData("| FUN_IE", "", "GPIO4's input is off")]
+    public void CannotReceive(string written, string instead, string message)
+    {
+        var processor = Loaded(SecondPort.Replace(written, instead));
+        processor.Run(1000);
+        Assert.StartsWith(message, processor.SerialPorts[1].Send("x"u8.ToArray()));
+    }
+
+    [Fact(DisplayName = "uCSim ESP32-C3: the USB port sends a packet when the program asks, and receives what is typed")]
+    public void UsbPort()
+    {
+        var processor = Loaded("""
+            #include "soc/usb_serial_jtag_reg.h"
+                    .global main
+            main:   li   s0, USB_SERIAL_JTAG_EP1_REG
+                    li   s1, USB_SERIAL_JTAG_EP1_CONF_REG
+            wait:   lw   a1, 0(s1)
+                    andi a1, a1, USB_SERIAL_JTAG_SERIAL_OUT_EP_DATA_AVAIL
+                    beqz a1, wait
+                    lw   a0, 0(s0)
+                    addi a0, a0, 1
+                    sw   a0, 0(s0)
+                    li   a1, USB_SERIAL_JTAG_WR_DONE
+                    sw   a1, 0(s1)
+                    ret
+            """);
+        var port = processor.SerialPorts[2];
+        Assert.False(port.HasBaudRate);
+        processor.Run(1000);
+        Assert.Null(port.Send("A"u8.ToArray()));
+        Assert.Equal(RunOutcome.Stopped, processor.Run(1_000_000));
+        Assert.Equal("B", Text(port));
+        while (0 < port.Sent.Count) Assert.True(processor.StepBack());
+    }
 }

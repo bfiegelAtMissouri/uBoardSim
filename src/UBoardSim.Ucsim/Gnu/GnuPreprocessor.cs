@@ -27,13 +27,27 @@ internal sealed class GnuPreprocessor
         public bool Else;
     }
 
-    private readonly Dictionary<string, Macro> macros = new(StringComparer.Ordinal);
-    private readonly GnuLanguage language;
-    private readonly Action<int, string> error;
+    /// <summary>A line with its number in the source. A line of an included file has the number of the line that includes it, and in
+    /// <paramref name="From"/> its own place.</summary>
+    internal readonly record struct Output(int Line, string Text, string? From);
 
-    private GnuPreprocessor(GnuLanguage language, Action<int, string> error)
+    private const int MostNested = 50;
+
+    private readonly Dictionary<string, Macro> macros = new(StringComparer.Ordinal);
+    private readonly HashSet<string> once = new(StringComparer.Ordinal);
+    private readonly GnuLanguage language;
+    private readonly Func<string, string?>? readFile;
+    private readonly Action<int, string> report;
+    private readonly List<Output> output = [];
+
+    /// <summary>The user's file whose lines are being read, its place among the files that include one another, and the source line
+    /// that includes it.</summary>
+    private string? file;
+    private int depth, includedOn;
+
+    private GnuPreprocessor(GnuLanguage language, Func<string, string?>? readFile, Action<int, string> report)
     {
-        (this.language, this.error) = (language, error);
+        (this.language, this.readFile, this.report) = (language, readFile, report);
         foreach (var (name, body) in language.Macros)
         {
             macros[name] = new(null, body);
@@ -42,12 +56,33 @@ internal sealed class GnuPreprocessor
 
     /// <summary>The lines with the directives carried out and the macros replaced; <paramref name="error"/> is called
     /// with a line number and a message.</summary>
-    public static string[] Process(string[] lines, GnuLanguage language, Action<int, string> error) =>
-        new GnuPreprocessor(language, error).Run(lines);
-
-    private string[] Run(string[] lines)
+    public static IReadOnlyList<Output> Process(string[] lines, GnuLanguage language, Func<string, string?>? readFile, Action<int, string> error)
     {
-        var output = new string[lines.Length];
+        var preprocessor = new GnuPreprocessor(language, readFile, error);
+        preprocessor.Run(lines);
+        return preprocessor.output;
+    }
+
+    /// <summary>The lines without /* */ comments.</summary>
+    public static IEnumerable<string> WithoutBlockComments(IEnumerable<string> lines, GnuLanguage language)
+    {
+        var preprocessor = new GnuPreprocessor(language, null, (_, _) => { });
+        bool inBlockComment = false;
+        return lines.Select(line => preprocessor.WithoutComments(line, ref inBlockComment)).ToArray();
+    }
+
+    /// <summary>Reports a mistake on a line of the file being read.</summary>
+    private void Error(int line, string text)
+    {
+        if (null == file) report(line, text);
+        else report(includedOn, $"{text} ({file}, line {line})");
+    }
+
+    private void Keep(int line, string text) =>
+        output.Add(null == file ? new Output(line, text, null) : new Output(includedOn, text, $"{file}, line {line}"));
+
+    private void Run(string[] lines)
+    {
         var conditions = new Stack<Condition>();
         bool inBlockComment = false;
         for (int index = 0; lines.Length > index; ++index)
@@ -57,23 +92,22 @@ internal sealed class GnuPreprocessor
             if (!inBlockComment && line.TrimStart().StartsWith('#'))
             {
                 int number = index + 1;
-                output[index] = "";
+                Keep(number, "");
                 while (line.EndsWith('\\') && lines.Length > index + 1)
                 {
                     line = line[..^1] + " " + lines[++index];
-                    output[index] = "";
+                    Keep(index + 1, "");
                 }
                 Directive(number, WithoutComments(line, ref inBlockComment).Trim()[1..].Trim(), conditions, used);
                 continue;
             }
             string text = WithoutComments(line, ref inBlockComment);
-            output[index] = used ? Expand(text, []) : "";
+            Keep(index + 1, used ? Expand(text, []) : "");
         }
         if (0 < conditions.Count)
         {
-            error(conditions.Peek().Line, "this #if has no #endif");
+            Error(conditions.Peek().Line, "this #if has no #endif");
         }
-        return output;
     }
 
     private void Directive(int line, string text, Stack<Condition> conditions, bool used)
@@ -94,7 +128,7 @@ internal sealed class GnuPreprocessor
             {
                 if (0 == conditions.Count || conditions.Peek().Else)
                 {
-                    error(line, $"#{word} without #if");
+                    Error(line, $"#{word} without #if");
                     return;
                 }
                 var condition = conditions.Peek();
@@ -106,7 +140,7 @@ internal sealed class GnuPreprocessor
             case "endif":
                 if (0 == conditions.Count)
                 {
-                    error(line, "#endif without #if");
+                    Error(line, "#endif without #if");
                     return;
                 }
                 conditions.Pop();
@@ -124,11 +158,14 @@ internal sealed class GnuPreprocessor
             case "define":
                 Define(line, rest);
                 break;
+            case "pragma":
+                if ("once" == rest && null != file) once.Add(file);
+                break;
             case "undef":
                 macros.Remove(rest);
                 break;
             case "error":
-                error(line, "#error " + rest);
+                Error(line, "#error " + rest);
                 break;
         }
     }
@@ -137,7 +174,7 @@ internal sealed class GnuPreprocessor
     {
         if (language.Headers.Header(name.Trim('<', '>', '"')) is not { } definitions)
         {
-            error(line, $"#include {name} is not available: a program can include {language.HeadersOf} {string.Join(", ", language.Headers.Files)}, and is otherwise in one file");
+            IncludeFile(line, name);
             return;
         }
         foreach (string definition in definitions)
@@ -146,11 +183,39 @@ internal sealed class GnuPreprocessor
         }
     }
 
+    /// <summary>Reads a file of the user's in the place of its #include.</summary>
+    private void IncludeFile(int line, string name)
+    {
+        string path = name.Trim('<', '>', '"');
+        if (once.Contains(path)) return;
+        if (name.StartsWith('"') && !name.Contains('/') && readFile?.Invoke(path) is null)
+        {
+            Error(line, GnuAssembler.FileMissing(path, readFile));
+            return;
+        }
+        if (!name.StartsWith('"') || readFile?.Invoke(path) is not { } text)
+        {
+            Error(line, $"#include {name} is not available: a program can include {language.HeadersOf} {string.Join(", ", language.Headers.Files)}, and files of its own, in quotes, from its folder");
+            return;
+        }
+        if (MostNested <= depth)
+        {
+            Error(line, $"{path} includes itself, or files include one another without end");
+            return;
+        }
+        var outer = (file, includedOn);
+        (file, includedOn) = (path, null == file ? line : includedOn);
+        ++depth;
+        Run(text.Replace("\r\n", "\n").Split('\n'));
+        --depth;
+        (file, includedOn) = outer;
+    }
+
     private void Define(int line, string text)
     {
         if (0 == text.Length || !IsStart(text[0]))
         {
-            error(line, "#define needs a name");
+            Error(line, "#define needs a name");
             return;
         }
         int end = NameEnd(text, 0);
@@ -160,7 +225,7 @@ internal sealed class GnuPreprocessor
             int close = text.IndexOf(')', end);
             if (0 > close)
             {
-                error(line, $"the parameters of {name} have no closing parenthesis");
+                Error(line, $"the parameters of {name} have no closing parenthesis");
                 return;
             }
             string inside = text[(end + 1)..close].Trim();
@@ -182,7 +247,7 @@ internal sealed class GnuPreprocessor
         }
         catch (AssemblerException exception)
         {
-            error(line, exception.Message);
+            Error(line, exception.Message);
             return false;
         }
     }
@@ -207,7 +272,7 @@ internal sealed class GnuPreprocessor
         for (int i = 0; text.Length > i;)
         {
             char c = text[i];
-            if (language.CommentStart == c)
+            if (language.CommentStart == c && (0 == i || '\\' != text[i - 1]))
             {
                 return result.Append(text, i, text.Length - i).ToString();
             }
@@ -357,7 +422,7 @@ internal sealed class GnuPreprocessor
                 continue;
             }
             char c = line[i];
-            if (language.CommentStart == c && started && (line.Length <= i + 1 || c != line[i + 1]) && c != line[i - 1])
+            if (language.CommentStart == c && started && '\\' != line[i - 1] && (line.Length <= i + 1 || c != line[i + 1]) && c != line[i - 1])
             {
                 result.Append(line, i, line.Length - i);
                 break;

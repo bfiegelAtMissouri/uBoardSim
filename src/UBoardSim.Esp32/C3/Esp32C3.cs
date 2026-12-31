@@ -106,6 +106,9 @@ public sealed class Esp32C3 : IRiscVDebugTarget
 
     readonly Esp32C3Timing timing;
 
+    /// <summary>The cache that the core reads flash through.</summary>
+    public EspRiscVTiming Cache => timing;
+
     void ConnectCache() => Bus.Peripherals.Extmem.Invalidated = timing.Clear;
 
     Esp32C3CoreCsrs NewCsrs() => new(() => Core.Cycles - idleCycles + haltedCycles);

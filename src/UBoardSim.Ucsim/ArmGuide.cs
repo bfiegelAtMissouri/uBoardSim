@@ -70,6 +70,19 @@ public static class ArmGuide
             "enough.\n" +
             "Constants go after .section .rodata, in flash."),
 
+        new("Macros and included files",
+            "A macro is a group of instructions with a name:\n" +
+            "        .macro  wait count\n" +
+            "        ldr     r0, =\\count\n" +
+            "1:      subs    r0, #1\n" +
+            "        bne     1b\n" +
+            "        .endm\n" +
+            "        wait    100\n" +
+            "Each use puts its instructions in the program again, with the values in place of \\count; the List View shows them with + before " +
+            "them, and Step goes through them. A label in a macro ends in \\@, which differs at each use, or is a number, such as 1:.\n" +
+            ".rept 4 to .endr repeats lines, and .if to .endif assembles them on a condition. .include \"macros.inc\" brings in a file " +
+            "from the folder of your program, which has to be saved first."),
+
         new("Pins and other I/O registers",
             "I/O registers are memory addresses. #include gives their names from the pico-sdk: hardware/regs/addressmap.h has each " +
             "peripheral's address, such as SIO_BASE, and a header of each peripheral, such as hardware/regs/sio.h, the offsets of its " +
@@ -192,6 +205,14 @@ public static class ArmGuide
             "in SIO. push, pop, ldm, and stm take 1 more for each register.\n" +
             "The program is in flash, which the chip reads through a cache, 8 bytes at a time: the first time an instruction runs it " +
             "can wait for the flash, and afterward it does not."),
+
+        new("The cache",
+            "Flash is slow, so the CPU reads the program and its constants through a cache of 16 KB. The Cache panel shows it. It has 1024 sets of 2 lines, and a line is 8 bytes. " +
+            "An address says where to look: its lowest bits are the byte in the line, the next ones the set, and the rest the tag, which " +
+            "tells the lines of a set apart.\n" +
+            "A miss waits for flash, about 50 cycles, and brings one word of the line; the other word misses in its turn. The new line replaces one of its set at random.\n" +
+            "A loop misses the first time around and hits after that. When a program uses more lines of one set than the set has, they push " +
+            "one another out, and miss again."),
 
         new("Number Converter",
             "The Number Converter panel shows a number in every form: hex, unsigned decimal, signed decimal, binary, and the ASCII " +

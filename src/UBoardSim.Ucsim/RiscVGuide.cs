@@ -62,6 +62,19 @@ public static class RiscVGuide
             "lh and lhu a halfword; lb and lh extend it with its sign. A value has its lowest byte first in memory.\n" +
             "Constants go after .section .rodata, in flash."),
 
+        new("Macros and included files",
+            "A macro is a group of instructions with a name:\n" +
+            "        .macro  wait count\n" +
+            "        li      t0, \\count\n" +
+            "1:      addi    t0, t0, -1\n" +
+            "        bnez    t0, 1b\n" +
+            "        .endm\n" +
+            "        wait    100\n" +
+            "Each use puts its instructions in the program again, with the values in place of \\count; the List View shows them with + before " +
+            "them, and Step goes through them. A label in a macro ends in \\@, which differs at each use, or is a number, such as 1:.\n" +
+            ".rept 4 to .endr repeats lines, and .if to .endif assembles them on a condition. .include \"macros.inc\" brings in a file " +
+            "from the folder of your program, which has to be saved first."),
+
         new("Pins and other I/O registers",
             "I/O registers are memory addresses, and #include gives their names from ESP-IDF: #include \"soc/gpio_reg.h\" for the pins. Load the " +
             "register's address, and read or write a whole word (lw, sw):\n" +
@@ -102,7 +115,16 @@ public static class RiscVGuide
             "its title are the port's pins, the baud rate, and the frame (8N1 is 8 data bits, no parity, 1 stop bit), which start as " +
             "ESP-IDF sets them: 115,200 baud, 8N1. Type a text and press Send, and it arrives on GPIO20 (U0RXD) bit by bit as the program " +
             "runs. UART_STATUS_REG(0) says how many bytes wait to be read (its lowest 8 bits) and to be sent (bits 16 to 23). Each " +
-            "direction holds 128 bytes; more are lost."),
+            "direction holds 128 bytes; more are lost.\n" +
+            "The panel has the chip's other ports too. UART1 has no pins until the program gives it some, and starts without a clock:\n" +
+            "1. Set SYSTEM_UART1_CLK_EN in SYSTEM_PERIP_CLK_EN0_REG.\n" +
+            "2. Write the clock to UART_CLK_CONF_REG(1), and its divider to UART_CLKDIV_REG(1): 0x03700000 and 0x0030015B are UART0's, for 115,200 baud.\n" +
+            "3. To send on GPIO5, write U1TXD_OUT_IDX to GPIO_FUNC5_OUT_SEL_CFG_REG, set bit 5 in GPIO_ENABLE_W1TS_REG, and choose " +
+            "function 1 in IO_MUX_GPIO5_REG.\n" +
+            "4. To receive on GPIO4, write GPIO_SIG9_IN_SEL | 4 to GPIO_FUNC9_IN_SEL_CFG_REG, and choose function 1 with FUN_IE in " +
+            "IO_MUX_GPIO4_REG.\n" +
+            "USB Serial/JTAG is the port that a board's USB connector has. Write bytes to USB_SERIAL_JTAG_EP1_REG, then " +
+            "USB_SERIAL_JTAG_WR_DONE to USB_SERIAL_JTAG_EP1_CONF_REG to send them; it has no baud rate."),
 
         new("Pin Scope",
             "The Pin Scope panel draws up to four pins over time, with their frequency, duty cycle, and period: choose the pins " +
@@ -155,6 +177,14 @@ public static class RiscVGuide
             "The counts are those measured on an ESP32-C3. The program is in flash, which the chip reads through a cache, 32 bytes at a time: " +
             "the first time an instruction runs it can wait for the flash, about 1 microsecond, and afterward it does not. An instruction that " +
             "uses the value a load has just read waits 1 cycle."),
+
+        new("The cache",
+            "Flash is slow, so the CPU reads the program and its constants through a cache of 16 KB. The Cache panel shows it. It has 64 sets of 8 lines, and a line is 32 bytes. " +
+            "An address says where to look: its lowest bits are the byte in the line, the next ones the set, and the rest the tag, which " +
+            "tells the lines of a set apart.\n" +
+            "A miss waits for flash, over a hundred cycles, and brings the whole line. The instructions after it hit, but can wait for their part of the line while it arrives. In a full set, it replaces the line that came first.\n" +
+            "A loop misses the first time around and hits after that. When a program uses more lines of one set than the set has, they push " +
+            "one another out, and miss again."),
 
         new("Number Converter",
             "The Number Converter panel shows a number in every form: hex, unsigned decimal, signed decimal, binary, and the ASCII " +

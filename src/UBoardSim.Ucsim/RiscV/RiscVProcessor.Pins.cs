@@ -9,11 +9,11 @@ namespace UBoardSim.Ucsim.Processors;
 /// <summary>The ESP32-C3's pins over time, for the Pin Scope, and its serial port.</summary>
 public sealed partial class RiscVProcessor
 {
-    private const int ReceivePin = Esp32C3Peripherals.Uart0RxPin;
+    private const int UsbNumber = 2;
 
     private static readonly int[] PinList = RiscVPeripherals.Pins;
 
-    private SerialPort? serial;
+    private ISerialPort[]? serialPorts;
 
     public double ClockHz => FrequencyHz;
 
@@ -21,7 +21,9 @@ public sealed partial class RiscVProcessor
 
     public IReadOnlyList<string> ScopePins { get; } = PinList.Select(pin => $"GPIO{pin}").ToArray();
 
-    public ISerialPort Serial => serial ??= new SerialPort(this);
+    public ISerialPort Serial => SerialPorts[0];
+
+    public IReadOnlyList<ISerialPort> SerialPorts => serialPorts ??= [new UartPort(this, 0), new UartPort(this, 1), new UsbPort(this)];
 
     public IReadOnlyList<string> InterruptLines { get; } = ["GPIO9"];
 
@@ -46,10 +48,10 @@ public sealed partial class RiscVProcessor
     {
         get
         {
-            const uint SerialState = 0x6000_006C, WatchdogEnabled = 1u << 31;
+            const uint SerialState = 0x6000_006C, SecondSerialState = 0x6001_006C, WatchdogEnabled = 1u << 31;
             uint[] watchdogs = [0x6001_F048, 0x6002_0048, 0x6000_8090];
             var devices = Devices;
-            return 0 != (devices.Read32(SerialState) & 0xF0) || watchdogs.Any(register => 0 != (devices.Read32(register) & WatchdogEnabled))
+            return 0 != ((devices.Read32(SerialState) | devices.Read32(SecondSerialState)) & 0xF0) || devices.UsbSerialJtag.Sending || watchdogs.Any(register => 0 != (devices.Read32(register) & WatchdogEnabled))
                 || PinList.Any(pin => null != devices.Gpio.DrivenLevel(pin) && HasWave(devices, devices.Gpio.CarriedSignal(pin)));
         }
     }
@@ -68,7 +70,7 @@ public sealed partial class RiscVProcessor
     /// <summary>Records the new chip's pins and what it sends, from the program's start.</summary>
     private void Record()
     {
-        ClearReceiveLine();
+        ClearReceiveLines();
         Connect();
         StartRecording(PinList.Select(Level));
     }
@@ -79,7 +81,19 @@ public sealed partial class RiscVProcessor
         var gpio = Devices.Gpio;
         gpio.FollowedPins = PinList.Aggregate(0ul, (pins, pin) => pins | 1ul << pin);
         gpio.SignalEdge = (_, age) => NotePins(age);
-        Devices.Uart[0].Transmit = NoteSent;
+        for (int k = 0; 2 > k; ++k)
+        {
+            int number = k;
+            uint signal = 0 == k ? Esp32C3Peripherals.Uart0Signal : Esp32C3Peripherals.Uart1Signal;
+            Devices.Uart[k].Transmit = value =>
+            {
+                if (PinsOf(signal).Any()) NoteSent(value, number);
+            };
+        }
+        Devices.UsbSerialJtag.Transmit = packet =>
+        {
+            foreach (byte value in packet) NoteSent(value, UsbNumber);
+        };
         Flush();
     }
 
@@ -92,33 +106,88 @@ public sealed partial class RiscVProcessor
         for (int k = 0; PinList.Length > k; ++k) NotePin(k, Level(PinList[k]), at);
     }
 
-    protected override void DriveReceivePin(bool high)
+    protected override void DriveReceivePin(int pin, bool high)
     {
         Flush();
-        Devices.Gpio.SetInput(ReceivePin, high);
+        Devices.Gpio.SetInput(pin, high);
         chip.Bus.InterruptsDirty = true;
         NotePins(0);
     }
 
-    /// <summary>UART0's settings.</summary>
-    private SerialFrame SerialSettings
+    // ------------------------------------------------------------------ the serial ports
+
+    /// <summary>A UART with a terminal on its two pins, which the program can choose in the GPIO matrix.</summary>
+    private sealed class UartPort(RiscVProcessor processor, int number) : ISerialPort
     {
-        get
+        private uint Base => 0 == number ? 0x6000_0000u : 0x6001_0000u;
+
+        private uint Signal => 0 == number ? Esp32C3Peripherals.Uart0Signal : Esp32C3Peripherals.Uart1Signal;
+
+        private int ReceivePin => processor.Devices.Gpio.InputPin((int)Signal);
+
+        private bool HasClock => 0 != (processor.Devices.Read32(ClockEnableRegister) >> (0 == number ? 2 : 5) & 1);
+
+        public string Name
         {
-            uint control = Devices.Read32(0x6000_0020);
-            return new SerialFrame(Devices.Uart[0].BitTicks * Esp32C3Peripherals.ReferenceHz / Devices.ApbHz, (int)(control >> 2 & 3) + 5,
+            get
+            {
+                string transmit = string.Join(" and ", processor.PinsOf(Signal).Select(pin => $"GPIO{pin}"));
+                return $"UART{number}: TXD is {(0 < transmit.Length ? transmit : "no pin yet")}, and RXD is {(0 <= ReceivePin ? $"GPIO{ReceivePin}" : "no pin yet")}";
+            }
+        }
+
+        public string Settings => HasClock ? Frame(processor).Text(FrequencyHz) : $"The program has not turned the port on (SYSTEM_UART{number}_CLK_EN in SYSTEM_PERIP_CLK_EN0_REG).";
+
+        public IReadOnlyList<byte> Sent => processor.SentFrom(number);
+
+        public string? Send(IReadOnlyList<byte> bytes)
+        {
+            const uint InputEnabled = 1 << 9;
+            if (null != processor.Program && !processor.HasStopped)
+            {
+                int pin = ReceivePin;
+                if (!HasClock) return Settings;
+                if (0 > pin)
+                {
+                    return $"The program has given UART{number} no receive pin: write the pin's number, with GPIO_SIG{Signal}_IN_SEL, to GPIO_FUNC{Signal}_IN_SEL_CFG_REG.";
+                }
+                if (0 == (processor.Devices.Read32(0x6000_9004 + 4 * (uint)pin) & InputEnabled))
+                {
+                    return $"GPIO{pin}'s input is off: set FUN_IE in its IO MUX register, or UART{number} receives nothing.";
+                }
+            }
+            return processor.SendWhileRunning(bytes, (changed, copy) => changed.SendFrames(copy, Frame(changed), changed.Devices.Gpio.InputPin((int)Signal)));
+        }
+
+        /// <summary>The port's settings.</summary>
+        private SerialFrame Frame(RiscVProcessor of)
+        {
+            uint control = of.Devices.Read32(Base + 0x20);
+            return new SerialFrame(of.Devices.Uart[number].BitTicks * Esp32C3Peripherals.ReferenceHz / of.Devices.ApbHz, (int)(control >> 2 & 3) + 5,
                 0 != (control & 2), 0 != (control & 1), (control >> 4 & 3) switch { 2 => 1.5, 3 => 2, _ => 1 });
         }
     }
 
-    private sealed class SerialPort(RiscVProcessor processor) : ISerialPort
+    /// <summary>The chip's own USB port, with a terminal on the computer.</summary>
+    private sealed class UsbPort(RiscVProcessor processor) : ISerialPort
     {
-        public string Name => "UART0: TXD is GPIO21, and RXD is GPIO20";
+        public string Name => "USB Serial/JTAG: the chip's own USB port, on GPIO18 (D-) and GPIO19 (D+)";
 
-        public string Settings => processor.SerialSettings.Text(FrequencyHz);
+        public bool HasBaudRate => false;
 
-        public IReadOnlyList<byte> Sent => processor.Sent;
+        public string Settings => "Packets of up to 64 bytes, with no baud rate. The computer has the port open.";
 
-        public string? Send(IReadOnlyList<byte> bytes) => processor.SendWhileRunning(bytes, (changed, copy) => changed.SendFrames(copy, changed.SerialSettings));
+        public IReadOnlyList<byte> Sent => processor.SentFrom(UsbNumber);
+
+        public string? Send(IReadOnlyList<byte> bytes) => processor.SendWhileRunning(bytes, (changed, copy) =>
+        {
+            changed.Flush();
+            changed.Devices.UsbSerialJtag.HostInput(copy);
+            changed.chip.Bus.InterruptsDirty = true;
+            changed.Flush();
+        });
     }
+
+    /// <summary>The pins that carry an output signal.</summary>
+    private IEnumerable<int> PinsOf(uint signal) => PinList.Where(pin => signal == Devices.Gpio.CarriedSignal(pin) && null != Devices.Gpio.DrivenLevel(pin));
 }

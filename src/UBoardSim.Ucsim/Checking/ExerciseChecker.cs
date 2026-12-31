@@ -59,10 +59,14 @@ public sealed class ExerciseChecker
         this.newProcessor = newProcessor ?? (() => ProcessorCatalog.Create(spec.Processor) ?? new Hc11Processor());
     }
 
+    /// <summary>Gives the text of a file that the program includes; null when no file can be had.</summary>
+    public Func<string, string?>? ReadFile { get; init; }
+
     /// <summary>A processor in the exercise file's mode (its first mode when the file names none it has).</summary>
     private IProcessor NewProcessor()
     {
         var processor = newProcessor();
+        processor.ReadFile = ReadFile;
         int mode = processor.Modes.ToList().FindIndex(m => m.Id.Equals(spec.Mode, StringComparison.OrdinalIgnoreCase));
         processor.ModeIndex = Math.Max(0, mode);
         processor.PeripheralsRunOn = false;
@@ -277,8 +281,8 @@ public sealed class ExerciseChecker
     private void CheckBranchLabels(AssembledProgram asm, ExerciseReport report)
     {
         var pattern = new Regex(spec.BranchLabelPattern!);
-        var targets = asm.Lines.Select(l => l.JumpTarget).Where(t => null != t).Select(t => t!).ToHashSet(StringComparer.Ordinal);
-        var calls = asm.Lines
+        var targets = asm.AllLines.Select(l => l.JumpTarget).Where(t => null != t).Select(t => t!).ToHashSet(StringComparer.Ordinal);
+        var calls = asm.AllLines
             .Where(l => l.IsCall)
             .Select(l => l.OperandText.Trim())
             .ToHashSet(StringComparer.Ordinal);
@@ -289,7 +293,7 @@ public sealed class ExerciseChecker
 
     private void CheckForbidden(AssembledProgram asm, ExerciseReport report)
     {
-        var hits = asm.Lines.Where(l => null != l.Instruction &&
+        var hits = asm.AllLines.Where(l => null != l.Instruction &&
                                         spec.ForbiddenMnemonics.Contains(l.Instruction, StringComparer.OrdinalIgnoreCase))
             .Select(l => $"line {l.LineNumber}: {l.Source.Trim()}").ToList();
         Add(report, CheckIds.Forbidden, $"Does not use {string.Join(", ", spec.ForbiddenMnemonics)}", 0 == hits.Count, hits);
@@ -297,7 +301,7 @@ public sealed class ExerciseChecker
 
     private void CheckRequired(AssembledProgram asm, ExerciseReport report)
     {
-        var used = asm.Lines.Where(l => null != l.Instruction).Select(l => l.Instruction!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var used = asm.AllLines.Where(l => null != l.Instruction).Select(l => l.Instruction!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var missing = spec.RequiredMnemonics.Where(m => !used.Contains(m)).Select(m => $"no {m.ToUpperInvariant()} instruction").ToList();
         Add(report, CheckIds.Required, $"Uses {string.Join(", ", spec.RequiredMnemonics)}", 0 == missing.Count, missing);
     }
@@ -312,7 +316,7 @@ public sealed class ExerciseChecker
 
     private void CheckHardcoded(AssembledProgram asm, ExerciseReport report)
     {
-        var hits = asm.Lines.Where(l => NumericAddress.None != l.NumericAddress)
+        var hits = asm.AllLines.Where(l => NumericAddress.None != l.NumericAddress)
             .Select(l => $"line {l.LineNumber}: {l.Source.Trim()}" + (NumericAddress.Pointer == l.NumericAddress ? " (address loaded as a number)" : ""))
             .ToList();
         Add(report, CheckIds.HardcodedAddresses, "No hard-coded addresses in instructions (use labels)", 0 == hits.Count, hits);

@@ -35,11 +35,12 @@ public sealed class ArmAssembler : GnuAssembler
     private readonly Dictionary<string, int> registerAliases = new(StringComparer.OrdinalIgnoreCase);
     private bool functionFollows, unified;
 
-    private ArmAssembler(GnuMemoryLayout layout) : base(layout, Language)
+    private ArmAssembler(GnuMemoryLayout layout, Func<string, string?>? readFile) : base(layout, Language, readFile)
     {
     }
 
-    public static GnuAssemblyResult Assemble(string source, GnuMemoryLayout layout) => new ArmAssembler(layout).Run(source);
+    public static GnuAssemblyResult Assemble(string source, GnuMemoryLayout layout, Func<string, string?>? readFile = null) =>
+        new ArmAssembler(layout, readFile).Run(source);
 
     /// <summary>The names of the exceptions' and interrupts' routines, as the pico-sdk has them, by their places in the vector
     /// table.</summary>

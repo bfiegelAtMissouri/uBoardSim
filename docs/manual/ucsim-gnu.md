@@ -210,6 +210,48 @@ main:   li      a1, 1 << 10
 
 Registers whose names end in `W1TS` or `SET` change only the bits you write as 1, so you need not read them first.
 
+## Macros and more than one file
+
+A macro is a group of instructions with a name. This ESP32-C3 program adds three numbers with one:
+
+```asm
+        .macro  addnext to, pointer             # to += *pointer++
+        lw      t0, 0(\pointer)
+        addi    \pointer, \pointer, 4
+        add     \to, \to, t0
+        .endm
+
+        .data
+sum:    .word   0
+        .section .rodata
+table:  .word   22, 5, 40
+
+        .text
+        .global main
+main:   la      a0, table
+        li      a1, 0
+        .rept   3
+        addnext a1, a0
+        .endr
+        la      a0, sum
+        sw      a1, 0(a0)
+        ret
+```
+
+The List View shows the instructions that each use puts in the program, with + before them, and **Step** goes through them one by
+one. A macro is not a subroutine: its instructions are in the program once for each use. In a macro, end a label's name with `\@`, or
+use a number such as `1:`, so that each use has a label of its own.
+
+To keep macros in a file of their own, save it in the folder of your program, and write `.include "mymacros.inc"`. Save the
+program first, so that uCSim knows the folder. This works on the RP2040 too, but not on the ATmega328P, nor in the browser.
+
+## The cache
+
+The ESP32-C3 and RP2040 keep the program in flash, which is slow, and read it through a small, fast memory: the cache. The **Cache** panel
+shows what is in it. Step through a loop and watch: the first time around, an instruction can miss, and its line comes from flash,
+which takes over a hundred cycles on the ESP32-C3. From then on each one hits. The last instruction's address is shown split as the cache uses it: the set
+where it looks, the byte in the line, and the tag, which tells the lines of one set apart.
+
 ## From uCSim to a board
 
 A `.S` file for the ATmega328P runs on an Uno: in uBoardSim, load it into an Uno in a design

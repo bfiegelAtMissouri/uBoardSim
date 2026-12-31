@@ -78,11 +78,11 @@ public class UcsimManualTests
         Assert.Equal(0, Variable(Run("hc11", programs[6]), "RESULT"));
     }
 
-    [Fact(DisplayName = "Manual: the other processors' page adds a table on each, makes 1 kHz on PD6, sends a greeting, and sets GPIO15 and GPIO10 high")]
+    [Fact(DisplayName = "Manual: the other processors' page adds a table on each, makes 1 kHz on PD6, sends a greeting, sets GPIO15 and GPIO10 high, and adds with a macro")]
     public void OtherProcessors()
     {
         var programs = Blocks("ucsim-gnu.md", "asm");
-        Assert.Equal(7, programs.Length);
+        Assert.Equal(8, programs.Length);
         Assert.Equal(67, Variable(Run("avr", programs[0]), "sum"));
         Assert.Equal(67, Variable(Run("rv32imc", programs[1]), "sum"));
         Assert.Equal(67, Variable(Run("cortex-m0plus", programs[2]), "sum"));
@@ -98,6 +98,8 @@ public class UcsimManualTests
             var processor = Run(id, program);
             Assert.True(processor.PinEdges(processor.ScopePins.ToList().FindIndex(p => p.StartsWith(pin, StringComparison.Ordinal)), 0)[^1].Level);
         }
+
+        Assert.Equal(67, Variable(Run("rv32imc", programs[7]), "sum"));
     }
 
     [Fact(DisplayName = "Manual: the exercise page's file checks the 68HC11 page's first program, and all its checks pass")]

@@ -34,6 +34,10 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
 
     private TSelf Self => (TSelf)this;
 
+    /// <summary>Gives the text of a file that a program includes by its name, or null when there is none; null when no file can be
+    /// had.</summary>
+    public Func<string, string?>? ReadFile { get; set; }
+
     private protected static GnuAssemblyResult Native(AssembledProgram program) => (GnuAssemblyResult)program.Native;
 
     // ------------------------------------------------------------------ what a processor gives
@@ -67,7 +71,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
     protected abstract bool IsRegister(uint address);
 
     /// <summary>Drives the serial port's receive pin.</summary>
-    protected abstract void DriveReceivePin(bool high);
+    protected abstract void DriveReceivePin(int pin, bool high);
 
     // ------------------------------------------------------------------ assembler
 
@@ -75,35 +79,29 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
     {
         var result = AssembleSource(source);
         var messagesOf = result.Messages.ToLookup(message => message.LineNumber);
-        var fieldsOf = GnuSourceLine.Split(result.Listing.Select(line => line.Source).ToArray(), SourceDialect);
-        var lines = new List<ProgramLine>(result.Listing.Count);
+        var dialect = SourceDialect with { Macros = result.MacroNames };
+        var fieldsOf = GnuSourceLine.Split(result.Listing.Select(line => line.Source).ToArray(), dialect);
         var lineOfAddress = new Dictionary<int, int>();
         var dataInCode = new Dictionary<int, int>();
-        for (int i = 0; result.Listing.Count > i; ++i)
+        ProgramLine LineOf(int number, string source, int address, byte[] bytes, GnuSection section, GnuSourceLine fields, AssemblerMessage[] messages)
         {
-            var listed = result.Listing[i];
-            var fields = fieldsOf[i];
-            var messages = messagesOf[listed.Line].ToArray();
-            string? mnemonic = null != fields.Mnemonic && GnuSection.Text == listed.Section && 0 < listed.Bytes.Length ? KeyOf(fields.Mnemonic) : null;
+            string? mnemonic = null != fields.Mnemonic && GnuSection.Text == section && 0 < bytes.Length ? KeyOf(fields.Mnemonic) : null;
             if (null != mnemonic)
             {
                 // One line can be two instructions, and hold several statements.
-                for (int k = 0; listed.Bytes.Length > k; k += LengthOf(listed.Bytes, k))
-                {
-                    lineOfAddress.TryAdd(listed.Address + k, listed.Line);
-                }
+                for (int k = 0; bytes.Length > k; k += LengthOf(bytes, k)) lineOfAddress.TryAdd(address + k, number);
             }
-            var facts = null == mnemonic ? null : FactsOf(mnemonic, fields.Operand.Split(',', StringSplitOptions.TrimEntries), listed.Bytes);
-            if (null == mnemonic && GnuSection.Text == listed.Section && null != fields.Mnemonic && IsDataDirective(fields.Mnemonic))
+            var facts = null == mnemonic ? null : FactsOf(mnemonic, fields.Operand.Split(',', StringSplitOptions.TrimEntries), bytes);
+            if (null == mnemonic && GnuSection.Text == section && null != fields.Mnemonic && IsDataDirective(fields.Mnemonic))
             {
-                for (int k = 0; listed.Bytes.Length > k; ++k) dataInCode.TryAdd(listed.Address + k, listed.Line);
+                for (int k = 0; bytes.Length > k; ++k) dataInCode.TryAdd(address + k, number);
             }
-            lines.Add(new ProgramLine
+            return new ProgramLine
             {
-                LineNumber = listed.Line,
-                Source = listed.Source,
-                Address = 0 < listed.Bytes.Length || null != fields.Label ? listed.Address : null,
-                Bytes = listed.Bytes,
+                LineNumber = number,
+                Source = source,
+                Address = 0 < bytes.Length || null != fields.Label ? address : null,
+                Bytes = bytes,
                 IsInstruction = null != mnemonic,
                 Label = fields.Label,
                 Mnemonic = fields.Mnemonic,
@@ -117,8 +115,12 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
                 Cycles = facts?.Cycles,
                 Messages = messages,
                 Fields = fields.Fields(messages),
-            });
+            };
         }
+        var lines = result.Listing.Select((listed, i) =>
+            LineOf(listed.Line, listed.Source, listed.Address, listed.Bytes, listed.Section, fieldsOf[i], [.. messagesOf[listed.Line]])).ToList();
+        var expansions = result.Expansions.Select(expansion =>
+            LineOf(expansion.Line, expansion.Source, expansion.Address, expansion.Bytes, expansion.Section, GnuSourceLine.Split([expansion.Source], dialect)[0], [])).ToList();
         var image = new Dictionary<int, byte>();
         foreach (var block in result.Blocks)
         {
@@ -131,7 +133,8 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         {
             Lines = lines,
             Symbols = result.Symbols.ToDictionary(symbol => symbol.Key, symbol => (int)symbol.Value),
-            Variables = Variables(result, lines),
+            Expansions = expansions,
+            Variables = Variables(result, [.. lines, .. expansions]),
             DataSizes = result.Variables.GroupBy(variable => variable.Name).ToDictionary(group => group.Key, group => group.First().Size),
             Image = image,
             StartAddress = result.Start,
@@ -189,11 +192,11 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
     public IReadOnlyList<MapBlock> ProgramBlocks(AssembledProgram program)
     {
         var native = Native(program);
-        int LineAt(int address) => program.Lines.FirstOrDefault(line => address == line.Address && 0 < line.Bytes.Count)?.LineNumber ?? 1;
+        int LineAt(int address) => program.AllLines.FirstOrDefault(line => address == line.Address && 0 < line.Bytes.Count)?.LineNumber ?? 1;
         return native.Blocks.Where(block => IsCode(block) && 0 < block.Bytes.Length)
             .Select(block => new MapBlock(block.Address, block.Address + block.Bytes.Length - 1, true, true, LineAt(block.Address), false))
             .Concat(native.Variables.Where(variable => 0 < variable.Size).Select(variable => new MapBlock(variable.Address, variable.Address + variable.Size - 1, false, true,
-                program.Lines.FirstOrDefault(line => variable.Name == line.Label)?.LineNumber ?? 1, GnuSection.Bss == variable.Section))).ToArray();
+                program.AllLines.FirstOrDefault(line => variable.Name == line.Label)?.LineNumber ?? 1, GnuSection.Bss == variable.Section))).ToArray();
     }
 
     // ------------------------------------------------------------------ the program in memory
@@ -440,9 +443,15 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
 
     // ------------------------------------------------------------------ the serial line
 
-    /// <summary>The levels to drive the receive pin to, each at its cycle of <see cref="IProcessor.Cycles"/>.</summary>
-    private readonly Queue<(long At, bool High)> levels = new();
-    private long receiveLineFreeAt;
+    /// <summary>What a terminal sends to a receive pin: the levels, each at its cycle of <see cref="IProcessor.Cycles"/>, and the
+    /// cycle from which the line is free again.</summary>
+    private sealed class ReceiveLine
+    {
+        public readonly Queue<(long At, bool High)> Levels = new();
+        public long FreeAt;
+    }
+
+    private readonly Dictionary<int, ReceiveLine> receiveLines = [];
 
     /// <summary>A serial port's settings: a bit's length in cycles, and the frame.</summary>
     protected sealed record SerialFrame(double BitCycles, int DataBits, bool Parity, bool Odd, double StopBits)
@@ -454,37 +463,48 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         public double Bits => 1 + DataBits + (Parity ? 1 : 0) + StopBits;
     }
 
-    protected void ClearReceiveLine()
+    protected void ClearReceiveLines() => receiveLines.Clear();
+
+    /// <summary>The cycle at which a receive line changes next, or null.</summary>
+    protected long? NextReceiveLevel
     {
-        levels.Clear();
-        receiveLineFreeAt = 0;
+        get
+        {
+            long? next = null;
+            foreach (var line in receiveLines.Values)
+            {
+                if (line.Levels.TryPeek(out var level) && (null == next || next > level.At)) next = level.At;
+            }
+            return next;
+        }
     }
 
-    /// <summary>The cycle at which the receive line changes next, or null.</summary>
-    protected long? NextReceiveLevel => levels.TryPeek(out var level) ? level.At : null;
-
-    /// <summary>Drives the receive pin with the frames of these bytes, as a terminal at the program's own settings does. The line
+    /// <summary>Drives a receive pin with the frames of these bytes, as a terminal at the program's own settings does. The line
     /// rests high from then on. Returns the cycle at which the first frame starts.</summary>
-    protected double SendFrames(IReadOnlyList<byte> bytes, SerialFrame frame)
+    protected double SendFrames(IReadOnlyList<byte> bytes, SerialFrame frame, int pin)
     {
-        double start = Math.Max(Self.Cycles + frame.BitCycles, receiveLineFreeAt), at = start;
-        DriveReceivePin(true);
+        if (!receiveLines.TryGetValue(pin, out var line)) receiveLines[pin] = line = new ReceiveLine();
+        double start = Math.Max(Self.Cycles + frame.BitCycles, line.FreeAt), at = start;
+        DriveReceivePin(pin, true);
         foreach (var (high, bits) in bytes.SelectMany(value => Frame(value, frame.DataBits, frame.Parity, frame.Odd, frame.StopBits)))
         {
-            levels.Enqueue(((long)Math.Round(at), high));
+            line.Levels.Enqueue(((long)Math.Round(at), high));
             at += bits * frame.BitCycles;
         }
-        receiveLineFreeAt = (long)Math.Ceiling(at);
+        line.FreeAt = (long)Math.Ceiling(at);
         return start;
     }
 
-    /// <summary>Drives the receive pin with what its line has come to by now.</summary>
-    protected void DriveReceiveLine()
+    /// <summary>Drives the receive pins with what their lines have come to by now.</summary>
+    protected void DriveReceiveLines()
     {
-        while (levels.TryPeek(out var level) && Self.Cycles >= level.At)
+        foreach (var (pin, line) in receiveLines)
         {
-            levels.Dequeue();
-            DriveReceivePin(level.High);
+            while (line.Levels.TryPeek(out var level) && Self.Cycles >= level.At)
+            {
+                line.Levels.Dequeue();
+                DriveReceivePin(pin, level.High);
+            }
         }
     }
 }

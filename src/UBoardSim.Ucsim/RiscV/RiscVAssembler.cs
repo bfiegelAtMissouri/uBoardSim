@@ -30,11 +30,12 @@ public sealed class RiscVAssembler : GnuAssembler
     private bool compresses = true;
     private readonly Stack<bool> savedOptions = new();
 
-    private RiscVAssembler(GnuMemoryLayout layout) : base(layout, Language)
+    private RiscVAssembler(GnuMemoryLayout layout, Func<string, string?>? readFile) : base(layout, Language, readFile)
     {
     }
 
-    public static GnuAssemblyResult Assemble(string source, GnuMemoryLayout layout) => new RiscVAssembler(layout).Run(source);
+    public static GnuAssemblyResult Assemble(string source, GnuMemoryLayout layout, Func<string, string?>? readFile = null) =>
+        new RiscVAssembler(layout, readFile).Run(source);
 
     protected override void BeginPass()
     {

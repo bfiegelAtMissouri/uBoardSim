@@ -162,7 +162,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
 
     private protected override GnuDialect SourceDialect => Dialect;
 
-    protected override GnuAssemblyResult AssembleSource(string source) => RiscVAssembler.Assemble(source, Layout);
+    protected override GnuAssemblyResult AssembleSource(string source) => RiscVAssembler.Assemble(source, Layout, ReadFile);
 
     protected override string? KeyOf(string mnemonic) => RiscVInstructionHelp.KeyOf(mnemonic);
 
@@ -210,6 +210,9 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     protected override void Restart()
     {
         chip = new Esp32C3(FlashSize);
+        Cache = new ProcessorCache("the program and its constants", chip.Cache.Sets, chip.Cache.Ways, chip.Cache.LineSize,
+            (set, way) => chip.Cache.LineAt(set, way) is uint line ? (line, "") : null);
+        chip.Cache.Filled = filled.Add;
         last = null;
         ConnectAnalogPins();
         now = pending = referenceRemainder = idleCycles = 0;
@@ -409,6 +412,8 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
         bool waits = Waits, interrupted = !waits && Core.InterruptPending;
         ranInstruction = !waits && !interrupted;
         Accesses.Clear();
+        Cache.Begin();
+        filled.Clear();
         uint word = 0;
         ulong ticks;
         long cycles = 0;
@@ -425,6 +430,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
                 word = interrupted ? 0 : WordAt(address);
             }
             cycles = Core.Step();
+            if (!interrupted) NoteCacheReads(address);
             ticks = ToReference((ulong)cycles);
         }
         now += ticks;
@@ -435,7 +441,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
         {
             Flush();
         }
-        DriveReceiveLine();
+        DriveReceiveLines();
         if (registersWritten)
         {
             NotePins(0);
@@ -570,6 +576,31 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     /// an instruction.</summary>
     public long Cycles => (long)now;
 
+    // ------------------------------------------------------------------ the cache
+
+    /// <summary>The lines that the instruction made the cache read from flash.</summary>
+    private readonly List<uint> filled = [];
+
+    public ProcessorCache Cache { get; private set; } = null!; // Restart makes it
+
+    /// <summary>Notes the lines that an instruction came from, and the constants it loaded from flash.</summary>
+    private void NoteCacheReads(uint address)
+    {
+        uint size = (uint)Cache.LineSize;
+        void Note(uint from, int length)
+        {
+            for (uint line = from & ~(size - 1); from + length > line; line += size)
+            {
+                Cache.Note(Math.Max(from, line), !filled.Remove(line));
+            }
+        }
+        if (IsFlash(address)) Note(address, LengthOf((byte)chip.Bus.Fetch16(address)));
+        foreach (var access in Accesses)
+        {
+            if (!access.Write && IsFlash(access.Address)) Note(access.Address, access.Size);
+        }
+    }
+
     // ------------------------------------------------------------------ registers
 
     public IReadOnlyList<ProcessorRegister> Registers => RegisterList;
@@ -690,7 +721,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     {
         partOf = null;
         uint word = WordAt((uint)address);
-        if (null != Program && Program.LineOfAddress.TryGetValue(address, out int number) && Program.Line(number) is { Instruction: { } written } line)
+        if (null != Program && Program.LineHolding(address) is { Instruction: { } written } line)
         {
             if (LengthOf((byte)word) == line.Bytes.Count) return written;
             if (!line.Source.Contains(';')) partOf = written;

@@ -65,13 +65,13 @@ internal sealed class ChipHeaders(string resource, string folder)
     /// <summary>The value of each expression in a header's names; null where it is not a number.</summary>
     public static List<long?> Values(GnuLanguage language, string file, IEnumerable<string> expressions)
     {
-        string[] lines = GnuPreprocessor.Process([$"#include \"{file}\"", .. expressions], language, (_, _) => { });
+        var lines = GnuPreprocessor.Process([$"#include \"{file}\"", .. expressions], language, null, (_, _) => { });
         return lines.Skip(1).Select(line =>
         {
             try
             {
                 var evaluator = new ExpressionEvaluator(_ => null, (_, _) => null, 0);
-                long value = evaluator.Evaluate(line);
+                long value = evaluator.Evaluate(line.Text);
                 return evaluator.HasUndefinedSymbol ? (long?)null : value;
             }
             catch (AssemblerException)
