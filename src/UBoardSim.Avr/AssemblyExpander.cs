@@ -1,27 +1,97 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
-// Reference: Using as (the GNU assembler's manual), sections "Macro", "Rept", "Irp", "Irpc", "If", "Include", and "PushSection".
+// Reference: Using as (the GNU assembler's manual), sections "Macro", "Rept", "Irp", "Irpc", "If", and "Include".
 
 using System.Text;
-using UBoardSim.Avr;
 
-namespace UBoardSim.Ucsim.Processors;
+namespace UBoardSim.Avr;
 
-/// <summary>A statement that is not in the source itself, but comes from a macro, a repeated block, or an included file: the source
-/// line that brought it in, its address and bytes, its text, and where it is written.</summary>
-public sealed record GnuExpansion(int Line, int Address, byte[] Bytes, string Source, GnuSection Section, string From);
+/// <summary>A line for the assembler, with its number in the source. A line of an included file has the number of the line that
+/// includes it, and in <paramref name="From"/> its own place. <paramref name="Written"/> is the line before a preprocessor changed
+/// it.</summary>
+public readonly record struct AssemblyLine(int Line, string Text, string? From, string Written);
 
-/// <summary>The directives that decide which statements are assembled, and how often: macros, repeated blocks, conditions, and
-/// included files. Each pass carries them out again, for a condition can depend on symbols.</summary>
-public abstract partial class GnuAssembler
+/// <summary>One statement: a source line can hold several. One that is not written on its line has where it is in
+/// <paramref name="From"/>, such as "macro wait, line 12". <paramref name="Written"/> is its whole line before a preprocessor changed
+/// it, and for one with a macro's values, the line that gives them too.</summary>
+public sealed record AssemblyStatement(int Line, string Text, string? From, string Written)
+{
+    /// <summary>The place alone, such as "line 12" or "delay.inc, line 3".</summary>
+    public string? Place => From?[(From.StartsWith("macro ", StringComparison.Ordinal) || '.' == From[0] ? From.IndexOf(", ", StringComparison.Ordinal) + 2 : 0)..];
+}
+
+/// <summary>What a statement that is not in the source itself, but comes from a macro, a repeated block, or an included file, puts in
+/// the program: the source line that brought it in, its address and bytes, its text, and where it is written.</summary>
+/// <param name="Section">The section's number in its assembler.</param>
+public sealed class ExpandedStatement(int line, int address, int section, string text, string from)
+{
+    public int Line => line;
+
+    public int Address => address;
+
+    public int Section => section;
+
+    public string Text => text;
+
+    public string From => from;
+
+    public List<byte> Bytes { get; } = [];
+
+    public bool HasLabel { get; set; }
+}
+
+/// <summary>The assembler whose statements an <see cref="AssemblyExpander"/> brings in.</summary>
+public interface IExpandingAssembler
+{
+    /// <summary>The address and section of the next byte.</summary>
+    int Address { get; }
+
+    int SectionNumber { get; }
+
+    /// <summary>Whether .end has come.</summary>
+    bool Ended { get; }
+
+    /// <summary>Whether this pass gives the bytes.</summary>
+    bool IsLastPass { get; }
+
+    /// <summary>The first statement of a source line starts.</summary>
+    void StartLine(int line);
+
+    void DefineLabel(string name);
+
+    void AssembleStatement(string text);
+
+    /// <summary>Does something whose mistakes are about a line.</summary>
+    void Attempt(int line, Action assemble);
+
+    /// <summary>The value of an expression of symbols defined above it.</summary>
+    long Constant(string expression);
+
+    /// <summary>Whether a symbol is defined so far in this pass.</summary>
+    bool IsDefined(string symbol);
+
+    void Warn(string text);
+
+    /// <summary>Removes the comments, and splits the lines into statements.</summary>
+    List<AssemblyStatement> Split(IEnumerable<AssemblyLine> lines);
+}
+
+/// <summary>Ends the assembly of a program that grows without end.</summary>
+public sealed class ProgramTooLongException(string message) : Exception(message);
+
+/// <summary>The directives of GNU as that decide which statements are assembled, and how often: macros, repeated blocks, conditions,
+/// and included files. Each pass carries them out again, for a condition can depend on symbols.</summary>
+/// <param name="readFile">Gives the text of a file that the program includes, or null when there is none; null itself when no file
+/// can be had.</param>
+public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string, string?>? readFile)
 {
     private const int MostNested = 100, MostStatements = 300_000;
 
     /// <summary>An .if and what follows it: whether its statements are used now, whether some part of it was, and whether the
     /// statements around it are.</summary>
-    private sealed class Condition(Statement start, bool active, bool outer)
+    private sealed class Condition(AssemblyStatement start, bool active, bool outer)
     {
-        public readonly Statement Start = start;
+        public readonly AssemblyStatement Start = start;
         public readonly bool Outer = outer;
         public bool Active = active;
         public bool Taken = active;
@@ -30,72 +100,80 @@ public abstract partial class GnuAssembler
 
     private sealed record MacroParameter(string Name, string Default, bool Required, bool TakesRest);
 
-    private sealed record Macro(string Name, IReadOnlyList<MacroParameter> Parameters, IReadOnlyList<Statement> Body);
-
-    /// <summary>What a statement from elsewhere puts in the program, as the pass goes on.</summary>
-    private sealed class Row(int line, int address, GnuSection section, string text, string from)
-    {
-        public readonly List<byte> Bytes = [];
-
-        public bool HasLabel;
-
-        public GnuExpansion Finished => new(line, address, [.. Bytes], text, section, from);
-    }
-
-    /// <summary>Ends the assembly of a program that grows without end.</summary>
-    private sealed class TooLongException(string message) : Exception(message);
+    private sealed record Macro(string Name, IReadOnlyList<MacroParameter> Parameters, IReadOnlyList<AssemblyStatement> Body);
 
     private readonly Dictionary<string, Macro> macros = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> macroNames = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, List<Statement>> includedFiles = new(StringComparer.Ordinal);
-    private readonly Stack<(GnuSection Current, GnuSection Previous)> savedSections = new();
-    private readonly List<Row> rows = [];
+    private readonly Dictionary<string, List<AssemblyStatement>> includedFiles = new(StringComparer.Ordinal);
+    private readonly List<ExpandedStatement> rows = [];
 
     /// <summary>The source lines that bring in others, known from the pass before.</summary>
     private readonly HashSet<int> expandedLines = [];
-
-    private GnuSection previousSection;
     private int macrosRun;
+    private AssemblyStatement? current;
+
+    /// <summary>The names of the program's macros, in either case.</summary>
+    public IReadOnlySet<string> MacroNames => macroNames;
+
+    /// <summary>What the statements put in the program, in the order of the source.</summary>
+    public IEnumerable<ExpandedStatement> Expansions => rows.Where(row => 0 < row.Bytes.Count || row.HasLabel);
+
+    /// <summary>The source line being assembled.</summary>
+    public int Line => current?.Line ?? 0;
+
+    /// <summary>The line of the statement being assembled, as written.</summary>
+    public string Written => current?.Written ?? "";
+
+    /// <summary>The number of statements before the one being assembled.</summary>
+    public int Index { get; private set; }
 
     /// <summary>The row of the statement being assembled, or null when its bytes are its source line's.</summary>
-    private Row? row;
+    public ExpandedStatement? Row { get; set; }
 
-    /// <summary>Where the statement being assembled is written, when that is not the source.</summary>
-    private string? from;
+    /// <summary>Where the statement is written, for a message, when that is not on its line.</summary>
+    public string Origin => null == current?.From ? "" : $" ({current.From})";
 
-    private void BeginExpansion()
+    public bool IsInMacro => true == current?.From?.StartsWith("macro ", StringComparison.Ordinal);
+
+    /// <summary>Whether a source line's bytes are in <see cref="Expansions"/>.</summary>
+    public bool IsExpanded(int line) => expandedLines.Contains(line);
+
+    /// <summary>Assembles a program's statements once.</summary>
+    public void Run(IReadOnlyList<AssemblyStatement> statements)
     {
         macros.Clear();
-        savedSections.Clear();
         rows.Clear();
-        previousSection = GnuSection.Text;
         macrosRun = 0;
-        (row, from) = (null, null);
+        Index = -1;
+        (Row, current) = (null, null);
+        AssembleAll(statements, 0);
+        ++Index;
+        Row = null;
     }
 
     /// <summary>Assembles statements in order, with those that their macros, blocks, and files bring in.</summary>
-    private void AssembleAll(IReadOnlyList<Statement> list, int depth)
+    private void AssembleAll(IReadOnlyList<AssemblyStatement> list, int depth)
     {
         if (MostNested < depth)
         {
-            throw new TooLongException("macros, blocks, or files are nested more than 100 deep: does a macro use itself without an .if that ends it?");
+            throw new ProgramTooLongException("macros, blocks, or files are nested more than 100 deep: does a macro use itself without an .if that ends it?");
         }
         var conditions = new Stack<Condition>();
-        for (int i = 0; list.Count > i && !ended; ++i)
+        for (int i = 0; list.Count > i && !assembler.Ended; ++i)
         {
             var statement = list[i];
-            if (MostStatements < ++StatementIndex)
+            if (MostStatements < ++Index)
             {
-                throw new TooLongException($"the program has more than {MostStatements:N0} statements after its macros and .rept blocks: does one repeat without end?");
+                throw TooManyStatements();
             }
             Begin(statement, 0 == i || list[i - 1].Line != statement.Line);
             string text = statement.Text.Trim();
             bool used = 0 == conditions.Count || conditions.Peek().Active;
-            int labelsEnd = LabelsLength(text);
-            var (word, operands) = SplitWord(text[labelsEnd..]);
+            int labelsEnd = AssemblyText.LabelsLength(text);
+            var (word, operands) = AssemblyText.SplitWord(text[labelsEnd..]);
             if (IsConditional(word))
             {
-                Attempt(statement.Line, () =>
+                assembler.Attempt(statement.Line, () =>
                 {
                     if (used) DefineLabels(text[..labelsEnd]);
                     Decide(word, operands, conditions, statement, used);
@@ -108,11 +186,11 @@ public abstract partial class GnuAssembler
                 int end = BlockEnd(list, i, ends);
                 if (0 > end)
                 {
-                    Attempt(statement.Line, () => throw new AssemblerException($"this {word} has no {(".macro" == word ? ".endm" : ".endr")}"));
+                    assembler.Attempt(statement.Line, () => throw new AssemblerException($"this {word} has no {(".macro" == word ? ".endm" : ".endr")}"));
                     return;
                 }
                 var body = list.Skip(i + 1).Take(end - i - 1).ToArray();
-                Attempt(statement.Line, () =>
+                assembler.Attempt(statement.Line, () =>
                 {
                     DefineLabels(text[..labelsEnd]);
                     if (".macro" == word) DefineMacro(operands, body);
@@ -123,11 +201,11 @@ public abstract partial class GnuAssembler
             }
             if (".exitm" == word)
             {
-                if (0 == depth) Attempt(statement.Line, () => throw new AssemblerException(".exitm is outside a macro"));
+                if (0 == depth) assembler.Attempt(statement.Line, () => throw new AssemblerException(".exitm is outside a macro"));
                 else return;
                 continue;
             }
-            Attempt(statement.Line, () =>
+            assembler.Attempt(statement.Line, () =>
             {
                 if (macros.TryGetValue(word, out var macro))
                 {
@@ -141,55 +219,40 @@ public abstract partial class GnuAssembler
                 }
                 else
                 {
-                    AssembleStatement(text);
+                    assembler.AssembleStatement(text);
                 }
             });
         }
-        if (0 < conditions.Count && !ended)
+        if (0 < conditions.Count && !assembler.Ended)
         {
             Begin(conditions.Peek().Start, false);
-            Attempt(Line, () => throw new AssemblerException("this .if has no .endif"));
+            assembler.Attempt(Line, () => throw new AssemblerException("this .if has no .endif"));
         }
     }
+
+    private static ProgramTooLongException TooManyStatements() =>
+        new($"the program has more than {MostStatements:N0} statements after its macros and .rept blocks: does one repeat without end?");
 
     /// <summary>Makes a statement the one being assembled.</summary>
-    private void Begin(Statement statement, bool startsLine)
+    private void Begin(AssemblyStatement statement, bool startsLine)
     {
-        Line = statement.Line;
-        from = statement.From;
-        if (null == from && startsLine) linePlace[Line] = ((int)Location, Current);
-        if (null != from) expandedLines.Add(Line);
+        current = statement;
+        if (null != statement.From) expandedLines.Add(Line);
+        else if (startsLine) assembler.StartLine(Line);
         // What follows a macro on its line has a row of its own too, for the line's bytes are no longer in one piece.
-        row = expandedLines.Contains(Line) ? new Row(Line, (int)Location, Current, statement.Text.Trim(), from ?? "") : null;
-        if (null != row && Last) rows.Add(row);
+        Row = expandedLines.Contains(Line) ? new ExpandedStatement(Line, assembler.Address, assembler.SectionNumber, statement.Text.Trim(), statement.From ?? "") : null;
+        if (null != Row && assembler.IsLastPass) rows.Add(Row);
     }
 
-    private static (string Word, string Operands) SplitWord(string text)
+    /// <summary>A label is defined in the statement being assembled.</summary>
+    public void NoteLabel()
     {
-        int split = 0;
-        while (text.Length > split && !char.IsWhiteSpace(text[split])) ++split;
-        return (text[..split].ToLowerInvariant(), text[split..].Trim());
-    }
-
-    /// <summary>The length of the labels at the start of a statement, with their colons and the spaces after them.</summary>
-    private static int LabelsLength(string text)
-    {
-        int at = 0;
-        while (LabelLength(text[at..]) is > 0 and int length)
-        {
-            at += length + 1;
-            while (text.Length > at && char.IsWhiteSpace(text[at])) ++at;
-        }
-        return at;
+        if (null != Row && null != current?.From) Row.HasLabel = true;
     }
 
     private void DefineLabels(string text)
     {
-        while (LabelLength(text) is > 0 and int length)
-        {
-            DefineLabel(text[..length].Trim());
-            text = text[(length + 1)..].Trim();
-        }
+        foreach (string name in AssemblyText.Labels(text)) assembler.DefineLabel(name);
     }
 
     // ------------------------------------------------------------------ conditions
@@ -199,7 +262,7 @@ public abstract partial class GnuAssembler
     private static bool StartsCondition(string word) => word is ".if" or ".ifdef" or ".ifndef" or ".ifnotdef" or ".ifb" or ".ifnb" or ".ifc" or ".ifnc"
         or ".ifeqs" or ".ifnes" or ".ifeq" or ".ifne" or ".ifgt" or ".ifge" or ".iflt" or ".ifle";
 
-    private void Decide(string word, string operands, Stack<Condition> conditions, Statement statement, bool used)
+    private void Decide(string word, string operands, Stack<Condition> conditions, AssemblyStatement statement, bool used)
     {
         if (StartsCondition(word))
         {
@@ -234,10 +297,10 @@ public abstract partial class GnuAssembler
         switch (word)
         {
             case ".ifdef":
-                return defined.Contains(operands);
+                return assembler.IsDefined(operands);
             case ".ifndef":
             case ".ifnotdef":
-                return !defined.Contains(operands);
+                return !assembler.IsDefined(operands);
             case ".ifb":
                 return 0 == operands.Length;
             case ".ifnb":
@@ -247,7 +310,7 @@ public abstract partial class GnuAssembler
             case ".ifeqs":
             case ".ifnes":
             {
-                var texts = SplitOperands(operands);
+                var texts = AssemblyText.SplitOperands(operands);
                 if (2 != texts.Count)
                 {
                     throw new AssemblerException($"{word} compares two texts, with a comma between them");
@@ -255,7 +318,7 @@ public abstract partial class GnuAssembler
                 return (texts[0].Trim('\'') == texts[1].Trim('\'')) == word is ".ifc" or ".ifeqs";
             }
         }
-        long value = Constant(operands);
+        long value = assembler.Constant(operands);
         return word switch
         {
             ".ifeq" => 0 == value, ".ifgt" => 0 < value, ".ifge" => 0 <= value, ".iflt" => 0 > value, ".ifle" => 0 >= value, _ => 0 != value,
@@ -272,31 +335,32 @@ public abstract partial class GnuAssembler
         _ => null,
     };
 
-    private static int BlockEnd(IReadOnlyList<Statement> list, int start, string[] ends)
+    private static int BlockEnd(IReadOnlyList<AssemblyStatement> list, int start, string[] ends)
     {
         int depth = 0;
         for (int i = start; list.Count > i; ++i)
         {
             string text = list[i].Text.Trim();
-            string word = SplitWord(text[LabelsLength(text)..]).Word;
+            string word = AssemblyText.SplitWord(text[AssemblyText.LabelsLength(text)..]).Word;
             if (EndOf(word) is { } inner && inner[0] == ends[0]) ++depth;
             else if (ends.Contains(word) && 0 == --depth) return i;
         }
         return -1;
     }
 
-    private void Repeat(string word, string operands, IReadOnlyList<Statement> body, int depth)
+    private void Repeat(string word, string operands, IReadOnlyList<AssemblyStatement> body, int depth)
     {
         if (".rept" == word)
         {
-            long count = Constant(operands);
+            long count = assembler.Constant(operands);
             if (0 > count)
             {
                 throw new AssemblerException(".rept needs a count that is not negative");
             }
-            var again = body.Select(statement => Written(statement, statement.Text, ".rept")).ToArray();
-            var all = new List<Statement>();
-            for (long k = 0; count > k && MostStatements >= all.Count; ++k) all.AddRange(again);
+            var again = body.Select(statement => InBody(statement, statement.Text, ".rept")).ToArray();
+            var all = new List<AssemblyStatement>();
+            if (0 < again.Length && MostStatements / again.Length < count) throw TooManyStatements();
+            for (long k = 0; count > k && 0 < again.Length; ++k) all.AddRange(again);
             AssembleAll(all, depth + 1);
             return;
         }
@@ -312,19 +376,20 @@ public abstract partial class GnuAssembler
         AssembleAll(values.SelectMany(value =>
         {
             var given = new Dictionary<string, string>(StringComparer.Ordinal) { [name] = value };
-            return body.Select(statement => Written(statement, Substituted(statement.Text, given, null), word));
+            return body.Select(statement => InBody(statement, Substituted(statement.Text, given, null), word));
         }).ToArray(), depth + 1);
     }
 
     /// <summary>A statement of a macro's or block's body, on the line that uses it.</summary>
-    private Statement Written(Statement statement, string text, string what) => new(Line, text, $"{what}, {Place(statement)}");
+    private AssemblyStatement InBody(AssemblyStatement statement, string text, string what) =>
+        new(Line, text, $"{what}, {Place(statement)}", text == statement.Text ? statement.Written : $"{statement.Written} {Written}");
 
     /// <summary>Where a statement itself is written.</summary>
-    private static string Place(Statement statement) => statement.Place ?? $"line {statement.Line}";
+    private static string Place(AssemblyStatement statement) => statement.Place ?? $"line {statement.Line}";
 
     // ------------------------------------------------------------------ macros
 
-    private void DefineMacro(string operands, IReadOnlyList<Statement> body)
+    private void DefineMacro(string operands, IReadOnlyList<AssemblyStatement> body)
     {
         int end = 0;
         while (operands.Length > end && ExpressionEvaluator.IsSymbolChar(operands[end])) ++end;
@@ -356,7 +421,7 @@ public abstract partial class GnuAssembler
         macroNames.Add(name);
     }
 
-    private Statement[] Expanded(Macro macro, string operands)
+    private AssemblyStatement[] Expanded(Macro macro, string operands)
     {
         string number = (macrosRun++).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var given = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -399,7 +464,7 @@ public abstract partial class GnuAssembler
             }
             given[parameter.Name] = parameter.Default;
         }
-        return macro.Body.Select(statement => Written(statement, Substituted(statement.Text, given, number), $"macro {macro.Name}")).ToArray();
+        return macro.Body.Select(statement => InBody(statement, Substituted(statement.Text, given, number), $"macro {macro.Name}")).ToArray();
     }
 
     private static string ParametersOf(Macro macro) =>
@@ -456,7 +521,7 @@ public abstract partial class GnuAssembler
         {
             if ('"' == text[i] || '\'' == text[i])
             {
-                int end = GnuPreprocessor.QuotedEnd(text, i);
+                int end = AssemblyText.QuotedEnd(text, i);
                 result.Append(text, i, end - i);
                 i = end;
                 continue;
@@ -483,7 +548,7 @@ public abstract partial class GnuAssembler
             char c = text[at];
             if ('"' == c)
             {
-                at = GnuPreprocessor.QuotedEnd(text, at);
+                at = AssemblyText.QuotedEnd(text, at);
                 continue;
             }
             if (0 == depth && c is ',' or ' ') break;
@@ -507,9 +572,7 @@ public abstract partial class GnuAssembler
 
     private static string Unquoted(string text) => 2 <= text.Length && '"' == text[0] && '"' == text[^1] ? text[1..^1] : text;
 
-    // ------------------------------------------------------------------ files
-
-    private List<Statement> Included(string operands)
+    private List<AssemblyStatement> Included(string operands)
     {
         string name = operands.Trim('"');
         if (0 == name.Length || name == operands)
@@ -518,42 +581,20 @@ public abstract partial class GnuAssembler
         }
         if (!includedFiles.TryGetValue(name, out var statements))
         {
-            string text = readFile?.Invoke(name) ?? throw new AssemblerException(FileMissing(name, readFile));
-            var lines = GnuPreprocessor.WithoutBlockComments(text.Replace("\r\n", "\n").Split('\n'), language);
-            includedFiles[name] = statements = SplitStatements(lines.Select((line, index) => new GnuPreprocessor.Output(0, line, $"{name}, line {index + 1}")));
+            string text = readFile?.Invoke(name) ?? throw new AssemblerException(IncludedFiles.Missing(name, readFile));
+            includedFiles[name] = statements = assembler.Split(text.Replace("\r\n", "\n").Split('\n')
+                .Select((line, index) => new AssemblyLine(0, line, $"{name}, line {index + 1}", line)));
         }
         return statements.Select(statement => statement with { Line = Line }).ToList();
     }
 
-    /// <summary>Why a file of the user's cannot be included.</summary>
-    internal static string FileMissing(string name, Func<string, string?>? readFile) => null == readFile
-        ? $"{name} cannot be included: uCSim looks for it in the folder of the program, so save the program as a file there first"
-        : $"{name} is not in the folder of the program";
+    // ------------------------------------------------------------------ other directives
 
-    // ------------------------------------------------------------------ directives
-
-    /// <summary>Carries out one of the directives about sections and messages; false for another.</summary>
-    private bool SectionOrMessage(string directive, List<string> args, string operands)
+    /// <summary>Carries out a directive about macros or messages; false for another.</summary>
+    public bool Directive(string directive, List<string> args, string operands)
     {
         switch (directive)
         {
-            case ".section":
-                SwitchTo(NamedSection(args));
-                return true;
-            case ".pushsection":
-                savedSections.Push((Current, previousSection));
-                SwitchTo(NamedSection(args));
-                return true;
-            case ".popsection":
-                if (0 == savedSections.Count)
-                {
-                    throw new AssemblerException(".popsection with no .pushsection");
-                }
-                (Current, previousSection) = savedSections.Pop();
-                return true;
-            case ".previous":
-                (Current, previousSection) = (previousSection, Current);
-                return true;
             case ".purgem":
                 foreach (string name in args)
                 {
@@ -564,7 +605,7 @@ public abstract partial class GnuAssembler
             case ".err":
                 throw new AssemblerException(0 == operands.Length ? $"{directive} stops the assembly here" : operands.Trim('"'));
             case ".warning":
-                Warn(0 == operands.Length ? ".warning" : operands.Trim('"'));
+                assembler.Warn(0 == operands.Length ? ".warning" : operands.Trim('"'));
                 return true;
             case ".endm":
             case ".endmacro":
@@ -576,32 +617,5 @@ public abstract partial class GnuAssembler
             default:
                 return false;
         }
-    }
-
-    private void SwitchTo(GnuSection section) => (Current, previousSection) = (section, Current);
-
-    /// <summary>The part of memory for a section by its name, or, for a name of the program's own, by its flags: "ax" code, "aw"
-    /// variables, and "a" constants.</summary>
-    private static GnuSection NamedSection(List<string> args)
-    {
-        string name = 0 < args.Count ? args[0].Trim('"') : "";
-        if (0 == name.Length)
-        {
-            throw new AssemblerException(".section needs a name: .text, .rodata, .data, .bss, or one of your own with flags, such as .section .tables, \"a\"");
-        }
-        if (SectionNamed(name) is { } known) return known;
-        if (name.StartsWith(".iram", StringComparison.Ordinal) || name.StartsWith(".rtc", StringComparison.Ordinal))
-        {
-            throw new AssemblerException($"section {name} is not supported: uCSim puts code in flash (.text) and variables in SRAM (.data and .bss)");
-        }
-        if (name.StartsWith(".dram", StringComparison.Ordinal)) return GnuSection.Data;
-        if (name.StartsWith(".noinit", StringComparison.Ordinal)) return GnuSection.Bss;
-        string flags = 1 < args.Count ? args[1].Trim('"') : "";
-        if (!flags.Contains('a'))
-        {
-            throw new AssemblerException($"section {name} needs flags, or the chip does not get it: .section {name}, \"a\" for constants, \"aw\" for variables, or \"ax\" for code");
-        }
-        return flags.Contains('x') ? GnuSection.Text : !flags.Contains('w') ? GnuSection.ReadOnly
-            : args.Skip(2).Any(arg => arg.EndsWith("nobits", StringComparison.Ordinal)) ? GnuSection.Bss : GnuSection.Data;
     }
 }

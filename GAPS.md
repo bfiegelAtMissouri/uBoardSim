@@ -1551,8 +1551,9 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   which the simulator implements over `CoreExecutionControl`). The toolbar's processor selector lists the 68HC11, the
   ATmega328P (`AvrProcessor`), the ESP32-C3 (`RiscVProcessor`), and the RP2040 (`ArmProcessor`), the last three over
   uBoardSim's chips; the window follows the chosen processor. What is missing: for the 68HC11, the SPI as a slave, the COP timer
-  (CONFIG has it off), EEPROM programming, the full-output handshake's three-state variation, and the wired-OR modes. The ATmega328P's
-  assembler has no `.macro`, `.if`, or `.include`. The RISC-V and Cortex-M0+ assemblers have no `.altmacro`, put no code in SRAM (a section such as
+  (CONFIG has it off), EEPROM programming, the full-output handshake's three-state variation, and the wired-OR modes. The assemblers in GNU as syntax have
+  no `.altmacro`. The ATmega328P's takes sections named after `.text`, `.data`, `.bss`, `.noinit`, and `.progmem` only (no `.eeprom` or `.rodata`), and puts those
+  of one kind together in the order of their lines, where avr-ld keeps each name's lines together. The RISC-V and Cortex-M0+ assemblers put no code in SRAM (a section such as
   `.iram1` is an error), and place a section of the program's own by its flags, beside `.text`, `.rodata`, `.data`, or `.bss`. The
   caches start empty, where a real chip's still have lines of the start-up code. For the ESP32-C3 the I/O Registers panel does not list the DMA controller, I2S, CAN, the cryptographic blocks, or ADC2. For the RP2040 only core 0 runs, and the boot ROM's contents
   are absent (a program that reads them stops with a message). The Serial Port panel shows UART0 only for it, and the I/O

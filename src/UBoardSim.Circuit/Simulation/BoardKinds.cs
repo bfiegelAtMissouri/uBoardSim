@@ -160,8 +160,8 @@ public static class BoardKinds
     public static AvrChipConfig Chip(string type) => Kinds[type].Chip;
 
     /// <summary>Assembles a program for the microcontroller of a board or bare chip, an ATmega4809's too.</summary>
-    public static UBoardSim.Avr.AssemblyResult Assemble(string type, string source) =>
-        Boards.XtParts.IsXt(type) ? Atmega4809.Assemble(source) : Chip(type).Assemble(source);
+    public static UBoardSim.Avr.AssemblyResult Assemble(string type, string source, Func<string, string?>? readFile = null) =>
+        Boards.XtParts.IsXt(type) ? Atmega4809.Assemble(source, readFile) : Chip(type).Assemble(source, readFile);
 
     public static AvrBoard Create(string type) => Kinds[type].Create(new PartInstance { Id = "", Type = type });
 

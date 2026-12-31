@@ -38,7 +38,7 @@ public sealed class GnuAssemblyResult
     public required IReadOnlyList<GnuListingLine> Listing { get; init; }
 
     /// <summary>What macros, repeated blocks, and included files put in the program, in the order of the source.</summary>
-    public required IReadOnlyList<GnuExpansion> Expansions { get; init; }
+    public required IReadOnlyList<ExpandedStatement> Expansions { get; init; }
 
     /// <summary>The names of the program's macros, in either case.</summary>
     public required IReadOnlySet<string> MacroNames { get; init; }
@@ -75,16 +75,8 @@ public sealed class GnuAssemblyResult
 /// Passes over the source go on until every address stays the same; then the last pass reports errors and keeps the bytes.
 /// </para>
 /// </summary>
-public abstract partial class GnuAssembler
+public abstract partial class GnuAssembler : IExpandingAssembler
 {
-    /// <summary>One statement: a source line can hold several, separated by ';'. One that is not written on its line has where it is
-    /// in <see cref="From"/>, such as "macro wait, line 12".</summary>
-    private sealed record Statement(int Line, string Text, string? From = null)
-    {
-        /// <summary>The place alone, such as "line 12" or "delay.inc, line 3".</summary>
-        public string? Place => From?[(From.StartsWith("macro ", StringComparison.Ordinal) || '.' == From[0] ? From.IndexOf(", ", StringComparison.Ordinal) + 2 : 0)..];
-    }
-
     protected sealed class Section(int start, int end)
     {
         public readonly int Start = start;
@@ -98,8 +90,9 @@ public abstract partial class GnuAssembler
 
     private readonly GnuMemoryLayout layout;
     private readonly GnuLanguage language;
-    private readonly Func<string, string?>? readFile;
-    private List<Statement> statements = [];
+    private readonly GnuPreprocessor preprocessor;
+    private readonly AssemblyExpander expander;
+    private List<AssemblyStatement> statements = [];
 
     /// <summary>The symbols this pass has come to.</summary>
     private readonly HashSet<string> defined = new(StringComparer.Ordinal);
@@ -130,7 +123,9 @@ public abstract partial class GnuAssembler
     /// can be had.</param>
     private protected GnuAssembler(GnuMemoryLayout layout, GnuLanguage language, Func<string, string?>? readFile)
     {
-        (this.layout, this.language, this.readFile) = (layout, language, readFile);
+        (this.layout, this.language) = (layout, language);
+        preprocessor = new GnuPreprocessor(language, readFile, (line, text) => messages.Add(new AssemblerMessage(line, false, text)));
+        expander = new AssemblyExpander(this, readFile);
         bssStart = layout.DataStart;
     }
 
@@ -144,16 +139,41 @@ public abstract partial class GnuAssembler
     /// changing one another.</summary>
     protected bool OnlyGrows { get; private set; }
 
-    protected GnuSection Current { get; private set; }
-
-    protected int StatementIndex { get; private set; }
+    /// <summary>The number of statements before the one being assembled.</summary>
+    protected int StatementIndex => expander.Index;
 
     /// <summary>The source line being assembled.</summary>
-    protected int Line { get; private set; }
+    protected int Line => expander.Line;
 
     protected Section Here => sections[(int)Current];
 
     protected long Location => Here.Location;
+
+    // ------------------------------------------------------------------ what the expander uses
+
+    int IExpandingAssembler.Address => (int)Location;
+
+    int IExpandingAssembler.SectionNumber => (int)Current;
+
+    bool IExpandingAssembler.Ended => ended;
+
+    bool IExpandingAssembler.IsLastPass => Last;
+
+    void IExpandingAssembler.StartLine(int line) => linePlace[line] = ((int)Location, Current);
+
+    void IExpandingAssembler.DefineLabel(string name) => DefineLabel(name);
+
+    void IExpandingAssembler.AssembleStatement(string text) => AssembleStatement(text);
+
+    void IExpandingAssembler.Attempt(int line, Action assemble) => Attempt(line, assemble);
+
+    long IExpandingAssembler.Constant(string expression) => Constant(expression);
+
+    bool IExpandingAssembler.IsDefined(string symbol) => defined.Contains(symbol);
+
+    void IExpandingAssembler.Warn(string text) => Warn(text);
+
+    List<AssemblyStatement> IExpandingAssembler.Split(IEnumerable<AssemblyLine> lines) => SplitStatements(preprocessor.WithoutBlockComments(lines));
 
     // ------------------------------------------------------------------ what a processor's assembler gives
 
@@ -187,12 +207,9 @@ public abstract partial class GnuAssembler
     {
         if (Last)
         {
-            messages.Add(new AssemblerMessage(Line, true, text + Origin));
+            messages.Add(new AssemblerMessage(Line, true, text + expander.Origin));
         }
     }
-
-    /// <summary>Where the statement is written, for a message, when that is not on its line.</summary>
-    private string Origin => null == from ? "" : $" ({from})";
 
     /// <summary>A label's address as data holds it, where a processor marks some addresses.</summary>
     protected virtual long Marked(string label, long address) => address;
@@ -244,8 +261,7 @@ public abstract partial class GnuAssembler
     protected GnuAssemblyResult Run(string source)
     {
         string[] sourceLines = source.Replace("\r\n", "\n").Split('\n');
-        var lines = GnuPreprocessor.Process(sourceLines, language, readFile, (line, text) => messages.Add(new AssemblerMessage(line, false, text)));
-        statements = SplitStatements(lines);
+        statements = SplitStatements(preprocessor.Process(sourceLines));
         // Each pass knows the addresses of the one before, until they stay the same.
         for (int pass = 0; MostPasses > pass; ++pass)
         {
@@ -272,7 +288,7 @@ public abstract partial class GnuAssembler
         for (int i = 0; sourceLines.Length > i; ++i)
         {
             var (address, section) = linePlace.GetValueOrDefault(i + 1);
-            byte[] bytes = lineBytes.TryGetValue(i + 1, out var list) && !expandedLines.Contains(i + 1) ? [.. list] : [];
+            byte[] bytes = lineBytes.TryGetValue(i + 1, out var list) && !expander.IsExpanded(i + 1) ? [.. list] : [];
             listing.Add(new GnuListingLine(i + 1, address, bytes, sourceLines[i], section));
         }
         return new GnuAssemblyResult
@@ -282,8 +298,8 @@ public abstract partial class GnuAssembler
                 .Select(section => new IntelHexBlock(section.Start, [.. section.Bytes])).ToArray(),
             Messages = messages.Distinct().OrderBy(message => message.LineNumber).ToArray(),
             Listing = listing,
-            Expansions = rows.Where(row => 0 < row.Bytes.Count || row.HasLabel).Select(row => row.Finished).ToArray(),
-            MacroNames = macroNames,
+            Expansions = expander.Expansions.ToArray(),
+            MacroNames = expander.MacroNames,
             Literals = literals,
             Symbols = Symbols,
             Functions = globals.Where(IsCodeLabel).ToDictionary(name => name, name => Marked(name, Symbols[name])),
@@ -307,33 +323,7 @@ public abstract partial class GnuAssembler
         }).ToList();
     }
 
-    /// <summary>Removes the assembler's own comments and splits each line into statements at ';', outside strings and character
-    /// constants.</summary>
-    private List<Statement> SplitStatements(IEnumerable<GnuPreprocessor.Output> lines)
-    {
-        var split = new List<Statement>();
-        foreach (var (number, line, from) in lines)
-        {
-            int start = 0, i = 0;
-            // A macro's \@ is no comment, though @ starts one.
-            while (line.Length > i && (language.CommentStart != line[i] || (0 < i && '\\' == line[i - 1])))
-            {
-                if ('"' == line[i] || '\'' == line[i])
-                {
-                    i = GnuPreprocessor.QuotedEnd(line, i);
-                    continue;
-                }
-                if (';' == line[i])
-                {
-                    split.Add(new Statement(number, line[start..i], from));
-                    start = i + 1;
-                }
-                ++i;
-            }
-            split.Add(new Statement(number, line[start..i], from));
-        }
-        return split;
-    }
+    private List<AssemblyStatement> SplitStatements(IEnumerable<AssemblyLine> lines) => AssemblyText.SplitStatements(lines, language.CommentStart, ';');
 
     private void RunPass()
     {
@@ -342,7 +332,7 @@ public abstract partial class GnuAssembler
             new Section(layout.TextStart, layout.TextEnd) { Alignment = 2 }, new Section(layout.ReadOnlyStart, layout.ReadOnlyEnd),
             new Section(layout.DataStart, layout.DataEnd), new Section((int)bssStart, layout.DataEnd),
         ];
-        Current = GnuSection.Text;
+        history.Restart();
         ended = false;
         changed = false;
         defined.Clear();
@@ -350,19 +340,15 @@ public abstract partial class GnuAssembler
         localLabels = localLabelsNow;
         localLabelsNow = [];
         BeginPass();
-        BeginExpansion();
-        StatementIndex = -1;
         try
         {
-            AssembleAll(statements, 0);
+            expander.Run(statements);
         }
-        catch (TooLongException exception)
+        catch (ProgramTooLongException exception)
         {
             tooLong = true;
             if (Last) messages.Add(new AssemblerMessage(Line, false, exception.Message));
         }
-        ++StatementIndex;
-        (row, from) = (null, null);
         EndPass();
         foreach (var (number, places) in localLabelsNow)
         {
@@ -384,7 +370,7 @@ public abstract partial class GnuAssembler
         {
             if (Last)
             {
-                messages.Add(new AssemblerMessage(line, false, exception.Message + Origin));
+                messages.Add(new AssemblerMessage(line, false, exception.Message + expander.Origin));
             }
         }
     }
@@ -393,20 +379,19 @@ public abstract partial class GnuAssembler
 
     private void AssembleStatement(string text)
     {
-        int labelsEnd = LabelsLength(text);
-        DefineLabels(text[..labelsEnd]);
-        text = text[labelsEnd..];
+        foreach (string name in AssemblyText.Labels(text)) DefineLabel(name);
+        text = text[AssemblyText.LabelsLength(text)..];
         if (0 == text.Length)
         {
             return;
         }
-        int equals = AssignmentEquals(text);
+        int equals = AssemblyText.AssignmentEquals(text);
         if (0 < equals)
         {
             DefineSymbol(text[..equals].Trim(), text[(equals + 1)..], redefine: true);
             return;
         }
-        var (word, operands) = SplitWord(text);
+        var (word, operands) = AssemblyText.SplitWord(text);
         if (word.StartsWith('.'))
         {
             Directive(word, operands);
@@ -415,51 +400,6 @@ public abstract partial class GnuAssembler
         {
             Instruction(word, operands);
         }
-    }
-
-    /// <summary>The length of a label name at the start of <paramref name="text"/> followed by ':', or 0.</summary>
-    internal static int LabelLength(string text)
-    {
-        int i = 0;
-        if (0 < text.Length && char.IsAsciiDigit(text[0]))
-        {
-            while (text.Length > i && char.IsAsciiDigit(text[i]))
-            {
-                ++i;
-            }
-        }
-        else if (0 < text.Length && ExpressionEvaluator.IsSymbolStart(text[0]))
-        {
-            while (text.Length > i && ExpressionEvaluator.IsSymbolChar(text[i]))
-            {
-                ++i;
-            }
-        }
-        int nameEnd = i;
-        while (text.Length > i && ' ' == text[i])
-        {
-            ++i;
-        }
-        return 0 < nameEnd && text.Length > i && ':' == text[i] ? i : 0;
-    }
-
-    /// <summary>The position of '=' in "name = expression", or 0 if the statement is not an assignment.</summary>
-    internal static int AssignmentEquals(string text)
-    {
-        int i = 0;
-        if (0 == text.Length || !ExpressionEvaluator.IsSymbolStart(text[0]))
-        {
-            return 0;
-        }
-        while (text.Length > i && ExpressionEvaluator.IsSymbolChar(text[i]))
-        {
-            ++i;
-        }
-        while (text.Length > i && char.IsWhiteSpace(text[i]))
-        {
-            ++i;
-        }
-        return text.Length > i && '=' == text[i] && (text.Length <= i + 1 || '=' != text[i + 1]) ? i : 0;
     }
 
     private void DefineLabel(string name)
@@ -477,14 +417,14 @@ public abstract partial class GnuAssembler
         if (labels.TryGetValue(name, out var place))
         {
             throw new AssemblerException($"symbol \"{name}\" is already defined, on line {place.Line}" +
-                (true == from?.StartsWith("macro ", StringComparison.Ordinal) ? ": in a macro, end a label's name with \\@, or use a number, such as 1:" : ""));
+                (expander.IsInMacro ? ": in a macro, end a label's name with \\@, or use a number, such as 1:" : ""));
         }
         if (defined.Contains(name))
         {
             throw new AssemblerException($"symbol \"{name}\" is already defined");
         }
         labels[name] = (Current, Line);
-        if (null != row && null != from) row.HasLabel = true;
+        expander.NoteLabel();
         Set(name, Location, isAddress: true);
         LabelDefined(name);
     }
@@ -625,35 +565,6 @@ public abstract partial class GnuAssembler
         return value;
     }
 
-    /// <summary>Splits operands at commas that are outside parentheses, brackets, braces, strings, and character constants.</summary>
-    protected static List<string> SplitOperands(string operands)
-    {
-        var result = new List<string>();
-        if (0 == operands.Trim().Length)
-        {
-            return result;
-        }
-        int depth = 0, start = 0;
-        for (int i = 0; operands.Length > i;)
-        {
-            char c = operands[i];
-            if ('"' == c || '\'' == c)
-            {
-                i = GnuPreprocessor.QuotedEnd(operands, i);
-                continue;
-            }
-            depth += c is '(' or '[' or '{' ? 1 : c is ')' or ']' or '}' ? -1 : 0;
-            if (',' == c && 0 == depth)
-            {
-                result.Add(operands[start..i].Trim());
-                start = i + 1;
-            }
-            ++i;
-        }
-        result.Add(operands[start..].Trim());
-        return result;
-    }
-
     // ------------------------------------------------------------------ bytes
 
     protected void Emit(long value, int count)
@@ -673,7 +584,7 @@ public abstract partial class GnuAssembler
         }
         else if (Last)
         {
-            var line = row?.Bytes;
+            var line = expander.Row?.Bytes;
             if (null == line && !lineBytes.TryGetValue(Line, out line))
             {
                 lineBytes[Line] = line = [];
@@ -714,14 +625,14 @@ public abstract partial class GnuAssembler
     protected void EmitLiteral(long value, int count, string expression)
     {
         int address = (int)Location;
-        var before = row;
-        row = new Row(Line, address, Current, "", "");
+        var before = expander.Row;
+        var row = expander.Row = new ExpandedStatement(Line, address, (int)Current, "", "");
         Emit(value, count);
         if (Last)
         {
             literals.Add(new GnuLiteral(Line, address, [.. row.Bytes], expression));
         }
-        row = before;
+        expander.Row = before;
     }
 
     // ------------------------------------------------------------------ directives
@@ -733,7 +644,7 @@ public abstract partial class GnuAssembler
 
     private void Directive(string directive, string operands)
     {
-        var args = SplitOperands(operands);
+        var args = AssemblyText.SplitOperands(operands);
         switch (directive)
         {
             case ".byte":
@@ -797,7 +708,7 @@ public abstract partial class GnuAssembler
             case ".text":
             case ".data":
             case ".bss":
-                SwitchTo(".text" == directive ? GnuSection.Text : ".data" == directive ? GnuSection.Data : GnuSection.Bss);
+                history.SwitchTo(".text" == directive ? GnuSection.Text : ".data" == directive ? GnuSection.Data : GnuSection.Bss);
                 break;
             case ".comm":
             case ".lcomm":
@@ -814,7 +725,7 @@ public abstract partial class GnuAssembler
                 ended = true;
                 break;
             default:
-                if (!SectionOrMessage(directive, args, operands) && !ProcessorDirective(directive, args, operands) && !WithoutEffect.Contains(directive))
+                if (!history.Directive(directive, () => NamedSection(args)) && !expander.Directive(directive, args, operands) && !ProcessorDirective(directive, args, operands) && !WithoutEffect.Contains(directive))
                 {
                     throw new AssemblerException($"unknown directive {directive}");
                 }

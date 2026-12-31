@@ -130,37 +130,36 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
 
     private static readonly GnuDialect Dialect = new(AvrInstructionHelp.Docs.ContainsKey, CommentStart: ';');
 
+    public Func<string, string?>? ReadFile { get; set; }
+
     public AssembledProgram Assemble(string source)
     {
-        var result = Chip.Assemble(source);
+        var result = Chip.Assemble(source, ReadFile);
         var messagesOf = result.Errors.Select(message => new AssemblerMessage(message.Line, false, message.Text))
             .Concat(result.Warnings.Select(message => new AssemblerMessage(message.Line, true, message.Text)))
             .ToLookup(message => message.LineNumber);
-        var fieldsOf = GnuSourceLine.Split(result.Listing.Select(line => line.Source).ToArray(), Dialect);
-        var lines = new List<ProgramLine>(result.Listing.Count);
+        var dialect = Dialect with { Macros = result.MacroNames };
+        var fieldsOf = GnuSourceLine.Split(result.Listing.Select(line => line.Source).ToArray(), dialect);
         var lineOfAddress = new Dictionary<int, int>();
         var dataInCode = new Dictionary<int, int>();
-        for (int i = 0; result.Listing.Count > i; ++i)
+        ProgramLine LineOf(int number, string text, int address, byte[] bytes, AvrSection section, GnuSourceLine fields, AssemblerMessage[] messages)
         {
-            var listed = result.Listing[i];
-            var fields = fieldsOf[i];
-            var messages = messagesOf[listed.Line].ToArray();
-            bool instruction = null != fields.Mnemonic && AvrInstructionHelp.Docs.ContainsKey(fields.Mnemonic) && 0 < listed.Bytes.Length;
+            bool instruction = null != fields.Mnemonic && AvrInstructionHelp.Docs.ContainsKey(fields.Mnemonic) && 0 < bytes.Length;
             string? mnemonic = instruction ? fields.Mnemonic!.ToUpperInvariant() : null;
             if (instruction)
             {
-                lineOfAddress.TryAdd(listed.Address, listed.Line);
+                lineOfAddress.TryAdd(address, number);
             }
-            if (null == mnemonic && AvrSection.Text == listed.Section && null != fields.Mnemonic && IsDataDirective(fields.Mnemonic))
+            if (null == mnemonic && section is AvrSection.Text or AvrSection.ProgMem && null != fields.Mnemonic && IsDataDirective(fields.Mnemonic))
             {
-                for (int k = 0; listed.Bytes.Length > k; ++k) dataInCode.TryAdd(listed.Address + k, listed.Line);
+                for (int k = 0; bytes.Length > k; ++k) dataInCode.TryAdd(address + k, number);
             }
-            lines.Add(new ProgramLine
+            return new ProgramLine
             {
-                LineNumber = listed.Line,
-                Source = listed.Source,
-                Address = 0 < listed.Bytes.Length || null != fields.Label ? listed.Address : null,
-                Bytes = listed.Bytes,
+                LineNumber = number,
+                Source = text,
+                Address = 0 < bytes.Length || null != fields.Label ? address : null,
+                Bytes = bytes,
                 IsInstruction = instruction,
                 Label = fields.Label,
                 Mnemonic = fields.Mnemonic,
@@ -179,8 +178,12 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
                 Cycles = instruction ? AvrInstructionHelp.Docs[mnemonic!].LeastCycles : null,
                 Messages = messages,
                 Fields = fields.Fields(messages),
-            });
+            };
         }
+        var lines = result.Listing.Select((listed, i) =>
+            LineOf(listed.Line, listed.Source, listed.Address, listed.Bytes, listed.Section, fieldsOf[i], [.. messagesOf[listed.Line]])).ToList();
+        var expansions = result.Expansions.Select(expansion => LineOf(expansion.Line, expansion.Text, expansion.Address, [.. expansion.Bytes],
+            (AvrSection)expansion.Section, GnuSourceLine.Split([expansion.Text], dialect)[0], [])).ToList();
         var image = new Dictionary<int, byte>();
         foreach (var block in result.Blocks)
         {
@@ -193,8 +196,9 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
         return new AssembledProgram
         {
             Lines = lines,
+            Expansions = expansions,
             Symbols = result.Symbols.ToDictionary(symbol => symbol.Key, symbol => (int)(symbol.Value & 0x7F_FFFF)),
-            Variables = Variables(result, lines),
+            Variables = Variables(result, [.. lines, .. expansions]),
             DataSizes = result.Variables.GroupBy(variable => variable.Name).ToDictionary(group => group.Key, group => group.First().Size),
             Image = image,
             StartAddress = start,
@@ -261,7 +265,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
         var native = Native(program);
         return native.Variables.Where(variable => 0 < variable.Size).Select(variable => new MapBlock(variable.Address,
             variable.Address + variable.Size - 1, false, SramEnd >= variable.Address + variable.Size - 1,
-            program.Lines.FirstOrDefault(line => variable.Name == line.Label)?.LineNumber ?? 1, AvrSection.Data != variable.Section)).ToArray();
+            program.AllLines.FirstOrDefault(line => variable.Name == line.Label)?.LineNumber ?? 1, AvrSection.Data != variable.Section)).ToArray();
     }
 
     // ------------------------------------------------------------------ running
@@ -665,7 +669,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
 
     /// <summary>The mnemonic in the source, which can be another name of the opcode (LSL for ADD).</summary>
     private string? WrittenMnemonic(int address) =>
-        null != Program && Program.LineOfAddress.TryGetValue(address, out int number) ? Program.Line(number)?.Instruction : null;
+        Program?.LineHolding(address)?.Instruction;
 
     public StepExplanation? ExplainLastStep()
     {

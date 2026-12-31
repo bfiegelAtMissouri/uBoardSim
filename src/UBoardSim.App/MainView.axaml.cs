@@ -1163,7 +1163,7 @@ public partial class MainView : UserControl
             !name.EndsWith(".ihex", StringComparison.OrdinalIgnoreCase);
         if (assembly)
         {
-            var result = BoardKinds.Assemble(ProgramType(board), text);
+            var result = BoardKinds.Assemble(ProgramType(board), text, null == Path.GetDirectoryName(localPath) ? null : UBoardSim.Avr.IncludedFiles.In(Path.GetDirectoryName(localPath)!));
             foreach (var warning in result.Warnings)
             {
                 Message($"{name}: {warning}");

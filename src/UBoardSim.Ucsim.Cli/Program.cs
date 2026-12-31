@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using System.Text.Json;
+using UBoardSim.Avr;
 using UBoardSim.Hc11;
 using UBoardSim.Mc68hc11;
 using UBoardSim.Ucsim.Checking;

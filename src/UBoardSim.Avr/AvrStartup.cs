@@ -23,6 +23,9 @@ internal sealed class AvrStartup(AvrDeviceNames device, int flashBytes, AvrInstr
     /// <summary>The number of interrupt vectors, the reset vector included.</summary>
     public int Vectors { get; } = (int)Number(device, "_VECTORS_SIZE") / (LongJumps(flashBytes) ? 4 : 2);
 
+    /// <summary>The address after the vectors.</summary>
+    public int VectorsEnd => (int)Number(device, "_VECTORS_SIZE");
+
     private static bool LongJumps(int flashBytes) => 8 * 1024 < flashBytes;
 
     public static long Number(AvrDeviceNames device, string macro) =>
@@ -30,8 +33,9 @@ internal sealed class AvrStartup(AvrDeviceNames device, int flashBytes, AvrInstr
             .Evaluate(device.Macros[macro]);
 
     /// <summary>The start-up code, from address 0. <paramref name="vector"/> gives the address of the program's routine
-    /// for an interrupt vector, or null; the data addresses are without avr-ld's 0x800000.</summary>
-    public byte[] Code(int main, int exit, Func<int, int?> vector, int dataStart, int dataEnd, int dataLoad, int bssStart, int bssEnd)
+    /// for an interrupt vector, or null; the data addresses are without avr-ld's 0x800000. Room of
+    /// <paramref name="tablesLength"/> bytes is left after the vectors.</summary>
+    public byte[] Code(int main, int exit, Func<int, int?> vector, int dataStart, int dataEnd, int dataLoad, int bssStart, int bssEnd, int tablesLength)
     {
         bool large = 64 * 1024 < flashBytes;
         string jump = LongJumps(flashBytes) ? "jmp" : "rjmp", call = LongJumps(flashBytes) ? "call" : "rcall";
@@ -44,6 +48,7 @@ internal sealed class AvrStartup(AvrDeviceNames device, int flashBytes, AvrInstr
             if (vector(number) is int routine) Add($"{jump} {routine}");
             else Add($"{jump} bad_interrupt");
         }
+        Add($".space {tablesLength}");
         Add($"init: eor r1, r1");
         Add($"out 0x3f, r1");
         Add($"ldi r28, lo8({ramEnd})");
@@ -101,5 +106,5 @@ internal sealed class AvrStartup(AvrDeviceNames device, int flashBytes, AvrInstr
     }
 
     /// <summary>The start-up code's length, whatever the addresses in it.</summary>
-    public int Length => Code(0, 0, _ => null, 0, 0, 0, 0, 0).Length;
+    public int Length => Code(0, 0, _ => null, 0, 0, 0, 0, 0, 0).Length;
 }

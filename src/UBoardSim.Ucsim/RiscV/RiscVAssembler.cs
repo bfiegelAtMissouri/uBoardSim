@@ -295,7 +295,7 @@ public sealed class RiscVAssembler : GnuAssembler
         {
             throw new AssemblerException($"instruction at odd address 0x{Location:X}: put .balign 2 before it");
         }
-        var operands = SplitOperands(operandText);
+        var operands = AssemblyText.SplitOperands(operandText);
         if (mnemonic.StartsWith("c.", StringComparison.Ordinal))
         {
             Compressed(mnemonic, operands);

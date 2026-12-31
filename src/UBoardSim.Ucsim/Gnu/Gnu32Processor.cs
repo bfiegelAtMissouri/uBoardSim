@@ -120,7 +120,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         var lines = result.Listing.Select((listed, i) =>
             LineOf(listed.Line, listed.Source, listed.Address, listed.Bytes, listed.Section, fieldsOf[i], [.. messagesOf[listed.Line]])).ToList();
         var expansions = result.Expansions.Select(expansion =>
-            LineOf(expansion.Line, expansion.Source, expansion.Address, expansion.Bytes, expansion.Section, GnuSourceLine.Split([expansion.Source], dialect)[0], [])).ToList();
+            LineOf(expansion.Line, expansion.Text, expansion.Address, [.. expansion.Bytes], (GnuSection)expansion.Section, GnuSourceLine.Split([expansion.Text], dialect)[0], [])).ToList();
         var image = new Dictionary<int, byte>();
         foreach (var block in result.Blocks)
         {

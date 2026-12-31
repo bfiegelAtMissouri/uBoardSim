@@ -25,7 +25,7 @@ public sealed partial class AvrProcessor
     /// <summary>Whether a line of the source made the code at an address, if only as room.</summary>
     private bool IsOfSource(int address) =>
         Program!.LineOfAddress.ContainsKey(address) ||
-        Program.Lines.Any(line => null == line.Instruction && 0 < line.Bytes.Count && line.Address <= address && line.Address + line.Bytes.Count > address);
+        Program.AllLines.Any(line => null == line.Instruction && 0 < line.Bytes.Count && line.Address <= address && line.Address + line.Bytes.Count > address);
 
     protected override void CollectAccesses(List<(int Address, int Size, bool Write)> into)
     {

@@ -243,7 +243,32 @@ one. A macro is not a subroutine: its instructions are in the program once for e
 use a number such as `1:`, so that each use has a label of its own.
 
 To keep macros in a file of their own, save it in the folder of your program, and write `.include "mymacros.inc"`. Save the
-program first, so that uCSim knows the folder. This works on the RP2040 too, but not on the ATmega328P, nor in the browser.
+program first, so that uCSim knows the folder. The browser version of uCSim cannot read other files.
+
+Macros work the same on the ATmega328P and the RP2040. This ATmega328P program adds the same numbers, from a table in flash:
+
+```asm
+        .macro  addnext to                      ; to += the next byte at Z
+        lpm     r0, Z+
+        add     \to, r0
+        .endm
+
+        .section .bss
+sum:    .space  1
+        .section .progmem.data
+table:  .byte   22, 5, 40
+
+        .text
+        .global main
+main:   ldi     r30, lo8(table)
+        ldi     r31, hi8(table)
+        ldi     r16, 0
+        .rept   3
+        addnext r16
+        .endr
+        sts     sum, r16
+        ret
+```
 
 ## The cache
 

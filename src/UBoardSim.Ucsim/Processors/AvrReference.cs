@@ -13,10 +13,14 @@ public sealed class AvrReference : IInstructionReference
 
     private const string FlagNames = "ITHSVNZC";
 
+    private readonly DirectiveEntry[] directives;
+
     private AvrReference()
     {
         Instructions = AvrInstructionHelp.Docs.OrderBy(doc => doc.Key, StringComparer.Ordinal).Select(doc => new ReferenceItem(doc.Key, doc.Value.Name)).ToArray();
-        Directives = AvrInstructionHelp.Directives.Select(directive => new ReferenceItem(directive.Name, directive.Title)).ToArray();
+        directives = [.. AvrInstructionHelp.Directives.Select(directive => new DirectiveEntry(directive.Name, directive.Title, directive.Syntax, directive.Notes)),
+            .. GnuHelp.Directives(".macro", ".rept", ".if", ".include", ".end")];
+        Directives = directives.Select(directive => new ReferenceItem(directive.Name, directive.Title)).ToArray();
         Syntax = AvrInstructionHelp.Syntax.Select(topic => new ReferenceTopic(topic.Topic, topic.Text)).ToArray();
         AddressingModes = AvrInstructionHelp.AddressingModes.Select(mode => new ReferenceTopic($"{mode.Mode}   {mode.Example}", mode.Meaning)).ToArray();
     }
@@ -55,8 +59,7 @@ public sealed class AvrReference : IInstructionReference
     }
 
     public DirectiveEntry? Directive(string name) =>
-        AvrInstructionHelp.Directives.FirstOrDefault(directive => directive.Name.TrimStart('.', '#').Equals(name.TrimStart('.', '#'), StringComparison.OrdinalIgnoreCase)) is { } found
-            ? new DirectiveEntry(found.Name, found.Title, found.Syntax, found.Notes) : null;
+        directives.FirstOrDefault(directive => directive.Name.TrimStart('.', '#').Equals(name.TrimStart('.', '#'), StringComparison.OrdinalIgnoreCase));
 
     public string? Closest(string word)
     {

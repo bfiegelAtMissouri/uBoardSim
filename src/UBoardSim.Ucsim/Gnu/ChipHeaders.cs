@@ -65,7 +65,7 @@ internal sealed class ChipHeaders(string resource, string folder)
     /// <summary>The value of each expression in a header's names; null where it is not a number.</summary>
     public static List<long?> Values(GnuLanguage language, string file, IEnumerable<string> expressions)
     {
-        var lines = GnuPreprocessor.Process([$"#include \"{file}\"", .. expressions], language, null, (_, _) => { });
+        var lines = new GnuPreprocessor(language, null, (_, _) => { }).Process([$"#include \"{file}\"", .. expressions]);
         return lines.Skip(1).Select(line =>
         {
             try

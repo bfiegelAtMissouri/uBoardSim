@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Avr;
 using UBoardSim.Ucsim.Processors;
 
 namespace UBoardSim.Tests;
@@ -219,6 +220,7 @@ public class UcsimMacroTests
     [InlineData("main: nop\n .rept 2\n nop\n", "3: this .rept has no .endr")]
     [InlineData(" .macro a\n a\n a\n .endm\nmain: a\n", "6: macros, blocks, or files are nested more than 100 deep")]
     [InlineData("main: nop\n .rept 10000000\n nop\n .endr\n", "3: the program has more than 300,000 statements")]
+    [InlineData("main: nop\n .rept 10000000\n .rept 0\n .endr\n .endr\n", "3: the program has more than 300,000 statements")]
     [InlineData("main: nop\n .include \"bad.inc\"\n", "3: unknown instruction \"bogus\" (bad.inc, line 2)")]
     [InlineData("#include \"bad.h\"\nmain: nop\n", "2: missing expression (bad.h, line 1)")]
     [InlineData("main: nop\n .include \"no.inc\"\n", "3: no.inc is not in the folder of the program")]

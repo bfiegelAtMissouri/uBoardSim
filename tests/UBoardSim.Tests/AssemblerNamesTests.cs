@@ -26,7 +26,7 @@ public class AssemblerNamesTests
         Assert.Equal("Line 2: this #if has no #endif", Error("  nop\n#ifdef X\n  nop\n"));
         Assert.Equal("Line 1: #else without #if", Error("#else\n"));
         Assert.Equal("Line 3: #error wrong chip", Error("#ifndef __AVR_ATmega2560__\n  nop\n#error wrong chip\n#endif\n"));
-        Assert.StartsWith("Line 1: #include \"delay.S\" is not supported", Error("#include \"delay.S\"\n"));
+        Assert.StartsWith("Line 1: delay.S cannot be included: it is looked for in the folder of the program", Error("#include \"delay.S\"\n"));
     }
 
     [Fact(DisplayName = "Assembler names: another line that starts with # stays a comment, and lines keep their numbers after a continued #define")]

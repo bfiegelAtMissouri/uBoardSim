@@ -88,7 +88,7 @@ chip at 125 MHz; it needs no boot ROM.
 
 ### Macros and included files
 
-The assemblers of the ESP32-C3 and the RP2040 take the GNU assembler's directives for these:
+The assemblers of the ATmega328P, the ESP32-C3, and the RP2040 take the GNU assembler's directives for these:
 
 - **Macros**: `.macro name first, second=5, third:req, rest:vararg` to `.endm`, with `\first` for a value, `\@` for the number of the
   macro's use, `\()` to end a name, `.exitm`, and `.purgem`. Values are separated by commas or spaces, and can be given by name
@@ -99,8 +99,9 @@ The assemblers of the ESP32-C3 and the RP2040 take the GNU assembler's directive
 - **Files**: `.include "delay.inc"`, and `#include "own.h"` for a file with `#define`s, from the folder of the program's file or a
   folder in it. The program has to be saved, or opened from a file, first. The browser version cannot read other files, and the exercise checker's batch
   takes programs of one file.
-- **Sections**: besides `.text`, `.rodata`, `.data`, and `.bss`, a name of the program's own with its flags: `"ax"` is code, `"a"`
-  constants, and `"aw"` variables (with `@nobits`, those without values). `.pushsection`, `.popsection`, and `.previous` go between them.
+- **Sections**, for the ESP32-C3 and the RP2040: besides `.text`, `.rodata`, `.data`, and `.bss`, a name of the program's own with its flags: `"ax"` is code, `"a"`
+  constants, and `"aw"` variables (with `@nobits`, those without values). The ATmega328P's names begin
+  with `.text`, `.data`, `.bss`, `.noinit`, or `.progmem` (tables in flash). `.pushsection`, `.popsection`, and `.previous` go between them on each processor.
 
 The List View shows each instruction that a macro, a repeat, or a file puts in the program below the line that uses it, with +
 before it; Step goes through them, and each takes a breakpoint. A message names the line that uses the macro, and the macro's own line after it.

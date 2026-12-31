@@ -2,7 +2,7 @@
 
 ## Assembler
 
-`AvrAssembler.Assemble` assembles one source file in GNU as syntax, for the ATmega328P or for a chip given as an
+`AvrAssembler.Assemble` assembles a program in GNU as syntax, for the ATmega328P or for a chip given as an
 `AvrChipConfig` (its flash size and its instructions), and returns the bytes, an
 Intel HEX file, a listing (each line's address and bytes), the symbols, and the errors and warnings with their line
 numbers. Labels are flash byte addresses starting at 0, as avr-ld places `.text`.
@@ -25,8 +25,12 @@ What it accepts, as GNU as does:
   current address in a data directive.
 - Directives: `.org` (forward only; pads with 0 or the fill value), `.byte`, `.word`/`.short`/`.2byte`,
   `.long`/`.int`/`.4byte`, `.ascii`, `.asciz`/`.string`, `.space`/`.skip`, `.align`/`.p2align`, `.balign`,
-  `.equ`/`.set`/`=`, `.equiv`, `.text`, `.data`, `.section` (`.text`, `.data`, `.bss`, and `.noinit`), `.comm`, `.lcomm`,
+  `.equ`/`.set`/`=`, `.equiv`, `.text`, `.data`, `.section` (`.text`, `.data`, `.bss`, `.noinit`, and `.progmem.data`), `.pushsection`,
+  `.popsection`, `.previous`, `.comm`, `.lcomm`,
   `.global`, `.end`, and, with no effect, `.extern`, `.type`, `.size`, `.func`, `.endfunc`, `.file`, and `.ident`.
+- [Macros, repeats, conditions, and included files](ucsim.md#macros-and-included-files). A file is looked for in the folder of the
+  program's own file, in uBoardSim too. `AssemblyResult.Expansions` lists what they put in the program (`AssemblyExpander`).
+- Tables in flash: `.section .progmem.data`, which goes between the interrupt vectors and the start-up code, as avr-ld has it.
 - Variables in SRAM: `.data` (with values), `.section .bss`, `.section .noinit`, `.comm`, and `.lcomm`, at the addresses
   avr-ld gives them. `AssemblyResult.Variables` lists them.
 - A program with `.global main` gets what avr-gcc links around it, byte for byte (`AvrStartup`): the interrupt vectors,
@@ -46,9 +50,9 @@ Where it differs from avr-as 2.26:
   ATmega2560 has ELPM, EIJMP, and EICALL; and no simulated chip has DES, XCH, LAC, LAS, or LAT. The app assembles for
   the board's or bare chip's microcontroller.
 - It accepts the byte-select functions in data directives (`.byte lo8(x)`), which avr-as 2.26 does not.
-- One file only: no other `#include` and no `.include`, and no `.macro` or `.if`; no sections of other
-  names, among them `.eeprom` and `.progmem.data`. An `#if`'s
-  expression has GNU as's operator precedence, not C's, and `#` before a macro's parameter does not make a string.
+- The only headers it has are `<avr/io.h>`, `<avr/interrupt.h>`, and `<avr/sfr_defs.h>`. It has no `.altmacro` and no sections of other names,
+  among them `.eeprom` and `.rodata`. Lines of `.text.fast` and `.text` stay in their order, where avr-ld puts each section's
+  together. An `.if` can compare the distance between two labels where avr-as finds it not constant. An `#if`'s expression has GNU as's operator precedence, not C's, and `#` before a macro's parameter does not make a string.
 
 It warns, as avr-as does, when LD, ST, or LPM uses half of the pointer register pair as the data register with
 post-increment or pre-decrement, which the AVR Instruction Set Manual says is undefined.

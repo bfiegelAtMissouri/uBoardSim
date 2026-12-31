@@ -395,7 +395,7 @@ public sealed class ArmAssembler : GnuAssembler
             unified = true;
         }
         string name = mnemonic.EndsWith(".n", StringComparison.Ordinal) ? mnemonic[..^2] : mnemonic;
-        Encode(name, SplitOperands(operandText));
+        Encode(name, AssemblyText.SplitOperands(operandText));
     }
 
     private void Encode(string name, List<string> operands)
@@ -767,7 +767,7 @@ public sealed class ArmAssembler : GnuAssembler
         {
             throw new AssemblerException(place.EndsWith('!') ? "the Cortex-M0+ does not change the address register in a load or store: add to it with adds" : $"\"{place}\" is not complete: write it as [r1, #4]");
         }
-        var parts = SplitOperands(place[1..^1]);
+        var parts = AssemblyText.SplitOperands(place[1..^1]);
         if (parts.Count is < 1 or > 2)
         {
             throw new AssemblerException(3 == parts.Count ? "the Cortex-M0+ does not shift an offset: shift it first with lsls" : $"\"{place}\" is not an address: write it as [r1, #4]");

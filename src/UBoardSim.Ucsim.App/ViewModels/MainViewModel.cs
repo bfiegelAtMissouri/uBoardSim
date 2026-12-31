@@ -5,6 +5,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using UBoardSim.Avr;
 using UBoardSim.Mc68hc11;
 using UBoardSim.Ucsim;
 using UBoardSim.Ucsim.Processors;

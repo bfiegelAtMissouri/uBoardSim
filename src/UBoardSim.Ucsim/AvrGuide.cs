@@ -45,6 +45,19 @@ public static class AvrGuide
             "and .global __do_clear_bss makes it clear .bss. Without the first, the assembler warns: SRAM would not have the values.\n" +
             "lds r24, count reads a byte and sts count, r24 writes it. A word has its low byte first: total and total+1."),
 
+        new("Macros and included files",
+            "A macro is a group of instructions with a name:\n" +
+            "        .macro  wait count\n" +
+            "        ldi     r18, \\count\n" +
+            "1:      dec     r18\n" +
+            "        brne    1b\n" +
+            "        .endm\n" +
+            "        wait    100\n" +
+            "Each use puts its instructions in the program again, with the values in place of \\count; the List View shows them with + before " +
+            "them, and Step goes through them. A label in a macro ends in \\@, which differs at each use, or is a number, such as 1:.\n" +
+            ".rept 4 to .endr repeats lines, and .if to .endif assembles them on a condition. .include \"macros.inc\" brings in a file " +
+            "from the folder of your program, which has to be saved first. The names of <avr/io.h> are not replaced in it: a file that uses them needs #include \"macros.inc\" instead."),
+
         new("Ports and other I/O registers",
             "in and out reach the first 64 I/O registers, by their I/O address: out _SFR_IO_ADDR(PORTB), r16. sbi and cbi set " +
             "and clear one bit of the first 32: sbi _SFR_IO_ADDR(DDRB), DDB5. The other registers, such as TCCR1B and TIMSK0, " +

@@ -166,7 +166,7 @@ public static class AvrInstructionHelp
         new(".global", "Makes a label known outside", ".global main", "With .global main the program starts at main, after the start-up code that sets the stack pointer. An interrupt routine runs only when its label, such as TIMER0_OVF_vect, is .global."),
         new(".text", "Instructions follow", ".text", "The program's code, in flash. A program starts in .text."),
         new(".data", "Variables with values follow", ".data", "Variables in SRAM that start with a value. The values are copied from flash only when the program also has .global __do_copy_data."),
-        new(".section", "Another section follows", ".section .bss", ".section .bss holds variables in SRAM without values. .global __do_clear_bss clears them at the start; without it they hold anything on a real chip."),
+        new(".section", "Another section follows", ".section .bss", ".section .bss holds variables in SRAM without values. .global __do_clear_bss clears them at the start; without it they hold anything on a real chip. .section .progmem.data holds tables in flash, which lpm reads."),
         new(".byte", "Bytes", "count: .byte 5", "One byte for each value: table: .byte 1, 2, 3."),
         new(".word", "16-bit words", "total: .word 1000", "Two bytes for each value, the low byte first."),
         new(".ascii", "Text", ".ascii \"hello\"", ".asciz adds a 0 at the end."),

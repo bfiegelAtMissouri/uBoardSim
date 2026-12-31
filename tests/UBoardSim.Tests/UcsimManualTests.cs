@@ -82,7 +82,7 @@ public class UcsimManualTests
     public void OtherProcessors()
     {
         var programs = Blocks("ucsim-gnu.md", "asm");
-        Assert.Equal(8, programs.Length);
+        Assert.Equal(9, programs.Length);
         Assert.Equal(67, Variable(Run("avr", programs[0]), "sum"));
         Assert.Equal(67, Variable(Run("rv32imc", programs[1]), "sum"));
         Assert.Equal(67, Variable(Run("cortex-m0plus", programs[2]), "sum"));
@@ -100,6 +100,7 @@ public class UcsimManualTests
         }
 
         Assert.Equal(67, Variable(Run("rv32imc", programs[7]), "sum"));
+        Assert.Equal(67, Variable(Run("avr", programs[8]), "sum"));
     }
 
     [Fact(DisplayName = "Manual: the exercise page's file checks the 68HC11 page's first program, and all its checks pass")]
