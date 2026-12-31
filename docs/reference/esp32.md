@@ -304,7 +304,8 @@ ESP32-C3 Technical Reference Manual (version 1.4) and ESP-IDF's register headers
   no PSRAM. The peripherals take 32-bit writes; an 8 or 16-bit write is ignored except at a UART FIFO, as on the XIAO
   ESP32C3, and reads of any width return the register's bytes. The Permission Control module is not modeled.
 - Timing: instructions, cache misses, and accesses to peripherals take the cycles measured on a XIAO ESP32C3
-  (`RiscVTiming.Esp32C3`, `Esp32C3Timing`, tools/measurements/c3_cycles). The 16 KB cache reads a line from the flash over the
+  (`RiscVTiming.Esp32C3`, `Esp32C3Timing`, tools/measurements/c3_cycles). Code in the RTC fast memory waits for it, a 32-bit word every 2 cycles, and
+  loads and stores there take 1 and 2 cycles more than in SRAM (`RtcMemoryPort`). The 16 KB cache reads a line from the flash over the
   clocks that SPI0's settings give, and the core goes on when the word it needs has come. The CPU clock is the one
   the program selects (80 or 160 MHz from the PLL, or the 40 MHz crystal or 17.5 MHz fast RC oscillator divided by
   SYSCLK_CONF's divider), in turns of 64 steps. Time is kept in ticks of a 160 MHz reference clock; the APB clock is 80

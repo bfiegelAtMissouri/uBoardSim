@@ -26,8 +26,9 @@ public abstract partial class GnuAssembler
             throw new AssemblerException(".section needs a name: .text, .rodata, .data, .bss, or one of your own with flags, such as .section .tables, \"a\"");
         }
         if (SectionNamed(name) is { } known) return known;
+        bool isRtc = name.StartsWith(".rtc", StringComparison.Ordinal);
         bool isRamCode = name.StartsWith(".iram", StringComparison.Ordinal);
-        if ((isRamCode && 0 == layout.RamTextStart) || name.StartsWith(".rtc", StringComparison.Ordinal))
+        if ((isRamCode && 0 == layout.RamTextStart) || (isRtc && 0 == layout.RtcStart))
         {
             throw new AssemblerException($"section {name} is not supported: uCSim puts code in flash (.text) and variables in SRAM (.data and .bss)");
         }
@@ -39,11 +40,23 @@ public abstract partial class GnuAssembler
             return flags.Contains('a') ? GnuSection.RamText
                 : throw new AssemblerException($"section {name} needs flags, or the chip does not get it: .section {name}, \"ax\"");
         }
+        if (isRtc) return RtcSection(name, flags);
         if (!flags.Contains('a'))
         {
             throw new AssemblerException($"section {name} needs flags, or the chip does not get it: .section {name}, \"a\" for constants, \"aw\" for variables, or \"ax\" for code");
         }
         return flags.Contains('x') ? GnuSection.Text : !flags.Contains('w') ? GnuSection.ReadOnly
             : args.Skip(2).Any(arg => arg.EndsWith("nobits", StringComparison.Ordinal)) ? GnuSection.Bss : GnuSection.Data;
+    }
+
+    /// <summary>The part of RTC memory for a section by its name.</summary>
+    private static GnuSection RtcSection(string name, string flags)
+    {
+        bool Is(string known) => known == name || name.StartsWith(known + ".", StringComparison.Ordinal);
+        var (section, needed) = Is(".rtc.text") ? (GnuSection.RtcText, "ax") : Is(".rtc.data") ? (GnuSection.RtcData, "aw")
+            : Is(".rtc.rodata") ? (GnuSection.RtcData, "a") : Is(".rtc.bss") ? (GnuSection.RtcBss, "aw")
+            : throw new AssemblerException($"section {name} is not supported: RTC memory's are .rtc.text for code, .rtc.data and .rtc.rodata for values, and .rtc.bss for variables that start at 0");
+        return flags.Contains('a') ? section
+            : throw new AssemblerException($"section {name} needs flags, or the chip does not get it: .section {name}, \"{needed}\"");
     }
 }

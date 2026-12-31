@@ -78,11 +78,11 @@ public class UcsimManualTests
         Assert.Equal(0, Variable(Run("hc11", programs[6]), "RESULT"));
     }
 
-    [Fact(DisplayName = "Manual: the other processors' page adds a table on each, makes 1 kHz on PD6, sends a greeting, sets GPIO15 and GPIO10 high, and adds with a macro")]
+    [Fact(DisplayName = "Manual: the other processors' page adds a table on each, makes 1 kHz on PD6, sends a greeting, sets GPIO15 and GPIO10 high, adds with a macro, and counts its starts through deep sleep")]
     public void OtherProcessors()
     {
         var programs = Blocks("ucsim-gnu.md", "asm");
-        Assert.Equal(10, programs.Length);
+        Assert.Equal(11, programs.Length);
         Assert.Equal(67, Variable(Run("avr", programs[0]), "sum"));
         Assert.Equal(67, Variable(Run("rv32imc", programs[1]), "sum"));
         Assert.Equal(67, Variable(Run("cortex-m0plus", programs[2]), "sum"));
@@ -102,6 +102,8 @@ public class UcsimManualTests
         Assert.Equal(67, Variable(Run("rv32imc", programs[7]), "sum"));
         Assert.Equal(67, Variable(Run("avr", programs[8]), "sum"));
         Assert.Equal(67, Variable(Run("rv32imc", programs[9]), "sum"));
+        var slept = Run("rv32imc", programs[10]);
+        Assert.Equal((3, 1), (Variable(slept, "starts"), Variable(slept, "fresh")));
     }
 
     [Fact(DisplayName = "Manual: the exercise page's file checks the 68HC11 page's first program, and all its checks pass")]

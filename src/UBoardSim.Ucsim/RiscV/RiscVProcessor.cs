@@ -43,8 +43,9 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     private const uint Epilogue = (uint)ProgramStart;
     private const ushort EndlessLoop = 0xA001; // c.j to itself
 
-    /// <summary>mtvec before the program sets it: a trap to there is one the program does not handle.</summary>
-    private const uint UnsetTrapTable = (uint)RtcStart;
+    /// <summary>mtvec before the program sets it, in the ROM, where no program's table can be: a trap to there is one the program does not
+    /// handle.</summary>
+    private const uint UnsetTrapTable = Esp32C3Bus.IromLow;
     private const uint TrapTableSize = 4 * 32;
 
     private const int PcIndex = 32, StackPointerNumber = 2;
@@ -61,9 +62,9 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     private const int SramCodeStart = (int)Esp32C3Bus.IramHigh - (SramEnd - SramStart);
 
     /// <summary>The program after the hidden loop, the constants on flash pages of their own (one MMU table maps both
-    /// windows), and the code in SRAM and the variables from the start of SRAM.</summary>
+    /// windows), the code in SRAM and the variables from the start of SRAM, and what is in RTC memory from its start.</summary>
     internal static readonly GnuMemoryLayout Layout = new(ProgramStart + 0x20, ProgramStart + ProgramSize - 1,
-        ConstantsStart, ConstantsStart + ConstantsSize - 1, SramStart, SramEnd - 1, SramCodeStart);
+        ConstantsStart, ConstantsStart + ConstantsSize - 1, SramStart, SramEnd - 1, SramCodeStart, RtcStart, RtcStart + RtcSize - 1);
 
     public static ProcessorInfo Description { get; } = new(Id, "ESP32-C3 (RISC-V)", "RV32IMC CPU",
         "The 32-bit RISC-V core (RV32IMC) of the ESP32-C3.", Available: true);
@@ -204,7 +205,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
         new(SramStart, SramEnd - 1, MapRegionKind.Ram, "SRAM", "384 KB: code from .iram1 and then variables from the start, and the stack from the end down."),
         new((int)Esp32C3Bus.IramLow, (int)Esp32C3Bus.IramHigh - 1, MapRegionKind.Ram, "SRAM, as code", "16 KB more, and the same 384 KB from 0x40380000, where the code from .iram1 runs. A program can run code that it writes there too."),
         new(ProgramStart, ProgramStart + ProgramSize - 1, MapRegionKind.Ram, "Flash, as code", "The program (.text)."),
-        new(RtcStart, RtcStart + RtcSize - 1, MapRegionKind.Ram, "RTC memory", "8 KB that keep their values in deep sleep."),
+        new(RtcStart, RtcStart + RtcSize - 1, MapRegionKind.Ram, "RTC memory", "8 KB that keep their values in deep sleep: code from .rtc.text, and then variables from .rtc.data and .rtc.bss."),
         new((int)Esp32C3Peripherals.Base, (int)Esp32C3Peripherals.End - 1, MapRegionKind.Registers, "I/O registers", "The pins, timers, serial ports, and other peripherals. They take whole words."),
     ];
 
@@ -239,7 +240,8 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     /// <summary>The chip as ESP-IDF's start-up code leaves it for the program: its registers as read after it on a program that
     /// ESP-IDF built, .data's values in SRAM, .bss cleared, and the CPU at the program's first instruction. Interrupts are off,
     /// and no trap table is set.</summary>
-    private void StartUp()
+    /// <param name="wakes">Whether the chip wakes from deep sleep, where its RTC memory kept its values.</param>
+    private void StartUp(bool wakes = false)
     {
         var bus = chip.Bus;
         for (int page = 0; 2 * ProgramSize / PageSize > page; ++page)
@@ -257,7 +259,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
             bus.Write32(address, value);
         }
         ((IRiscVDebugTarget)chip).DisableWatchdogs();
-        StartVariables();
+        StartVariables(wakes);
         Core.CustomCsrs = new Esp32C3CoreCsrs(() => Core.Cycles - idleCycles);
         Core.TryWriteCsr(CycleEvents, 1);
         Core.TryWriteCsr(CycleControl, 1);
@@ -416,7 +418,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     protected override StepResult RunOne()
     {
         uint address = Core.Pc;
-        bool waits = Waits, interrupted = !waits && Core.InterruptPending;
+        bool sleeps = Sleeping, waits = Waits, interrupted = !waits && Core.InterruptPending;
         ranInstruction = !waits && !interrupted;
         Accesses.Clear();
         Cache.Begin();
@@ -473,13 +475,15 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
         if (Devices.Rtc.ResetRequest is uint cause)
         {
             chip.Reset(cause);
-            StartUp();
+            StartUp(RtcControl.ResetDeepSleep == cause);
             StartFollowing();
             ranInstruction = false;
             Connect();
             NotePins(0);
+            return new StepResult(!interrupted && !waits, false);
         }
-        return new StepResult(!interrupted && !waits, !trapped && AtRest(address, waits));
+        // A program goes on when it wakes.
+        return new StepResult(!interrupted && !waits, !trapped && !sleeps && AtRest(address, waits));
     }
 
     private uint TrapTable => Csr(RiscVCpu.Mtvec) & ~3u;

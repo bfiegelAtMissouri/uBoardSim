@@ -133,4 +133,56 @@ public class Esp32C3TimingTests
         var chip = Chip(true);
         Assert.Equal(cycles, (Run(chip, address, 0, program) - Run(chip, Data, 0, Lw(T0, A0))) / 32.0, Math.Max(0.5, 0.05 * cycles));
     }
+
+    private const uint RtcCode = 0x5000_0000, RtcData = 0x5000_1F00;
+
+    /// <summary>Code of tools/measurements/c3_cycles/RtcTimes, by the names in its printout, in halfwords.</summary>
+    private static ushort[] Repeated(string name)
+    {
+        static ushort[] Wide(params uint[] words) => [.. words.SelectMany(word => new[] { (ushort)word, (ushort)(word >> 16) })];
+        const ushort narrowNop = 0x0001, narrowJump = 0xA009, narrowLoad = 0x4118; // c.j to the next instruction, and c.lw a4,0(a0)
+        const uint jump = 0x0040_006F, jumpOver = 0x0100_006F, taken = 0x0000_0263, notTaken = 0x0000_1263, store = 0x0055_2023;
+        return name switch
+        {
+            "Nop2" => [narrowNop], "Nop4" => Wide(Nop), "Mixed" => [narrowNop, .. Wide(Nop)], "Jump2" => [narrowJump], "Jump4" => Wide(jump),
+            "JumpOver" => Wide(jumpOver, Nop, Nop, Nop), "JumpTo2" => [.. Wide(jump), narrowNop, narrowNop], "Taken" => Wide(taken), "NotTaken" => Wide(notTaken),
+            "Load" => Wide(Lw(T0, A0)), "LoadC" => [narrowLoad], "LoadUse" => Wide(Lw(T0, A0), Add(T1, T0, T0)), "LoadNops" => Wide(Lw(T0, A0), Nop, Nop, Nop),
+            "Store" => Wide(store), "StoreNops" => Wide(store, Nop, Nop, Nop), "StoreLoad" => Wide(store, Lw(T1, A0)), "Multiply" => Wide(MulDiv(0, T0, T1, T2)),
+            _ => [],
+        };
+    }
+
+    [Fact(DisplayName = "ESP32-C3 RTC memory: code and data there take a XIAO's cycles, within one for each time around where both are there, and a half elsewhere")]
+    public void RtcMemory()
+    {
+        string file = Path.Combine(Path.GetDirectoryName(SourcePath())!, "..", "..", "tools", "measurements", "c3_cycles", "measured_rtc_xiao_esp32c3.txt");
+        var wrong = new List<string>();
+        int compared = 0;
+        foreach (string line in File.ReadLines(file).Where(line => line.Contains(" for ") && Repeated(line.Split(' ')[0]).Length > 0))
+        {
+            string name = line.Split(' ')[0];
+            ushort[] body = Repeated(name);
+            int[] numbers = [.. line.Split(' ').Skip(2).Select(text => int.Parse(text.TrimEnd(':'), System.Globalization.CultureInfo.InvariantCulture))];
+            for (int k = 0; 8 > k; ++k)
+            {
+                bool rtc = 4 > k, rtcData = 0 == (k & 1);
+                uint start = (rtc ? RtcCode : Iram) + (0 != (k & 2) ? 2u : 0);
+                var chip = Chip(true);
+                byte[] code = [.. Enumerable.Repeat(body, numbers[0]).SelectMany(halves => halves).SelectMany(BitConverter.GetBytes)];
+                chip.Bus.Load(start, code);
+                chip.Core.InvalidateCode();
+                chip.Core.SetX(A0, rtcData ? RtcData : Data);
+                chip.Core.Pc = start;
+                ulong before = chip.Core.Cycles;
+                while (start + (uint)code.Length > chip.Core.Pc) chip.Core.Step();
+                double simulated = (chip.Core.Cycles - before) / (double)numbers[0], real = (numbers[1 + k] - 1) / (double)numbers[0];
+                ++compared;
+                if (Math.Abs(simulated - real) > (rtc && rtcData ? 1.2 : 0.5)) wrong.Add($"{name} {k}: {simulated:F2}, not {real:F2}");
+            }
+        }
+        Assert.Equal(17 * 8, compared);
+        Assert.True(0 == wrong.Count, string.Join('\n', wrong));
+    }
+
+    private static string SourcePath([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
 }

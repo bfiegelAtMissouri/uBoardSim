@@ -71,7 +71,7 @@ public static class RiscVGuide
             "        .endm\n" +
             "        wait    100\n" +
             "Each use puts its instructions in the program again, with the values in place of \\count; the List View shows them with + before " +
-            "them, and Step goes through them. A label in a macro ends in \\@, which differs at each use, or is a number, such as 1:.\n" +
+            "them, and Step goes through them. A label in a macro ends in \\@, which differs at each use, or is a number, such as 1:. After .altmacro, LOCAL names such labels: LOCAL top.\n" +
             ".rept 4 to .endr repeats lines, and .if to .endif assembles them on a condition. .include \"macros.inc\" brings in a file " +
             "from the folder of your program, which has to be saved first."),
 
@@ -166,8 +166,8 @@ public static class RiscVGuide
         new("Registers, variables, memory, and the stack",
             "Values can be typed over in the CPU panel, Variable Watch, and Memory (double-click a byte). Base shows them in hex, decimal, or " +
             "binary; 0x in front of a number means hex in any base.\n" +
-            "The Memory panel shows one of four memories: Data (SRAM, from 0x3FC80000), Program (flash, from 0x42000000), Constants " +
-            "(flash, from 0x3C100000), and RTC memory (from 0x50000000). Faded bytes were never written.\n" +
+            "The Memory panel shows one of five memories: Data (SRAM, from 0x3FC80000), Program (flash, from 0x42000000), Constants " +
+            "(flash, from 0x3C100000), RTC memory (from 0x50000000), and Code (SRAM at its addresses for code, from 0x40380000). Faded bytes were never written.\n" +
             "The stack starts at the end of SRAM, 0x3FCE0000, and grows down. sp points at the last word put on it."),
 
         new("Cycles and timing",
@@ -195,6 +195,15 @@ public static class RiscVGuide
             "The start-up code copies it there before main, and the variables come after it. The Cache panel counts no reads while it runs, but its " +
             "constants in .rodata are still in flash. Call it with call: jal and j do not reach from flash to SRAM. ESP-IDF's IRAM_ATTR does the same " +
             "for a C function, such as an interrupt routine that must never wait for flash."),
+
+        new("RTC memory and deep sleep",
+            "In deep sleep the chip turns off SRAM, and when it wakes, the program starts again at main. The 8 KB of RTC memory keep their values:\n" +
+            "        .section .rtc.data, \"aw\"\n" +
+            "starts: .word   0\n" +
+            "        .text\n" +
+            "A program that adds 1 to starts each time counts how often it woke. .rtc.bss is for variables that start at 0, and .rtc.text, with \"ax\", for code. " +
+            "The memory gives 4 bytes every 2 cycles, so most code runs slower there than in SRAM. " +
+            "soc/rtc_cntl_reg.h has the names of the registers that set the alarm and start the sleep; the manual has a whole program. In ESP-IDF, RTC_DATA_ATTR puts a C variable there."),
 
         new("Number Converter",
             "The Number Converter panel shows a number in every form: hex, unsigned decimal, signed decimal, binary, and the ASCII " +

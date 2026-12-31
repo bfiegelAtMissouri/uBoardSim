@@ -1551,10 +1551,10 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   which the simulator implements over `CoreExecutionControl`). The toolbar's processor selector lists the 68HC11, the
   ATmega328P (`AvrProcessor`), the ESP32-C3 (`RiscVProcessor`), and the RP2040 (`ArmProcessor`), the last three over
   uBoardSim's chips; the window follows the chosen processor. What is missing: for the 68HC11, the SPI as a slave, the COP timer
-  (CONFIG has it off), EEPROM programming, the full-output handshake's three-state variation, and the wired-OR modes. The assemblers in GNU as syntax have
-  no `.altmacro`. The ATmega328P's takes sections named after `.text`, `.data`, `.bss`, `.noinit`, and `.progmem` only (no `.eeprom` or `.rodata`), and puts those
+  (CONFIG has it off), EEPROM programming, the full-output handshake's three-state variation, and the wired-OR modes. The ATmega328P's assembler takes sections named after `.text`, `.data`, `.bss`, `.noinit`, and `.progmem` only (no `.eeprom` or `.rodata`), and puts those
   of one kind together in the order of their lines, where avr-ld keeps each name's lines together. The RISC-V assembler
-  puts `.iram1` in SRAM; the Cortex-M0+'s puts no code there. Both place a section of the program's own by its flags, beside `.text`, `.rodata`, `.data`, or `.bss`. The
+  puts `.iram1` in SRAM and `.rtc.text`, `.rtc.data`, `.rtc.rodata`, and `.rtc.bss` in RTC memory (no `.rtc_noinit`); a program wakes from deep sleep
+  at once, without the time of the ROM and the bootloader. The Cortex-M0+'s puts no code there. Both place a section of the program's own by its flags, beside `.text`, `.rodata`, `.data`, or `.bss`. The
   caches start empty, where a real chip's still have lines of the start-up code. For the ESP32-C3 the I/O Registers panel does not list the DMA controller, I2S, CAN, the cryptographic blocks, or ADC2. For the RP2040 only core 0 runs, and the boot ROM's contents
   are absent (a program that reads them stops with a message). The Serial Port panel shows UART0 only for it, and the I/O
   Registers panel does not list DMA's channels 4 to 11, USB, or the real-time clock. PWM's interrupt is seen up to 16 cycles late, and
@@ -1810,7 +1810,8 @@ them reach the classes.
     which a filter delays a level are taken as the filter's time, unmeasured. The ESP32-S3's pin filter is taken to be the C3's.
   - The ESP32-C3's instructions, cache, and peripheral bus take a XIAO's cycles (`tools/measurements/c3_cycles`, `Esp32C3Timing`).
     Not modeled: the fraction of a cycle that loads and stores wait while the core fetches from the same memory (lw 1.25, sw 1.125
-    to 1.25); the cache's preload, lock, and invalidation of part of it (all of it goes); and what is in the 24 cycles of a miss
+    to 1.25); for code in RTC memory, the 2 cycles more after a division, and up to 1 cycle of a load or store there whose value the next instruction
+    uses (the ESP32-C6's LP SRAM is unmeasured for code); the cache's preload, lock, and invalidation of part of it (all of it goes); and what is in the 24 cycles of a miss
     beyond the flash's clocks when the CPU runs at 80 MHz (unmeasured, taken as 24). The ESP32-S3's ULP-RISC-V
     coprocessor (`Peripherals/Ulp.cs`) has its own RV32IMC interpreter and does not use this core.
 - **E2. ESP32-C6.** For the Arduino Nesso N1 and the Seeed Studio XIAO ESP32C6; Shelly's Gen4 relays use the chip. The

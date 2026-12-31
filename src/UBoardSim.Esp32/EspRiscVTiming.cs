@@ -29,7 +29,10 @@ public abstract class EspRiscVTiming(EspCacheShape shape) : IRiscVMemoryTiming
     /// <summary>The CPU clock's frequency.</summary>
     protected abstract ulong CpuHz { get; }
 
-    public abstract bool IsCachedCode(uint address);
+    /// <summary>Whether instructions at <paramref name="address"/> come through the cache.</summary>
+    protected abstract bool IsCachedCode(uint address);
+
+    public virtual bool IsSlowCode(uint address) => IsCachedCode(address);
 
     /// <summary>Whether data at <paramref name="address"/> come through the cache.</summary>
     protected abstract bool IsCachedData(uint address);
@@ -136,7 +139,7 @@ public abstract class EspRiscVTiming(EspCacheShape shape) : IRiscVMemoryTiming
         return ((int)((ulong)header * hz / flashHz), (int)((ulong)(32 / dataLines) * hz / flashHz));
     }
 
-    public int Fetch(uint address, ulong now, out bool isArriving)
+    public virtual int Fetch(uint address, ulong now, bool jumped, out bool isArriving)
     {
         int wait = Wait(address, now);
         isArriving = address >> LineShift == arriving && nextLineFrom > now;
@@ -146,9 +149,9 @@ public abstract class EspRiscVTiming(EspCacheShape shape) : IRiscVMemoryTiming
     /// <summary>How many cycles before a slow read ends the core has its value.</summary>
     protected virtual int ValueBeforeEnd => 0;
 
-    public int Load(uint address, ulong now, out int busy)
+    public virtual int Load(uint address, ulong now, out int busy, out int held)
     {
-        busy = 0;
+        busy = held = 0;
         if (IsCachedData(address)) return Wait(address, now);
         busy = ReadTime(address);
         return Math.Max(0, busy - ValueBeforeEnd);

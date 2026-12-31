@@ -8,13 +8,17 @@ using UBoardSim.Avr;
 namespace UBoardSim.Ucsim.Processors;
 
 /// <summary>The part of memory a line's bytes are in: the program and constants in flash (<see cref="Text"/> and
-/// <see cref="ReadOnly"/>), variables in SRAM with values (<see cref="Data"/>) and without (<see cref="Bss"/>), and code that the
-/// start-up code puts in SRAM (<see cref="RamText"/>).</summary>
-public enum GnuSection { Text, ReadOnly, Data, Bss, RamText }
+/// <see cref="ReadOnly"/>), variables in SRAM with values (<see cref="Data"/>) and without (<see cref="Bss"/>), code that the
+/// start-up code puts in SRAM (<see cref="RamText"/>), and code and both kinds of variables in memory that keeps them in deep
+/// sleep.</summary>
+public enum GnuSection { Text, ReadOnly, Data, Bss, RamText, RtcText, RtcData, RtcBss }
 
 internal static class GnuSections
 {
-    public static bool IsCode(this GnuSection section) => section is GnuSection.Text or GnuSection.RamText;
+    public static bool IsCode(this GnuSection section) => section is GnuSection.Text or GnuSection.RamText or GnuSection.RtcText;
+
+    /// <summary>Whether a section's variables start as 0, without values of their own.</summary>
+    public static bool IsCleared(this GnuSection section) => section is GnuSection.Bss or GnuSection.RtcBss;
 }
 
 /// <summary>One source line of the listing: its line number, the address of its first byte, its bytes, and its
@@ -27,7 +31,9 @@ public sealed record GnuVariable(string Name, int Address, int Size, GnuSection 
 /// <summary>Where the sections start and how large they can be.</summary>
 /// <param name="RamTextStart">The address that <paramref name="DataStart"/>'s memory has for instructions, where code in SRAM goes, with the
 /// variables after it; 0 for a processor without such sections.</param>
-public sealed record GnuMemoryLayout(int TextStart, int TextEnd, int ReadOnlyStart, int ReadOnlyEnd, int DataStart, int DataEnd, int RamTextStart = 0);
+/// <param name="RtcStart">The memory that keeps its values in deep sleep, for code and then variables; 0 for a processor without it.</param>
+public sealed record GnuMemoryLayout(int TextStart, int TextEnd, int ReadOnlyStart, int ReadOnlyEnd, int DataStart, int DataEnd, int RamTextStart = 0,
+    int RtcStart = 0, int RtcEnd = 0);
 
 /// <summary>A value the assembler put in the program for an instruction that loads it (a literal pool's word), in the source
 /// after <paramref name="Line"/>, with the expression it is the value of.</summary>
@@ -36,14 +42,14 @@ public sealed record GnuLiteral(int Line, int Address, byte[] Bytes, string Expr
 /// <summary>The result of an assembler in GNU as syntax.</summary>
 public sealed class GnuAssemblyResult
 {
-    /// <summary>The program's bytes with their addresses, by address: .text, .rodata, .data's values, and the code in SRAM.</summary>
+    /// <summary>The program's bytes with their addresses, by address: .text, .rodata, .data's values, and what goes in SRAM and RTC memory.</summary>
     public required IReadOnlyList<IntelHexBlock> Blocks { get; init; }
 
-    /// <summary>The one of <see cref="Blocks"/> that is code in SRAM, or null.</summary>
-    public IntelHexBlock? RamCode => Blocks.FirstOrDefault(block => 0 != RamTextStart && RamTextStart == block.Address);
+    /// <summary>Those of <see cref="Blocks"/> that are code outside flash.</summary>
+    public required IReadOnlyList<IntelHexBlock> RamCode { get; init; }
 
-    /// <summary>Where code in SRAM goes; 0 for a processor without it.</summary>
-    public required int RamTextStart { get; init; }
+    /// <summary>What the start-up code clears: .bss, and .rtc.bss.</summary>
+    public required IReadOnlyList<(int Address, int Size)> Cleared { get; init; }
 
     /// <summary>The errors and warnings, by line.</summary>
     public required IReadOnlyList<AssemblerMessage> Messages { get; init; }
@@ -130,7 +136,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
     private readonly Dictionary<int, List<byte>> lineBytes = [];
     private readonly Dictionary<int, (int Address, GnuSection Section)> linePlace = [];
     private Section[] sections = [];
-    private long dataStart, bssStart;
+    private long dataStart, bssStart, rtcDataStart, rtcBssStart;
     private bool changed, ended, tooLong;
 
     /// <param name="readFile">Gives the text of a file that the program includes, or null when there is none; null itself when no file
@@ -141,6 +147,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         preprocessor = new GnuPreprocessor(language, readFile, (line, text) => messages.Add(new AssemblerMessage(line, false, text)));
         expander = new AssemblyExpander(this, readFile);
         dataStart = bssStart = layout.DataStart;
+        rtcDataStart = rtcBssStart = layout.RtcStart;
     }
 
     /// <summary>The symbols as the pass before left them, and with this pass's definitions so far.</summary>
@@ -305,13 +312,16 @@ public abstract partial class GnuAssembler : IExpandingAssembler
             byte[] bytes = lineBytes.TryGetValue(i + 1, out var list) && !expander.IsExpanded(i + 1) ? [.. list] : [];
             listing.Add(new GnuListingLine(i + 1, address, bytes, sourceLines[i], section));
         }
+        var blocks = !succeeded ? [] : new[] { GnuSection.ReadOnly, GnuSection.Data, GnuSection.RamText, GnuSection.Text, GnuSection.RtcText, GnuSection.RtcData }
+            .Where(section => 0 < sections[(int)section].Bytes.Count)
+            .Select(section => (Section: section, Block: new IntelHexBlock(sections[(int)section].Start, [.. sections[(int)section].Bytes]))).ToArray();
         return new GnuAssemblyResult
         {
-            Blocks = !succeeded ? [] : new[] { GnuSection.ReadOnly, GnuSection.Data, GnuSection.RamText, GnuSection.Text }
-                .Select(section => sections[(int)section]).Where(section => 0 < section.Bytes.Count)
-                .Select(section => new IntelHexBlock(section.Start, [.. section.Bytes])).ToArray(),
+            Blocks = [.. blocks.Select(block => block.Block)],
+            RamCode = [.. blocks.Where(block => GnuSection.Text != block.Section && block.Section.IsCode()).Select(block => block.Block)],
+            Cleared = [.. new[] { GnuSection.Bss, GnuSection.RtcBss }.Select(section => sections[(int)section])
+                .Where(section => section.Start < section.Location).Select(section => (section.Start, (int)section.Location - section.Start))],
             Messages = messages.Distinct().OrderBy(message => message.LineNumber).ToArray(),
-            RamTextStart = layout.RamTextStart,
             Listing = listing,
             Expansions = expander.Expansions.ToArray(),
             MacroNames = expander.MacroNames,
@@ -347,6 +357,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
             new Section(layout.TextStart, layout.TextEnd) { Alignment = 2 }, new Section(layout.ReadOnlyStart, layout.ReadOnlyEnd),
             new Section((int)dataStart, layout.DataEnd), new Section((int)bssStart, layout.DataEnd),
             new Section(layout.RamTextStart, layout.RamTextStart + layout.DataEnd - layout.DataStart) { Alignment = 2 },
+            new Section(layout.RtcStart, layout.RtcEnd) { Alignment = 2 }, new Section((int)rtcDataStart, layout.RtcEnd), new Section((int)rtcBssStart, layout.RtcEnd),
         ];
         history.Restart();
         ended = false;
@@ -372,12 +383,19 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         }
         // The variables come after the code in SRAM, which GNU as fills up to its alignment.
         var ramText = sections[(int)GnuSection.RamText];
-        long data = Aligned(layout.DataStart + Aligned(ramText.Location, ramText.Alignment) - layout.RamTextStart, Math.Max(4, sections[(int)GnuSection.Data].Alignment));
-        changed |= data != dataStart;
-        dataStart = data;
-        long bss = Aligned(sections[(int)GnuSection.Data].Location, Math.Max(4, sections[(int)GnuSection.Bss].Alignment));
-        changed |= bss != bssStart;
-        bssStart = bss;
+        Place(GnuSection.Data, layout.DataStart + Aligned(ramText.Location, ramText.Alignment) - layout.RamTextStart, ref dataStart);
+        Place(GnuSection.Bss, sections[(int)GnuSection.Data].Location, ref bssStart);
+        var rtcText = sections[(int)GnuSection.RtcText];
+        Place(GnuSection.RtcData, Aligned(rtcText.Location, rtcText.Alignment), ref rtcDataStart);
+        Place(GnuSection.RtcBss, sections[(int)GnuSection.RtcData].Location, ref rtcBssStart);
+    }
+
+    /// <summary>Starts a section, in the next pass, at the first address after another one that has its alignment.</summary>
+    private void Place(GnuSection section, long after, ref long start)
+    {
+        long place = Aligned(after, Math.Max(4, sections[(int)section].Alignment));
+        changed |= place != start;
+        start = place;
     }
 
     /// <summary>Does something whose mistakes are about a line; only the last pass reports them.</summary>
@@ -595,13 +613,15 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         {
             throw new AssemblerException(GnuSection.Text == Current || GnuSection.ReadOnly == Current
                 ? "the program is larger than the part of the flash uCSim maps for it"
+                : GnuSection.RtcText <= Current ? $"the program's RTC sections are larger than RTC memory, which has {layout.RtcEnd - layout.RtcStart + 1} bytes"
                 : GnuSection.RamText == Current ? "the code is larger than SRAM" : "the variables are larger than SRAM");
         }
-        if (GnuSection.Bss == Current)
+        if (Current.IsCleared())
         {
             if (0 != value)
             {
-                throw new AssemblerException("a variable in .bss has no value: use .space for its size, or .data for a variable with a value");
+                throw new AssemblerException(GnuSection.Bss == Current ? "a variable in .bss has no value: use .space for its size, or .data for a variable with a value"
+                    : "a variable in .rtc.bss has no value: use .space for its size, or .rtc.data for a variable with a value");
             }
         }
         else if (Last)
@@ -631,7 +651,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         {
             throw new AssemblerException($"{directive} {count} is larger than the memory left");
         }
-        if (GnuSection.Bss == Current && 0 == value)
+        if (Current.IsCleared() && 0 == value)
         {
             Here.Location += count;
             return;

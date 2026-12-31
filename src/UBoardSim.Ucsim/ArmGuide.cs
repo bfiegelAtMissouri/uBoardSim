@@ -79,7 +79,7 @@ public static class ArmGuide
             "        .endm\n" +
             "        wait    100\n" +
             "Each use puts its instructions in the program again, with the values in place of \\count; the List View shows them with + before " +
-            "them, and Step goes through them. A label in a macro ends in \\@, which differs at each use, or is a number, such as 1:.\n" +
+            "them, and Step goes through them. A label in a macro ends in \\@, which differs at each use, or is a number, such as 1:. After .altmacro, LOCAL names such labels: LOCAL top.\n" +
             ".rept 4 to .endr repeats lines, and .if to .endif assembles them on a condition. .include \"macros.inc\" brings in a file " +
             "from the folder of your program, which has to be saved first."),
 

@@ -306,6 +306,58 @@ main:   mv      s0, ra                          # call changes ra
 Step through it: in `add3` the Cache panel's reads stand still. Put `.text` in place of the `.section` line, and they count again. Use `call`
 to go from flash to SRAM, since `jal` and `j` do not reach that far.
 
+## Deep sleep
+
+In deep sleep an ESP32-C3 turns off nearly everything, SRAM too, and when it wakes, the program starts again from `main`. Only the
+8 KB of RTC memory keep their values. A variable is there after `.section .rtc.data, "aw"`, or `.section .rtc.bss, "aw"` when it starts at 0, and
+code after `.section .rtc.text, "ax"`. This program sleeps for 1 ms at a time, until it has started three times:
+
+```asm
+#include "soc/rtc_cntl_reg.h"
+
+        .section .rtc.data, "aw"
+starts: .word   0                               # deep sleep keeps it
+
+        .data
+fresh:  .word   0                               # deep sleep does not
+
+        .text
+        .global main
+main:   lw      a0, fresh                       # count this start in both
+        addi    a0, a0, 1
+        sw      a0, fresh, t0
+        lw      a0, starts
+        addi    a0, a0, 1
+        sw      a0, starts, t0
+        li      a1, 3
+        beq     a0, a1, done
+
+        li      t0, RTC_CNTL_TIME_UPDATE_REG
+        li      t1, RTC_CNTL_TIME_UPDATE
+        sw      t1, 0(t0)                       # what time is it?
+        li      t0, RTC_CNTL_TIME_LOW0_REG
+        lw      t1, 0(t0)
+        addi    t1, t1, 136                     # wake 1 ms from now: the clock is 136 kHz
+        li      t0, RTC_CNTL_SLP_TIMER0_REG
+        sw      t1, 0(t0)
+        li      t0, RTC_CNTL_SLP_TIMER1_REG
+        li      t1, RTC_CNTL_MAIN_TIMER_ALARM_EN
+        sw      t1, 0(t0)
+        li      t0, RTC_CNTL_WAKEUP_STATE_REG
+        li      t1, 8 << RTC_CNTL_WAKEUP_ENA_S  # the timer wakes the chip
+        sw      t1, 0(t0)
+        li      t0, RTC_CNTL_DIG_PWC_REG
+        li      t1, RTC_CNTL_DG_WRAP_PD_EN      # turn off the rest: deep sleep
+        sw      t1, 0(t0)
+        li      t0, RTC_CNTL_STATE0_REG
+        li      t1, RTC_CNTL_SLEEP_EN
+        sw      t1, 0(t0)                       # good night
+wait:   j       wait
+done:   ret
+```
+
+At the end `starts` is 3 and `fresh` is 1. RTC memory is slower than SRAM: an instruction of 4 bytes takes 2 cycles there.
+
 ## From uCSim to a board
 
 A `.S` file for the ATmega328P runs on an Uno: in uBoardSim, load it into an Uno in a design

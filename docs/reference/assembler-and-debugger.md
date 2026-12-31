@@ -50,7 +50,7 @@ Where it differs from avr-as 2.26:
   ATmega2560 has ELPM, EIJMP, and EICALL; and no simulated chip has DES, XCH, LAC, LAS, or LAT. The app assembles for
   the board's or bare chip's microcontroller.
 - It accepts the byte-select functions in data directives (`.byte lo8(x)`), which avr-as 2.26 does not.
-- The only headers it has are `<avr/io.h>`, `<avr/interrupt.h>`, and `<avr/sfr_defs.h>`. It has no `.altmacro` and no sections of other names,
+- The only headers it has are `<avr/io.h>`, `<avr/interrupt.h>`, and `<avr/sfr_defs.h>`. It has no sections of other names,
   among them `.eeprom` and `.rodata`. Lines of `.text.fast` and `.text` stay in their order, where avr-ld puts each section's
   together. An `.if` can compare the distance between two labels where avr-as finds it not constant. An `#if`'s expression has GNU as's operator precedence, not C's, and `#` before a macro's parameter does not make a string.
 

@@ -118,18 +118,18 @@ public sealed partial class RiscVCpu
     /// <summary>The cache lost its lines: the core asks again for the one it fetches from.</summary>
     public void ForgetLine() => codeLine = NoLine;
 
-    int FetchWait(uint address)
+    int FetchWait(uint address, bool jumped = false)
     {
         uint line = address >> lineShift;
         if (line == codeLine && !codeLineArriving) return 0;
-        if (!memoryTiming!.IsCachedCode(address))
+        if (!memoryTiming!.IsSlowCode(address))
         {
             codeLine = line;
             codeLineArriving = false;
             return 0;
         }
         codeLine = line;
-        return memoryTiming.Fetch(address, Cycles, out codeLineArriving);
+        return memoryTiming.Fetch(address, Cycles, jumped, out codeLineArriving);
     }
 
     int AccessWait() => accessFrom > Cycles ? (int)(accessFrom - Cycles) : 0;
@@ -137,10 +137,10 @@ public sealed partial class RiscVCpu
     int LoadTime(uint address, int register)
     {
         int wait = AccessWait();
-        int late = memoryTiming!.Load(address, Cycles + (ulong)wait, out int busy);
+        int late = memoryTiming!.Load(address, Cycles + (ulong)wait, out int busy, out int held);
         accessFrom = Cycles + (ulong)(wait + timing.Load + busy);
         if (0 < late) (awaiting, wentPast, awaitedRegister, awaitedUntil) = (true, false, register, Cycles + (ulong)(wait + timing.Load + late));
-        return wait;
+        return wait + held;
     }
 
     // The wait for a load that has not finished. One instruction goes past it, unless it uses the value.
@@ -692,7 +692,7 @@ public sealed partial class RiscVCpu
         redirected = false;
         int previousLoad = loadDestination;
         loadDestination = 0;
-        if (null != memoryTiming) Wait(FetchWait(pc));
+        if (null != memoryTiming) Wait(FetchWait(pc, afterRedirect));
         uint parcel;
         try
         {

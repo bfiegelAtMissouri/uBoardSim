@@ -193,10 +193,10 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
     {
         var native = Native(program);
         int LineAt(int address) => program.AllLines.FirstOrDefault(line => address == line.Address && 0 < line.Bytes.Count)?.LineNumber ?? 1;
-        return native.Blocks.Where(block => IsCode(block) || native.RamCode == block).SelectMany(block =>
+        return native.Blocks.Where(block => IsCode(block) || native.RamCode.Contains(block)).SelectMany(block =>
             new[] { block.Address, SramAddress(block.Address) }.Distinct().Select(start => new MapBlock(start, start + block.Bytes.Length - 1, true, true, LineAt(block.Address), false)))
             .Concat(native.Variables.Where(variable => 0 < variable.Size).Select(variable => new MapBlock(variable.Address, variable.Address + variable.Size - 1, false, true,
-                program.AllLines.FirstOrDefault(line => variable.Name == line.Label)?.LineNumber ?? 1, GnuSection.Bss == variable.Section))).ToArray();
+                program.AllLines.FirstOrDefault(line => variable.Name == line.Label)?.LineNumber ?? 1, variable.Section.IsCleared()))).ToArray();
     }
 
     // ------------------------------------------------------------------ the program in memory
@@ -204,8 +204,8 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
     /// <summary>The end of the variables, which the stack must not reach.</summary>
     protected int VariablesEnd { get; private set; }
 
-    /// <summary>The end of the program's code in SRAM, which the variables come after; where the variables start without any.</summary>
-    private int RamCodeEnd { get; set; }
+    /// <summary>The program's code in SRAM and in RTC memory, by its addresses for data, each with the first address after it.</summary>
+    private readonly List<(int Start, int End)> ramCode = [];
 
     /// <summary>The address for data of a place in SRAM that <paramref name="address"/> can name for instructions; another address as it
     /// is.</summary>
@@ -223,12 +223,13 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
     {
         Array.Clear(written);
         inProgram = [];
-        VariablesEnd = RamCodeEnd = variablesStart;
+        VariablesEnd = variablesStart;
+        ramCode.Clear();
         if (null == Program) return;
         var native = Native(Program);
         VariablesEnd = native.VariablesEnd;
-        if (native.RamCode is { } ramCode) RamCodeEnd = SramAddress(ramCode.Address) + ramCode.Bytes.Length;
-        foreach (var block in native.Blocks.Where(block => !InSram(block.Address)))
+        ramCode.AddRange(native.RamCode.Select(block => (SramAddress(block.Address), SramAddress(block.Address) + block.Bytes.Length)));
+        foreach (var block in native.Blocks.Where(block => IsFlash((uint)block.Address)))
         {
             PutInMemory(block.Address, block.Bytes);
             if (!IsCode(block)) continue;
@@ -237,25 +238,33 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         }
     }
 
-    /// <summary>Gives the variables their values, as the start-up code does: .data's from flash, and 0 for .bss.</summary>
-    protected void StartVariables()
+    /// <summary>Copies the program's code outside flash to its place and gives the variables their values, as the start-up code does:
+    /// .data's from flash, and 0 for .bss. When the chip <paramref name="wakes"/> from deep sleep, SRAM has lost what was in it, and RTC memory
+    /// is left as it is.</summary>
+    protected void StartVariables(bool wakes = false)
     {
+        if (wakes) Array.Clear(written);
         if (null == Program) return;
         var native = Native(Program);
-        foreach (var block in native.Blocks.Where(block => InSram(block.Address)))
+        bool Starts(int address) => !IsFlash((uint)address) && (!wakes || InSram(SramAddress(address)));
+        foreach (var block in native.Blocks.Where(block => Starts(block.Address)))
         {
             PutInMemory(block.Address, block.Bytes);
         }
-        foreach (var variable in native.Variables.Where(variable => GnuSection.Bss == variable.Section))
+        foreach (var (address, size) in native.Cleared.Where(cleared => Starts(cleared.Address)))
         {
-            PutInMemory(variable.Address, new byte[variable.Size]);
+            PutInMemory(address, new byte[size]);
         }
         Array.Fill(written, true, 0, VariablesEnd - sramStart);
         foreach (int address in Padding(sramStart, sramEnd, 4)) written[address - sramStart] = false;
     }
 
-    /// <summary>Whether an instruction at one address and the next at another go past the end of the code in SRAM.</summary>
-    protected bool LeavesRamCode(int from, int to) => RamCodeEnd > variablesStart && RamCodeEnd > SramAddress(from) && variablesStart <= SramAddress(from) && RamCodeEnd <= SramAddress(to) && SramAddress(from) + 4 >= SramAddress(to);
+    /// <summary>Whether an instruction at one address and the next at another go past the end of the code in SRAM or RTC memory.</summary>
+    protected bool LeavesRamCode(int from, int to)
+    {
+        (from, to) = (SramAddress(from), SramAddress(to));
+        return from + 4 >= to && ramCode.Any(code => code.Start <= from && code.End > from && code.End <= to);
+    }
 
     /// <summary>Whether an address in flash holds an instruction or data of the program's .text.</summary>
     protected bool IsProgramText(int address) => (uint)inProgram.Length > (uint)(address - programStart) && inProgram[address - programStart];
@@ -313,7 +322,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
             if (!Replaying) AccessObserver?.Invoke(CurrentInstruction, (int)access.Address, access.Write);
             if (access.Write && VariablesEnd > access.Address && sramStart <= access.Address && UsesStackPointer)
             {
-                PendingError ??= $"Stack overflow: the stack has grown down into the {(variablesStart > access.Address ? "vector table" : RamCodeEnd > access.Address ? "code in SRAM" : "variables")}, at {Hex(access.Address)}{Named((int)access.Address)}";
+                PendingError ??= $"Stack overflow: the stack has grown down into the {(variablesStart > access.Address ? "vector table" : ramCode.Any(code => code.Start <= access.Address && code.End > access.Address) ? "code in SRAM" : "variables")}, at {Hex(access.Address)}{Named((int)access.Address)}";
             }
         }
     }

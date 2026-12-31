@@ -35,6 +35,7 @@ internal static class GnuHelp
         new(".macro", "A group of instructions with a name", ".macro name first, second=5", "To .endm. \\first is the value given, and \\@ a number that differs at each use, for labels. name 3, 7 then puts the instructions there."),
         new(".rept", "Repeats lines", ".rept 4", "The lines to .endr are assembled that many times. .irp r, a, b, c repeats them with \\r as each value."),
         new(".if", "Assembles lines on a condition", ".if limit > 10", "To .endif, with .elseif and .else. .ifdef name asks whether a symbol has a value so far. The assembler decides, not the running program."),
+        new(".altmacro", "Macros in the other style", ".altmacro", "From here on a macro's values take the places of their names without \\, LOCAL top gives each use a label of its own, %2+3 is the value 5, and <a, b> is one value. .noaltmacro ends it."),
         new(".include", "Another file's lines", ".include \"macros.inc\"", "A file in the folder of the program. Save the program first."),
         new(".byte", "Bytes", "count: .byte 5", "One byte for each value: table: .byte 1, 2, 3."),
         new(".word", "32-bit words", "total: .word 100000", "Four bytes for each value, the lowest first. .long and .4byte are the same."),

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
-// Reference: Using as (the GNU assembler's manual), sections "Macro", "Rept", "Irp", "Irpc", "If", and "Include".
+// Reference: Using as (the GNU assembler's manual), sections "Macro", "Altmacro", "Rept", "Irp", "Irpc", "If", and "Include".
 
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace UBoardSim.Avr;
 
@@ -83,7 +84,7 @@ public sealed class ProgramTooLongException(string message) : Exception(message)
 /// and included files. Each pass carries them out again, for a condition can depend on symbols.</summary>
 /// <param name="readFile">Gives the text of a file that the program includes, or null when there is none; null itself when no file
 /// can be had.</param>
-public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string, string?>? readFile)
+public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func<string, string?>? readFile)
 {
     private const int MostNested = 100, MostStatements = 300_000;
 
@@ -109,7 +110,10 @@ public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string,
 
     /// <summary>The source lines that bring in others, known from the pass before.</summary>
     private readonly HashSet<int> expandedLines = [];
-    private int macrosRun;
+    private int macrosRun, localsMade;
+
+    /// <summary>Whether .altmacro is in effect.</summary>
+    private bool alternate;
     private AssemblyStatement? current;
 
     /// <summary>The names of the program's macros, in either case.</summary>
@@ -143,7 +147,8 @@ public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string,
     {
         macros.Clear();
         rows.Clear();
-        macrosRun = 0;
+        macrosRun = localsMade = 0;
+        alternate = false;
         Index = -1;
         (Row, current) = (null, null);
         AssembleAll(statements, 0);
@@ -403,7 +408,7 @@ public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string,
             throw new AssemblerException($"macro {name} is already defined");
         }
         var parameters = new List<MacroParameter>();
-        foreach (string text in Arguments(Scrubbed(operands[end..].TrimStart(' ', '\t', ',')), keepsQuotes: true))
+        foreach (string text in Arguments(Scrubbed(operands[end..].TrimStart(' ', '\t', ',')), asWritten: true))
         {
             int nameEnd = NameEnd(text, 0), equals = text.IndexOf('=');
             string marks = (0 > equals ? text : text[..equals])[nameEnd..];
@@ -415,7 +420,7 @@ public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string,
             {
                 throw new AssemblerException($"macro {name} has two parameters named {text[..nameEnd]}");
             }
-            parameters.Add(new MacroParameter(text[..nameEnd], 0 > equals ? "" : Unquoted(text[(equals + 1)..]), ":req" == marks, ":vararg" == marks));
+            parameters.Add(new MacroParameter(text[..nameEnd], 0 > equals ? "" : Given(text[(equals + 1)..]), ":req" == marks, ":vararg" == marks));
         }
         macros[name] = new Macro(name, parameters, body);
         macroNames.Add(name);
@@ -438,10 +443,14 @@ public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string,
                 {
                     throw new AssemblerException($"macro {macro.Name} has no parameter {key}{ParametersOf(macro)}");
                 }
+                if (alternate)
+                {
+                    throw new AssemblerException($"after .altmacro, a macro takes its values by their order alone, without {key}={ParametersOf(macro)}");
+                }
                 at = nameEnd + 1;
                 value = named.TakesRest ? text[at..] : Argument(text, ref at);
                 if (named.TakesRest) at = text.Length;
-                given[key] = Unquoted(value);
+                given[key] = named.TakesRest ? Unquoted(value) : Given(value);
             }
             else
             {
@@ -450,7 +459,7 @@ public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string,
                     throw new AssemblerException($"macro {macro.Name} takes {(0 == macro.Parameters.Count ? "no" : $"at most {macro.Parameters.Count}")} value{(1 == macro.Parameters.Count ? "" : "s")}{ParametersOf(macro)}");
                 }
                 var parameter = macro.Parameters[next++];
-                value = parameter.TakesRest ? text[at..] : Unquoted(Argument(text, ref at));
+                value = parameter.TakesRest ? text[at..] : Given(Argument(text, ref at));
                 if (parameter.TakesRest) at = text.Length;
                 if (0 < value.Length) given[parameter.Name] = value;
             }
@@ -464,40 +473,88 @@ public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string,
             }
             given[parameter.Name] = parameter.Default;
         }
-        return macro.Body.Select(statement => InBody(statement, Substituted(statement.Text, given, number), $"macro {macro.Name}")).ToArray();
+        var body = new List<AssemblyStatement>();
+        foreach (var statement in macro.Body)
+        {
+            string line = statement.Text;
+            if (alternate) line = WithoutLocals(line, given);
+            body.Add(InBody(statement, Substituted(line, given, number), $"macro {macro.Name}"));
+        }
+        return [.. body];
     }
+
+    /// <summary>A statement of a macro's body without its LOCAL, whose names each get a label of this use of the macro
+    /// alone.</summary>
+    private string WithoutLocals(string text, Dictionary<string, string> given)
+    {
+        // The labels before it can have \@ and the like in them still.
+        var local = LocalNames().Match(text);
+        if (!local.Success) return text;
+        foreach (string name in local.Groups[2].Value.Split([',', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (name.Length != NameEnd(name, 0))
+            {
+                throw new AssemblerException($"\"{name}\" is not a name: LOCAL takes names of labels, with commas between them");
+            }
+            if (!given.TryAdd(name, $".LL{++localsMade:x4}"))
+            {
+                throw new AssemblerException($"LOCAL {name}: the macro has a parameter or another LOCAL of this name");
+            }
+        }
+        return local.Groups[1].Value;
+    }
+
+    [GeneratedRegex(@"^((?:\s*[^\s"":]+\s*:)*)\s*LOCAL\s+(.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LocalNames();
 
     private static string ParametersOf(Macro macro) =>
         0 == macro.Parameters.Count ? "" : $": {macro.Name} {string.Join(", ", macro.Parameters.Select(parameter => parameter.Name))}";
 
     /// <summary>Puts the values in the places of \name, and the count of macros so far in that of \@; \() is nothing, and ends a
-    /// name.</summary>
-    private static string Substituted(string text, Dictionary<string, string> given, string? number)
+    /// name. After .altmacro a name needs no \, in a text in quotes either, and an &amp; beside a name joins it to what is there; it
+    /// goes away.</summary>
+    private string Substituted(string text, Dictionary<string, string> given, string? number)
     {
-        if (!text.Contains('\\')) return text;
+        if (!alternate && !text.Contains('\\')) return text;
+        if (alternate && text.Contains('&')) text = Scrubbed(text);
         var result = new StringBuilder();
         for (int i = 0; text.Length > i;)
         {
-            if ('\\' != text[i] || text.Length == i + 1)
+            char mark = text[i];
+            bool marked = '\\' == mark || (alternate && '&' == mark);
+            if (!marked && !(alternate && ExpressionEvaluator.IsSymbolStart(mark)))
             {
                 result.Append(text[i++]);
                 continue;
             }
-            if ('@' == text[i + 1] && null != number)
+            char next = text.Length > i + 1 ? text[i + 1] : '\0';
+            if ('\\' == mark && '@' == next && null != number)
             {
                 result.Append(number);
                 i += 2;
                 continue;
             }
-            if ('(' == text[i + 1] && text.Length > i + 2 && ')' == text[i + 2])
+            if ('\\' == mark && '(' == next && text.Length > i + 2 && ')' == text[i + 2])
             {
                 i += 3;
                 continue;
             }
-            int end = NameEnd(text, i + 1);
-            if (end > i + 1 && given.TryGetValue(text[(i + 1)..end], out string? value)) result.Append(value);
-            else result.Append(text, i, Math.Max(end, i + 2) - i);
-            i = Math.Max(end, i + 2);
+            int start = marked ? i + 1 : i, end = NameEnd(text, start);
+            bool joins = alternate && end > start && text.Length > end && '&' == text[end];
+            if (end > start && given.TryGetValue(text[start..end], out string? value))
+            {
+                result.Append(value);
+            }
+            else if ('&' == mark)
+            {
+                result.Append(text, i, end - i + (joins ? 1 : 0));
+            }
+            else
+            {
+                if ('\\' == mark && end == start) end = Math.Min(text.Length, start + 1);
+                result.Append(text, i, end - i);
+            }
+            i = joins ? end + 1 : end;
         }
         return result.ToString();
     }
@@ -539,8 +596,9 @@ public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string,
 
     private static bool JoinsWords(char c) => ExpressionEvaluator.IsSymbolChar(c) || c is '\\' or '"' or '%';
 
-    /// <summary>The value at a place of a scrubbed text, up to a comma or space outside parentheses and quotes.</summary>
-    private static string Argument(string text, ref int at)
+    /// <summary>The value at a place of a scrubbed text, up to a comma or space outside parentheses and quotes, and after .altmacro
+    /// outside &lt;...&gt; too.</summary>
+    private string Argument(string text, ref int at)
     {
         int start = at, depth = 0;
         while (text.Length > at)
@@ -551,6 +609,11 @@ public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string,
                 at = AssemblyText.QuotedEnd(text, at);
                 continue;
             }
+            if (alternate && '<' == c && (start == at || '=' == text[at - 1]))
+            {
+                at = BracketsEnd(text, at);
+                continue;
+            }
             if (0 == depth && c is ',' or ' ') break;
             depth += '(' == c ? 1 : ')' == c ? -1 : 0;
             ++at;
@@ -558,13 +621,46 @@ public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string,
         return text[start..at];
     }
 
-    private static List<string> Arguments(string text, bool keepsQuotes = false)
+    /// <summary>The place after the &gt; that ends the &lt; at <paramref name="start"/>. A ! takes the next character as it is.</summary>
+    private static int BracketsEnd(string text, int start)
+    {
+        int depth = 0;
+        for (int at = start; text.Length > at; ++at)
+        {
+            if ('!' == text[at]) ++at;
+            else if ('<' == text[at]) ++depth;
+            else if ('>' == text[at] && 0 == --depth) return at + 1;
+        }
+        throw new AssemblerException("this < has no > that ends the value: write !< for the character itself");
+    }
+
+    /// <summary>What a value given to a macro stands for. After .altmacro, %expression is its number in decimal, &lt;text&gt; the text,
+    /// with !x for the character x, and a text in quotes keeps them.</summary>
+    private string Given(string value)
+    {
+        if (!alternate) return Unquoted(value);
+        if (value.StartsWith('%'))
+        {
+            return assembler.Constant(value[1..]).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        bool quoted = value.StartsWith('"');
+        if (!quoted && !value.StartsWith('<')) return value;
+        var result = new StringBuilder();
+        for (int i = quoted ? 0 : 1; value.Length - (quoted ? 0 : 1) > i; ++i)
+        {
+            if ('!' == value[i] && value.Length > i + 1) ++i;
+            result.Append(value[i]);
+        }
+        return result.ToString();
+    }
+
+    private List<string> Arguments(string text, bool asWritten = false)
     {
         var values = new List<string>();
         for (int at = 0; text.Length > at;)
         {
             string value = Argument(text, ref at);
-            values.Add(keepsQuotes ? value : Unquoted(value));
+            values.Add(asWritten ? value : Given(value));
             if (text.Length > at) ++at;
         }
         return values;
@@ -613,7 +709,9 @@ public sealed class AssemblyExpander(IExpandingAssembler assembler, Func<string,
             case ".endr":
                 throw new AssemblerException(".endr without .rept");
             case ".altmacro":
-                throw new AssemblerException(".altmacro is not supported: write the macro with \\name for its values, and \\@ in the names of its labels");
+            case ".noaltmacro":
+                alternate = ".altmacro" == directive;
+                return true;
             default:
                 return false;
         }

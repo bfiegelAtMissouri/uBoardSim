@@ -210,6 +210,102 @@ public class UcsimMacroTests
     [Fact(DisplayName = "uCSim macros: labels with \\@, lists of registers, and literals in macros give GNU as's bytes for the RP2040")]
     public void ArmMacros() => Assert.StartsWith(ArmBytes[..56], BytesOf(Processor("cortex-m0plus").Assemble(Arm)));
 
+    /// <summary>What .altmacro changes, in data that every GNU assembler gives the same bytes for.</summary>
+    private const string Alternate = """
+        first:
+        .altmacro
+        .equ nn, 7
+        .equ six, 6
+        .macro put n, m=3
+         LOCAL a, b
+        a: .byte n, m
+        b: .byte b - a, n & 1, 0x&n, \n
+        lab&n&x: .byte 9, nn, n + n
+        .endm
+         put 4
+         put %nn+1, 5
+         put %(nn*2) %six-1
+        .macro str t, u=<x, y>
+         .ascii "t"
+         .ascii "a&t&b u"
+        .endm
+         str <hi, you>
+         str <a!>b>, <c <d> e>
+        .macro quoted t
+         .ascii t
+        .endm
+         quoted "q!!r"
+         quoted <"hi there">
+        .macro count n
+         .if n
+         .byte n
+         count %n-1
+         .endif
+        .endm
+         count 5
+        .irp q,%(1+1),<3,4>
+         .byte q, \q
+        .endr
+        .irpc c,12
+         .byte c, 3&c
+        .endr
+        .macro outer n
+         .rept 2
+         .byte n
+         .endr
+         .macro inner k
+         .byte k, n
+         .endm
+        .endm
+         outer 7
+         inner 1
+        .macro both n
+         .byte n, \n
+        .endm
+        .equ n, 5
+         both 3
+        .macro all n:vararg
+         .byte n
+        .endm
+         all 1, 2,3
+        .macro tag
+        lp\@: local k
+        k: .byte 3
+         .byte k - lp\@
+        .endm
+         tag
+         tag
+        .noaltmacro
+         both 3
+        .macro named r, s=2
+         .byte \r + \s
+        .endm
+         named s=4, r=1
+        """;
+
+    private const string AlternateBytes = "0403022904040907080805025108080907100103020b010109070268692c796f756168692c796f756220782c79613e6261613e626220633c643e6571217268692074686572650504030201020203040304011f022007070107030301020303000300050305";
+
+    [Theory(DisplayName = "uCSim macros: .altmacro's LOCAL labels, %expressions, <texts>, and names without \\ give GNU as's bytes for every processor")]
+    [InlineData("avr", ".text")]
+    [InlineData("rv32imc", ".section .rodata")]
+    [InlineData("cortex-m0plus", ".section .rodata")]
+    public void AlternateMacros(string id, string section)
+    {
+        var program = ProcessorCatalog.Create(id)!.Assemble($" {section}\n{Alternate}\n .text\n .balign 4\n .global main\nmain: nop\n");
+        Assert.True(program.Success, string.Join("; ", program.Messages.Select(message => $"{message.LineNumber}: {message.Text}")));
+        int start = program.Symbols["first"];
+        Assert.Equal(AlternateBytes, Convert.ToHexStringLower([.. program.Image.Where(entry => start <= entry.Key && start + AlternateBytes.Length / 2 > entry.Key).OrderBy(entry => entry.Key).Select(entry => entry.Value)]));
+    }
+
+    [Theory(DisplayName = "uCSim macros: a mistake with .altmacro gets a message")]
+    [InlineData(".macro m a\n LOCAL a\n .endm\n m 1", "LOCAL a: the macro has a parameter")]
+    [InlineData(".macro m a\n LOCAL 1b\n .endm\n m 1", "\"1b\" is not a name")]
+    [InlineData(".macro m a\n .byte a\n .endm\n m a=1", "by their order alone")]
+    [InlineData(".macro m a\n .byte a\n .endm\n m <1", "has no > that ends the value")]
+    [InlineData(".macro m a\n .byte a\n .endm\n m %later\n .equ later, 1", "must use only symbols defined above it")]
+    public void AlternateMistakes(string lines, string message) =>
+        Assert.Contains(ProcessorCatalog.Create("rv32imc")!.Assemble($" .altmacro\n .data\n {lines}\n .text\n .global main\nmain: nop\n").Messages, found => !found.IsWarning && found.Text.Contains(message, StringComparison.Ordinal));
+
     [Theory(DisplayName = "uCSim macros: a mistake is told on the line that uses the macro or file, with the place where it is written")]
     [InlineData(" .macro a x\n addi \\x, \\x, 5000\n .endm\nmain: a a0\n", "5: addi's immediate 5000 is out of range (-2048 to 2047): put it in a register with li (macro a, line 3)")]
     [InlineData(" .macro a x:req\n nop\n .endm\nmain: a\n", "5: macro a needs a value for x: a x")]

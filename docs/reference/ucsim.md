@@ -92,7 +92,8 @@ The assemblers of the ATmega328P, the ESP32-C3, and the RP2040 take the GNU asse
 
 - **Macros**: `.macro name first, second=5, third:req, rest:vararg` to `.endm`, with `\first` for a value, `\@` for the number of the
   macro's use, `\()` to end a name, `.exitm`, and `.purgem`. Values are separated by commas or spaces, and can be given by name
-  (`second=7`).
+  (`second=7`). After `.altmacro`, a macro's values take the places of their names without `\`, `LOCAL top` gives a label of its own to each use, `%` in front of a
+  value gives its number, and `<a, b>` is one value; `.noaltmacro` ends that.
 - **Repeats**: `.rept`, `.irp`, and `.irpc` to `.endr`.
 - **Conditions**: `.if`, `.ifdef`, `.ifndef`, `.ifb`, `.ifnb`, `.ifc`, `.ifnc`, `.ifeq`, `.ifne`, `.ifgt`, `.ifge`, `.iflt`, and `.ifle`, with
   `.elseif`, `.else`, and `.endif`; `.error` and `.warning`.
@@ -102,7 +103,9 @@ The assemblers of the ATmega328P, the ESP32-C3, and the RP2040 take the GNU asse
 - **Sections**, for the ESP32-C3 and the RP2040: besides `.text`, `.rodata`, `.data`, and `.bss`, a name of the program's own with its flags: `"ax"` is code, `"a"`
   constants, and `"aw"` variables (with `@nobits`, those without values). On the ESP32-C3, a name that
   begins with `.iram` (`.section .iram1, "ax"`) is code in SRAM, at 0x40380000: the start-up code puts it there, the variables come after it,
-  as ESP-IDF's linker has them, and it runs without the cache. The ATmega328P's names begin
+  as ESP-IDF's linker has them, and it runs without the cache. There, too, `.rtc.text` is code, `.rtc.data` and `.rtc.rodata` values, and `.rtc.bss` variables that start
+  at 0, all in RTC memory from 0x50000000, which keeps them in deep sleep: when the program wakes, it starts again at `main`, with SRAM's variables as at first
+  and those in RTC memory as they were. The ATmega328P's names begin
   with `.text`, `.data`, `.bss`, `.noinit`, or `.progmem` (tables in flash). `.pushsection`, `.popsection`, and `.previous` go between them on each processor.
 
 The List View shows each instruction that a macro, a repeat, or a file puts in the program below the line that uses it, with +

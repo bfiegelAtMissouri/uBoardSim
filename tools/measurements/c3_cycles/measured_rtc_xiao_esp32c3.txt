@@ -1,0 +1,23 @@
+RtcTimes at 160 MHz: code in RTC memory, there half a word on, in SRAM, there half a word on; each with its data in RTC memory and in SRAM
+Empty for 1: 2 2 2 2 1 1 1 1
+Nop2 for 32: 34 34 34 34 33 33 33 33
+Nop4 for 32: 66 66 66 66 33 33 33 33
+Mixed for 16: 50 50 50 50 33 33 33 33
+Jump2 for 16: 66 66 66 66 33 33 34 34
+Jump4 for 16: 66 66 98 98 33 33 49 49
+JumpOver for 16: 66 66 98 98 33 33 49 49
+JumpTo2 for 16: 98 98 130 130 65 65 65 65
+Taken for 16: 66 66 98 98 49 49 65 65
+NotTaken for 16: 34 34 34 34 17 17 17 17
+Load for 16: 72 34 70 34 32 21 32 21
+LoadC for 16: 55 18 53 18 32 19 32 19
+LoadUse for 16: 133 66 131 66 65 56 65 49
+LoadNops for 16: 180 130 178 130 81 65 81 65
+Store for 16: 87 34 85 34 47 21 47 21
+StoreNops for 16: 196 130 194 130 97 65 97 65
+StoreLoad for 16: 152 66 150 66 80 41 80 41
+Byte for 16: 72 34 70 34 32 21 32 21
+StoreByte for 16: 87 34 85 34 47 21 47 21
+Divide for 16: 546 546 546 546 513 513 513 513
+Multiply for 16: 34 34 34 34 17 17 17 17
+end

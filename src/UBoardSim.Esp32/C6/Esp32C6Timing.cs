@@ -23,7 +23,7 @@ public sealed class Esp32C6Timing(Esp32C6Bus bus) : EspRiscVTiming(new EspCacheS
 
     protected override ulong CpuHz => bus.Peripherals.CpuHz;
 
-    public override bool IsCachedCode(uint address) => Esp32C6Bus.CacheLow <= address && Esp32C6Bus.CacheHigh > address;
+    protected override bool IsCachedCode(uint address) => Esp32C6Bus.CacheLow <= address && Esp32C6Bus.CacheHigh > address;
 
     protected override bool IsCachedData(uint address) => IsCachedCode(address);
 
