@@ -112,7 +112,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
     private uint? unanswered;
 
     /// <summary>The instruction that ran last, or, with no length, the exception taken.</summary>
-    private readonly record struct LastInstruction(int Address, ushort Opcode, int Length, uint Next, int Exception, uint Flags);
+    private readonly record struct LastInstruction(int Address, ushort Opcode, int Length, uint Next, int Exception, uint Flags, long Cycles);
 
     public ArmProcessor() : base(ProgramStart, SramStart, SramEnd, SramStart + VectorTableSize) => StartAgain();
 
@@ -571,7 +571,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
         int exception = faulted || called || interrupted ? core.Ipsr : 0;
         returnedFromException = 0 != exceptionBefore && 0 == exception && exceptionBefore != core.Ipsr;
         if (exceptionBefore != core.Ipsr) FollowException(0 != exception);
-        if (!Replaying) last = new LastInstruction((int)address, opcode, interrupted ? 0 : LengthOf(opcode), core.Pc, exception, flags);
+        if (!Replaying) last = new LastInstruction((int)address, opcode, interrupted ? 0 : LengthOf(opcode), core.Pc, exception, flags, (long)cycles);
         if (0 != exception && WhyNotHandled(exception) is { } reason)
         {
             // The registers as they were at the instruction, not as the chip would go on with them.
@@ -721,7 +721,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
             processor.Flush();
             if (Rp2040Peripherals.GpioIn == address)
             {
-                foreach (int pin in PinNumbers.Where(pin => 0 != (changed >> pin & 1))) processor.chip.Gpio.Drive(pin, 0 != (value >> pin & 1));
+                foreach (int pin in PinNumbers.Where(pin => 0 != (changed >> pin & 1))) processor.DrivePin(pin, 0 != (value >> pin & 1));
             }
             else
             {
@@ -808,6 +808,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
         uint now = core.Xpsr;
         if (doc.Flags.Any(flag => '-' != flag)) text.Append($" Flags: {string.Join(", ", FlagBits.Select(bit => $"{bit.Name} {now >> bit.Position & 1}"))}.");
         else if (0 != ((step.Flags ^ now) & 0xF000_0000)) text.Append(" The flags came back from the stack, or were written.");
+        text.Append(PipelineText(step.Cycles, step.Next != (uint)(step.Address + step.Length), flashWaitFrom: 30));
         return new StepExplanation(step.Address, text.ToString());
     }
 

@@ -489,7 +489,7 @@ public class UcsimArmTests
         string Next()
         {
             processor.Step();
-            return processor.ExplainLastStepText();
+            return processor.ExplainLastOperation();
         }
         Assert.Equal("MOVS: Move, and set the flags. Rd ← imm, or Rd ← Rm. r0 was 0x00000000, now 0x00000005 (5). Flags: N 0, Z 0, C 0, V 0.", Next());
         Assert.Equal("RSBS: Reverse subtract from 0. Rd ← 0 − Rn. r0 was 0x00000005, now 0xFFFFFFFB (-5). Flags: N 1, Z 0, C 0, V 0.", Next());

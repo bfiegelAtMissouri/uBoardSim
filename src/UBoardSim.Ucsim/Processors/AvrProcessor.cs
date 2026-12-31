@@ -73,7 +73,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
     private LastInstruction? last;
 
     /// <summary>What an instruction changed, for its explanation.</summary>
-    private sealed record LastInstruction(int Address, DisassembledInstruction Code, byte[] Before, List<(int Address, bool Write)> Accesses, int Next);
+    private sealed record LastInstruction(int Address, DisassembledInstruction Code, byte[] Before, List<(int Address, bool Write)> Accesses, int Next, long Cycles);
 
     private readonly List<(int Address, bool Write)> accesses = [];
 
@@ -363,10 +363,11 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
         bool slept = Cpu.Sleeping;
         byte[]? before = Replaying ? null : Cpu.Data[..0x60];
         var code = Replaying ? null : AvrDisassembler.Disassemble(Cpu.ProgramMemory.AsSpan(Cpu.PC, Math.Min(2, Cpu.ProgramMemory.Length - Cpu.PC)), address);
+        long cycles = Cpu.Cycles;
         chip.Step();
         if (null != code && !slept)
         {
-            last = new LastInstruction(address, code, before!, [.. accesses], ProgramCounter);
+            last = new LastInstruction(address, code, before!, [.. accesses], ProgramCounter, Cpu.Cycles - cycles);
         }
         else if (slept)
         {
@@ -510,7 +511,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
                 {
                     if (0 != (changed >> bit & 1))
                     {
-                        processor.chip.Ports[port].SetPin(bit, 0 != (value >> bit & 1));
+                        processor.DrivePin(Chip.Ports[port].PIN, bit, 0 != (value >> bit & 1));
                     }
                 }
             });
@@ -713,6 +714,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
         {
             text.Append(" The flags stay as they were.");
         }
+        text.Append(PipelineText(step.Cycles, step.Next != after));
         return new StepExplanation(step.Address, text.ToString());
     }
 

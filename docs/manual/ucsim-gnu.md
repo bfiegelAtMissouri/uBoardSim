@@ -137,6 +137,11 @@ Open **Pin Scope**, choose PD6, and press **Run**. The frequency is 16 MHz / 64 
 `in`, `out`, `sbi`, and `cbi` need `_SFR_IO_ADDR(...)` around a register's name. The registers farther up, such as TCCR1B, take `lds` and `sts` with the
 name alone.
 
+## Analog pins
+
+To try the A/D converter, open **A/D converter** in the I/O Registers panel and set a pin's voltage with its slider. The analog
+comparator's two pins have sliders under **Analog comparator**.
+
 ## The serial port
 
 This one sends a greeting at 9600 baud. It appears in the **Serial Port** panel:

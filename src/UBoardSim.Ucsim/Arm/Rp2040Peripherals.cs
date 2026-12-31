@@ -104,8 +104,42 @@ internal static class Rp2040Peripherals
         ["RXMIS"] = "Bytes have arrived", ["TXMIS"] = "There is room for bytes to send", ["RTMIS"] = "Bytes wait, and the line has been still",
     };
 
+    public const string AnalogName = "Analog input (ADC)";
+
     /// <summary>Registers of one header: the part of the names every one of them begins with, and what each is for.</summary>
     private sealed record Group(string Name, string Header, uint Address, string Prefix, (string Register, string Meaning)[] Registers, string Note = "");
+
+    private static readonly (string Register, string Meaning)[] UartRegisters =
+        [
+            ("UARTDR", "Data: a byte written is sent, and a read takes a received byte (not shown here, for that would take it)"), ("UARTFR", "Flags: what waits"),
+            ("UARTIBRD", "The baud rate's divider: clk_peri / (16 × baud), the whole part"), ("UARTFBRD", "Its fraction, in 64ths"), ("UARTLCR_H", "The frame, and the FIFOs. A write takes the new divider"),
+            ("UARTCR", "Control"), ("UARTIFLS", "How full the FIFOs are when their interrupts come"), ("UARTIMSC", "Interrupts enabled"), ("UARTRIS", "What has happened"), ("UARTMIS", "What has happened and is enabled"), ("UARTICR", "A 1 written clears the cause"),
+        ];
+
+    private static readonly (string Register, string Meaning)[] SpiRegisters =
+        [
+            ("SSPCR0", "The frame, and the bit rate's second divider"), ("SSPCR1", "SPI on, and controller or device"), ("SSPDR", "Data: a write sends, and a read takes what has arrived (not shown here, for that would take it)"),
+            ("SSPSR", "Flags: what waits"), ("SSPCPSR", "The bit rate's first divider, an even number"), ("SSPIMSC", "Interrupts enabled"), ("SSPRIS", "What has happened"), ("SSPMIS", "What has happened and is enabled"), ("SSPICR", "A 1 written clears the cause"),
+        ];
+
+    private static readonly (string Register, string Meaning)[] I2cRegisters =
+        [
+            ("IC_CON", "Control: controller or device, and the speed"), ("IC_TAR", "The address of the device to talk to"), ("IC_SAR", "The chip's own address as a device"),
+            ("IC_DATA_CMD", "Data and commands: a write sends a byte or asks for one (not shown here, for a read takes a byte)"), ("IC_FS_SCL_HCNT", "How long SCL is high, in clocks"), ("IC_FS_SCL_LCNT", "How long SCL is low, in clocks"),
+            ("IC_ENABLE", "I2C on"), ("IC_STATUS", "What waits, and whether the bus is in use"), ("IC_INTR_MASK", "Interrupts enabled"), ("IC_RAW_INTR_STAT", "What has happened"), ("IC_INTR_STAT", "What has happened and is enabled"),
+            ("IC_TXFLR", "Bytes and commands that wait to go"), ("IC_RXFLR", "Bytes that have arrived"), ("IC_TX_ABRT_SOURCE", "Why a transfer was given up"),
+        ];
+
+    private static readonly (string Register, string Meaning)[] PioRegisters =
+        [
+            ("CTRL", "The state machines that run, a bit each"), ("FSTAT", "FIFOs full and empty"), ("FDEBUG", "FIFOs that overflowed, ran dry, or stalled. A 1 written clears a bit"), ("FLEVEL", "How many words each FIFO holds"), ("IRQ", "The PIO's own flags"),
+            .. Enumerable.Range(0, 4).SelectMany(n => new[]
+            {
+                ($"SM{n}_CLKDIV", $"State machine {n}: the clock's divider"), ($"SM{n}_EXECCTRL", $"State machine {n}: the wrap, side-set, and JMP's pin"), ($"SM{n}_SHIFTCTRL", $"State machine {n}: the shift registers"),
+                ($"SM{n}_ADDR", $"State machine {n}: the address of its instruction"), ($"SM{n}_INSTR", $"State machine {n}: its instruction. A write runs one at once"), ($"SM{n}_PINCTRL", $"State machine {n}: its pins"),
+            }),
+            ("INTR", "What can raise an interrupt"), ("IRQ0_INTE", "What raises the PIO's first interrupt"), ("IRQ0_INTS", "Interrupts raised"),
+        ];
 
     private static readonly Group[] Groups =
     [
@@ -137,11 +171,27 @@ internal static class Rp2040Peripherals
             ("EN", "The slices that count"), ("INTR", "The slices that have wrapped. A 1 written clears one"), ("INTE", "Interrupts enabled"), ("INTS", "Interrupts raised"),
         ], "Eight slices, each with a counter and two outputs: A drives the even pin, and B the odd one. Interrupt 4 comes at a slice's wrap."),
         new("Serial port (UART0)", "uart", Uart0, "UART_",
+        UartRegisters, "TX can be GPIO0, GPIO12, GPIO16, or GPIO28, and RX GPIO1, GPIO13, GPIO17, or GPIO29, with FUNCSEL 2."),
+        new("Serial port (UART1)", "uart", 0x4003_8000, "UART_", UartRegisters, "TX can be GPIO4, GPIO8, GPIO20, or GPIO24, and RX GPIO5, GPIO9, GPIO21, or GPIO25, with FUNCSEL 2. The Serial Port panel shows UART0 only."),
+        new("SPI0", "spi", 0x4003_C000, "SPI_", SpiRegisters, "RX can be GPIO0, 4, 16, or 20, CSn GPIO1, 5, 17, or 21, SCK GPIO2, 6, 18, or 22, and TX GPIO3, 7, 19, or 23, with FUNCSEL 1."),
+        new("SPI1", "spi", 0x4004_0000, "SPI_", SpiRegisters, "RX can be GPIO8, 12, 24, or 28, CSn GPIO9, 13, 25, or 29, SCK GPIO10, 14, or 26, and TX GPIO11, 15, or 27, with FUNCSEL 1."),
+        new("I2C0", "i2c", 0x4004_4000, "I2C_", I2cRegisters, "SDA can be GPIO0 and every fourth pin after it, and SCL the pin after SDA, with FUNCSEL 3 and the pull-ups on."),
+        new("I2C1", "i2c", 0x4004_8000, "I2C_", I2cRegisters, "SDA can be GPIO2 and every fourth pin after it, and SCL the pin after SDA, with FUNCSEL 3 and the pull-ups on."),
+        new("DMA", "dma", 0x5000_0000, "DMA_",
         [
-            ("UARTDR", "Data: a byte written is sent, and a read takes a received byte (not shown here, for that would take it)"), ("UARTFR", "Flags: what waits"),
-            ("UARTIBRD", "The baud rate's divider: clk_peri / (16 × baud), the whole part"), ("UARTFBRD", "Its fraction, in 64ths"), ("UARTLCR_H", "The frame, and the FIFOs. A write takes the new divider"),
-            ("UARTCR", "Control"), ("UARTIFLS", "How full the FIFOs are when their interrupts come"), ("UARTIMSC", "Interrupts enabled"), ("UARTRIS", "What has happened"), ("UARTMIS", "What has happened and is enabled"), ("UARTICR", "A 1 written clears the cause"),
-        ], "TX can be GPIO0, GPIO12, GPIO16, or GPIO28, and RX GPIO1, GPIO13, GPIO17, or GPIO29, with FUNCSEL 2."),
+            .. Enumerable.Range(0, 4).SelectMany(n => new[]
+            {
+                ($"CH{n}_READ_ADDR", $"Channel {n}: the address it reads next"), ($"CH{n}_WRITE_ADDR", $"Channel {n}: the address it writes next"),
+                ($"CH{n}_TRANS_COUNT", $"Channel {n}: the transfers left"), ($"CH{n}_CTRL_TRIG", $"Channel {n}: control. A write starts it"),
+            }),
+            ("INTR", "The channels that have finished. A 1 written clears one"), ("INTE0", "The channels that raise interrupt 11"), ("INTS0", "Interrupts raised"), ("MULTI_CHAN_TRIGGER", "A 1 written starts a channel"),
+        ], "Twelve channels copy memory and registers without the CPU; the first four show here."),
+        new("PIO0", "pio", 0x5020_0000, "PIO_", PioRegisters, "Four state machines share 32 instructions. A pin is PIO0's when its FUNCSEL is 6."),
+        new("PIO1", "pio", 0x5030_0000, "PIO_", PioRegisters, "Four state machines share 32 instructions. A pin is PIO1's when its FUNCSEL is 7."),
+        new("Clocks", "clocks", 0x4000_8000, "CLOCKS_",
+        [
+            ("CLK_REF_CTRL", "The reference clock's source"), ("CLK_REF_DIV", "Its divider"), ("CLK_SYS_CTRL", "The CPU's clock: its source"), ("CLK_SYS_DIV", "Its divider, in 256ths"), ("CLK_PERI_CTRL", "The clock of UART and SPI"),
+        ]),
         new("SysTick", "m0plus", SystemControl, "M0PLUS_", [("SYST_CSR", "Control"), ("SYST_RVR", "The value it starts from, one less than the period"), ("SYST_CVR", "The count, down to 0. A write clears it")],
             "The core's own timer, which runs isr_systick."),
         new("Interrupt controller (NVIC)", "m0plus", SystemControl, "M0PLUS_",
@@ -150,7 +200,7 @@ internal static class Rp2040Peripherals
             ("NVIC_ICPR", "A 1 written clears a waiting interrupt"), .. Enumerable.Range(0, 8).Select(n => ($"NVIC_IPR{n}", $"The priorities of interrupts {4 * n} to {4 * n + 3}, 0 (first) to 3 (last)")),
             ("ICSR", "The exception that runs, and those that wait"), ("VTOR", "The address of the vector table"), ("SHPR3", "The priorities of PendSV and SysTick"),
         ], "Interrupt n runs isr_irqn. 0 to 3 are the timer's alarms, 4 PWM, 13 the pins, 20 UART0, and 22 the ADC."),
-        new("Analog input (ADC)", "adc", 0x4004_C000, "ADC_", [("CS", "Control: AINSEL is the input, 0 to 3 for GPIO26 to GPIO29, and 4 for the temperature sensor"), ("RESULT", "The last conversion, 0 to 4095")]),
+        new(AnalogName, "adc", 0x4004_C000, "ADC_", [("CS", "Control: AINSEL is the input, 0 to 3 for GPIO26 to GPIO29, and 4 for the temperature sensor"), ("RESULT", "The last conversion, 0 to 4095"), ("FCS", "The FIFO of results"), ("DIV", "The time between conversions, in 48 MHz clocks (256ths)"), ("INTE", "The FIFO's interrupt enabled"), ("INTS", "Interrupt raised")]),
         new("Watchdog", "watchdog", Watchdog, "WATCHDOG_", [("CTRL", "Control, and the time left"), ("LOAD", "A write gives the time until the reset, in half microseconds"), ("REASON", "Why the chip last started: 1 the time ran out, 2 TRIGGER"), ("TICK", "The timer's and SysTick's tick: 12 cycles of the 12 MHz crystal")]),
     ];
 

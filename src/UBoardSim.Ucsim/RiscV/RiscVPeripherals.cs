@@ -19,6 +19,11 @@ internal static class RiscVPeripherals
     /// <summary>Registers of one header: the part of the names every one of them begins with, and what each is for.</summary>
     private sealed record Group(string Name, string Header, string Prefix, (string Register, string Meaning)[] Registers, string Note = "", int Instance = 0);
 
+    public const string AnalogName = "A/D converter";
+
+    /// <summary>Whether a read takes a byte or an entry from a FIFO: UART1's, the USB serial port's, and I2C's data registers.</summary>
+    public static bool ReadingChanges(int address) => address is 0x6001_0000 or 0x6004_3000 or 0x6001_301C;
+
     private const string InterruptMeaning = "A bit for each cause";
 
     private static readonly (string, string)[] TimerRegisters =
@@ -30,6 +35,14 @@ internal static class RiscVPeripherals
         ("INT_ENA_TIMERS", "Interrupts enabled"), ("INT_RAW_TIMERS", "What has happened"), ("INT_ST_TIMERS", "What has happened and is enabled"),
         ("INT_CLR_TIMERS", "A 1 written clears the cause"),
     ];
+
+    private static readonly (string, string)[] UartRegisters =
+        [
+            ("FIFO", "Data: a byte written is sent, and a read takes a received byte (not shown here, for that would take it)"), ("STATUS", "How many bytes wait to be read and to be sent, and the lines"),
+            ("CLKDIV", "The baud rate's divider, with a fraction in 16ths"), ("CLK_CONF", "The clock the divider divides"), ("CONF0", "The frame, and the lines inverted"),
+            ("CONF1", "How full the FIFOs are when their interrupts come"), ("INT_ENA", "Interrupts enabled"), ("INT_RAW", "What has happened"),
+            ("INT_ST", "What has happened and is enabled"), ("INT_CLR", "A 1 written clears the cause"),
+        ];
 
     private static readonly Group[] Groups =
     [
@@ -60,19 +73,41 @@ internal static class RiscVPeripherals
         new("LED PWM controller (LEDC)", "soc/ledc_reg.h", "LEDC_",
         [
             ("CONF", "The clock: APB_CLK_SEL 1 is the 80 MHz APB clock"), ("LSTIMER0_CONF", "Timer 0: the divider (in 256ths) and the resolution"), ("LSTIMER0_VALUE", "Timer 0's count"),
-            .. Enumerable.Range(0, 2).SelectMany(n => new[]
+            .. Enumerable.Range(1, 3).SelectMany(n => new[] { ($"LSTIMER{n}_CONF", $"Timer {n}: the divider (in 256ths) and the resolution"), ($"LSTIMER{n}_VALUE", $"Timer {n}'s count") }),
+            .. Enumerable.Range(0, 6).SelectMany(n => new[]
             {
                 ($"LSCH{n}_CONF0", $"Channel {n}: its timer and its output"), ($"LSCH{n}_HPOINT", $"Channel {n}: the count at which the pin goes high"),
                 ($"LSCH{n}_DUTY", $"Channel {n}: how long the pin is high, in 16ths of a count"), ($"LSCH{n}_CONF1", $"Channel {n}: DUTY_START takes the new duty"),
             }),
         ]),
-        new("Serial port (UART0)", "soc/uart_reg.h", "UART_",
+        new("Serial port (UART0)", "soc/uart_reg.h", "UART_", UartRegisters, "TXD is GPIO21, and RXD is GPIO20."),
+        new("Serial port (UART1)", "soc/uart_reg.h", "UART_", UartRegisters, "Its pins are those that the GPIO matrix gives it. The Serial Port panel shows UART0 only.", 1),
+        new("USB serial port", "soc/usb_serial_jtag_reg.h", "USB_SERIAL_JTAG_",
         [
-            ("FIFO", "Data: a byte written is sent, and a read takes a received byte (not shown here, for that would take it)"), ("STATUS", "How many bytes wait to be read and to be sent, and the lines"),
-            ("CLKDIV", "The baud rate's divider, with a fraction in 16ths"), ("CLK_CONF", "The clock the divider divides"), ("CONF0", "The frame, and the lines inverted"),
-            ("CONF1", "How full the FIFOs are when their interrupts come"), ("INT_ENA", "Interrupts enabled"), ("INT_RAW", "What has happened"),
-            ("INT_ST", "What has happened and is enabled"), ("INT_CLR", "A 1 written clears the cause"),
-        ], "TXD is GPIO21, and RXD is GPIO20."),
+            ("EP1", "Data: a byte written is sent (not shown here, for a read takes a byte)"), ("EP1_CONF", "WR_DONE sends what was written; the other bits say what waits"),
+            ("INT_ENA", "Interrupts enabled"), ("INT_RAW", "What has happened"), ("INT_ST", "What has happened and is enabled"), ("INT_CLR", "A 1 written clears the cause"),
+        ], "D- is GPIO18, and D+ is GPIO19. The Serial Port panel shows UART0 only."),
+        new(AnalogName, "soc/apb_saradc_reg.h", "APB_SARADC_",
+        [
+            ("ONETIME_SAMPLE", "One conversion: the channel, the attenuation, and START"), ("1_DATA_STATUS", "ADC1's last result, in bits 11 to 0"), ("APB_ADC_CLKM_CONF", "The converter's clock"),
+            ("CTRL", "Conversions one after another"), ("CTRL2", "The timer that starts them"), ("INT_ENA", "Interrupts enabled"), ("INT_RAW", "What has happened"), ("INT_ST", "What has happened and is enabled"), ("INT_CLR", "A 1 written clears the cause"),
+        ], "Channel n of ADC1 is GPIOn, 0 to 4. The attenuation sets the range: 0 to about 0.75, 1.05, 1.3, or 2.5 V. ADC2, on GPIO5, is not listed."),
+        new("SPI2", "soc/spi_reg.h", "SPI_",
+        [
+            ("CMD", "USR starts a transfer, and stays 1 until its end"), ("CTRL", "The order of the bits"), ("CLOCK", "The bit rate"), ("USER", "The parts of a transfer"), ("USER1", "The address's length"), ("USER2", "The command and its length"),
+            ("MS_DLEN", "The data's length in bits, less one"), ("MISC", "The chip select pins"), ("W0", "The first four bytes to send, and those received"), ("W1", "The next four bytes"), ("DMA_INT_RAW", "What has happened"),
+        ], "Its pins are those that the GPIO matrix or the IO MUX gives it. The assembler cannot work out ESP-IDF's SPI_CMD_REG(2) and the like: write DR_REG_SPI2_BASE plus the offset."),
+        new("I2C", "soc/i2c_reg.h", "I2C_",
+        [
+            ("CTR", "Control: controller or device, and TRANS_START"), ("SR", "What the bus does, and how many bytes wait"), ("CLK_CONF", "The clock"), ("SCL_LOW_PERIOD", "How long SCL is low"), ("SCL_HIGH_PERIOD", "How long SCL is high"),
+            ("FIFO_CONF", "The FIFOs"), ("DATA", "Data: a byte written goes to the FIFO (not shown here, for a read takes a byte)"), .. Enumerable.Range(0, 8).Select(n => ($"COMD{n}", $"Command {n}: start, write, read, or stop, and how many bytes")),
+            ("INT_ENA", "Interrupts enabled"), ("INT_RAW", "What has happened"), ("INT_STATUS", "What has happened and is enabled"), ("INT_CLR", "A 1 written clears the cause"),
+        ], "Its pins are those that the GPIO matrix gives it."),
+        new("Remote control (RMT)", "soc/rmt_reg.h", "RMT_",
+        [
+            ("SYS_CONF", "The clock"), .. Enumerable.Range(0, 4).Select(n => ($"CH{n}CONF0", $"Channel {n}, which {(2 > n ? "sends" : "receives")}: control")), ("CH2CONF1", "Channel 2: receiver on"), ("CH3CONF1", "Channel 3: receiver on"),
+            .. Enumerable.Range(0, 4).Select(n => ($"CH{n}STATUS", $"Channel {n}: where it is in its memory")), ("INT_ENA", "Interrupts enabled"), ("INT_RAW", "What has happened"), ("INT_ST", "What has happened and is enabled"), ("INT_CLR", "A 1 written clears the cause"),
+        ], "Pulses from a list of lengths, as LED strips and infrared remotes use. Its pins are those that the GPIO matrix gives it."),
         new("Clocks and software interrupts", "soc/system_reg.h", "SYSTEM_",
         [
             ("SYSCLK_CONF", "The CPU's clock source: SOC_CLK_SEL 0 is the crystal, and 1 the PLL"), ("CPU_PER_CONF", "The CPU's speed from the PLL: CPUPERIOD_SEL 0 is 80 MHz, and 1 is 160 MHz"),

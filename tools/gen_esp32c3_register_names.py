@@ -16,7 +16,8 @@ import sys
 import chip_headers
 
 HEADERS = ["soc/soc.h", "soc/gpio_reg.h", "soc/io_mux_reg.h", "soc/gpio_sig_map.h", "soc/uart_reg.h", "soc/timer_group_reg.h",
-           "soc/systimer_reg.h", "soc/ledc_reg.h", "soc/interrupt_core0_reg.h", "soc/system_reg.h", "soc/usb_serial_jtag_reg.h"]
+           "soc/systimer_reg.h", "soc/ledc_reg.h", "soc/interrupt_core0_reg.h", "soc/system_reg.h", "soc/usb_serial_jtag_reg.h", "soc/apb_saradc_reg.h",
+           "soc/spi_reg.h", "soc/i2c_reg.h", "soc/rmt_reg.h"]
 # Include guards, C code (register access from C, attributes, casts), and what is wider than the assembler's constants.
 SKIP = re.compile(r"^(_|__)|_H_?$")
 C_CODE = re.compile(r"\b(volatile|uint32_t|do|static_assert|__attribute__|ETS_\w+|sizeof)\b|ULL\b|\{")

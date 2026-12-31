@@ -54,7 +54,8 @@ without linker relaxation. The simulator is uBoardSim's chip at 160 MHz, with th
 - Registers, addresses, and words are 32 bits. The Memory panel shows SRAM, the program in flash, the constants in flash,
   or RTC memory, and changes to the one that holds the address typed. GPIO9 holds that pin low while pressed in.
 - The I/O Registers panel lists the pins, their IO MUX, interrupts, and outputs, the interrupt controller, the timers, the
-  LED PWM controller, UART0, the clocks, and the CPU's control registers, with the pins open at first.
+  LED PWM controller, UART0 and UART1, the USB serial port, the A/D converter, SPI, I2C, the RMT, the clocks, and the CPU's
+  control registers, with the pins open at first.
 - A program stops with a message at what a chip does without a sign, among them a peripheral used without its clock and a
   byte or halfword written to an I/O register. Once the program sets `mtvec`, exceptions go to its own routine instead.
 - Back is offered for the first 10 million instructions.
@@ -76,8 +77,8 @@ chip at 125 MHz; it needs no boot ROM.
   releases them through the RESETS register. The guide's Resets topic shows how.
 - Registers, addresses, and words are 32 bits. The Memory panel shows SRAM, the program in flash, or the constants in
   flash, and changes to the one that holds the address typed. GPIO15 holds that pin low while pressed in.
-- The I/O Registers panel lists SIO's pins, the pins' functions, interrupts, and pads, the resets, the timer, PWM, UART0,
-  SysTick, the interrupt controller, the A/D converter, and the watchdog, with SIO's pins open at first.
+- The I/O Registers panel lists SIO's pins, the pins' functions, interrupts, and pads, the resets, the timer, PWM, the UARTs,
+  SPI, I2C, DMA, PIO, the clocks, SysTick, the interrupt controller, the A/D converter, and the watchdog, with SIO's pins open at first.
 - A program stops with a message at what a chip does without a sign, among them a peripheral used while in reset, a read
   of SRAM it never wrote, and a HardFault (an unaligned access is one) when it has no `isr_hardfault` of its own.
 - Back is offered for the first 10 million instructions.
@@ -286,6 +287,13 @@ On a Mac, Cmd works in place of Ctrl.
   cycle, and period from the last complete period, at the 68HC11's E clock of 2 MHz or the ATmega328P's CPU clock of 16 MHz. Wookie's Pin Scope shows one pin, chosen
   with Attach (port A-D, pin 0-7), with a window-size slider from 0 to 250,000 clocks and the period in seconds; for
   a loop that toggles a port C pin every 9 E cycles, both report 111111.111 Hz and 50.00% duty.
+- **Cycles** (all but the 68HC11): the explanation of the last step ends with the instruction's clock cycles and what the pipeline did in
+  them: fetched the next instruction, held it, or dropped it at a jump. On the ESP32-C3 and the RP2040 it also says when
+  most of the cycles were a wait for flash, at a miss of the cache.
+- **Analog inputs** (all but the 68HC11), in the I/O Registers panel's A/D converter: a slider and a box for the voltage on each analog pin.
+  The ATmega328P has ADC0 to ADC5, and AIN0 and AIN1 under Analog comparator, 0 to 5 V (AVCC and AREF are 5 V); the RP2040 GPIO26 to GPIO29
+  and the ESP32-C3 GPIO0 to GPIO4, 0 to 3.3 V. The voltage stays over a reset. The pin's digital input sees it too: a voltage between the
+  chip's levels for 0 and 1 leaves the bit as it was. A click on the pin's bit applies the supply voltage or 0 V.
 - **Serial Port** (ATmega328P): what the program sends from USART0, as text or in hex, the baud rate and frame it has set,
   and a box for text to send to it. The text arrives on PD0 (RXD) as frames at the program's baud rate, so the Pin Scope
   shows them, and the program loses bytes that it does not read in time. A byte shows when the program writes it to UDR0,

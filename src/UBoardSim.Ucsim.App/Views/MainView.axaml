@@ -943,6 +943,20 @@
                     </StackPanel>
                     </Panel>
                     </Panel>
+                    <Panel IsVisible="{Binding IsOpen}">
+                      <ItemsControl ItemsSource="{Binding AnalogInputs}" IsVisible="{Binding HasAnalogInputs}" Margin="6,0,0,4">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:AnalogInputViewModel">
+                            <Grid ColumnDefinitions="90,*,56,Auto" ToolTip.Tip="The voltage on this pin from outside">
+                              <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                              <Slider Grid.Column="1" Minimum="0" Maximum="{Binding Highest}" Value="{Binding Volts}" SmallChange="0.05" LargeChange="0.5" Margin="4,0" />
+                              <TextBox Grid.Column="2" Classes="mono" Text="{Binding Text, UpdateSourceTrigger=LostFocus}" Padding="4,2" MinHeight="0" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="3" Text="V" Margin="4,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Panel>
                     <ItemsControl ItemsSource="{Binding Registers}" IsVisible="{Binding IsOpen}" Margin="6,0,0,0">
                       <ItemsControl.DataTemplates>
                         <DataTemplate x:DataType="vm:WidePeripheralRegisterViewModel">

@@ -103,7 +103,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     private ulong now, pending, untilDeadline, referenceRemainder, idleCycles;
 
     /// <summary>The instruction that ran last, or, with no bytes, the interrupt taken.</summary>
-    private readonly record struct LastInstruction(int Address, uint Word, int Length, uint Next, bool Trapped);
+    private readonly record struct LastInstruction(int Address, uint Word, int Length, uint Next, bool Trapped, long Cycles);
 
     public RiscVProcessor() : base(ProgramStart, SramStart, SramEnd, SramStart) => StartAgain();
 
@@ -211,6 +211,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     {
         chip = new Esp32C3(FlashSize);
         last = null;
+        ConnectAnalogPins();
         now = pending = referenceRemainder = idleCycles = 0;
         chip.Bus.Flash[0] = EndlessLoop & 0xFF;
         chip.Bus.Flash[1] = EndlessLoop >> 8;
@@ -410,6 +411,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
         Accesses.Clear();
         uint word = 0;
         ulong ticks;
+        long cycles = 0;
         if (waits)
         {
             ticks = Wait();
@@ -422,7 +424,8 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
                 for (int n = 0; 32 > n; ++n) registersBefore[n] = Core.GetX(n);
                 word = interrupted ? 0 : WordAt(address);
             }
-            ticks = ToReference((ulong)Core.Step());
+            cycles = Core.Step();
+            ticks = ToReference((ulong)cycles);
         }
         now += ticks;
         pending += ticks;
@@ -445,7 +448,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
             if (!interrupted) LastInstructionAddress = (int)address;
             if (!Replaying)
             {
-                last = new LastInstruction((int)address, word, interrupted ? 0 : LengthOf((byte)word), Core.Pc, trapped);
+                last = new LastInstruction((int)address, word, interrupted ? 0 : LengthOf((byte)word), Core.Pc, trapped, cycles);
             }
             if (trapped && UnsetTrapTable == TrapTable)
             {
@@ -609,7 +612,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     public int ReadPeripheral(PeripheralRegister register)
     {
         if (RiscVPeripherals.FirstAddress > register.Address) return (int)Csr(register.Address);
-        if (UartFifo == register.Address) return 0;
+        if (UartFifo == register.Address || RiscVPeripherals.ReadingChanges(register.Address)) return 0;
         if (0 < pending) Flush();
         return (int)Devices.Read32((uint)register.Address);
     }
@@ -630,7 +633,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
             {
                 foreach (int pin in RiscVPeripherals.Pins.Where(pin => 0 != (changed >> pin & 1)))
                 {
-                    processor.Devices.Gpio.SetInput(pin, 0 != (value >> pin & 1));
+                    processor.DrivePin(pin, 0 != (value >> pin & 1));
                 }
             }
             else
@@ -720,6 +723,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
             int number = (int)(step.Word >> 20);
             text.Append($" {RiscVDisassembler.CsrName(number)} is now {Hex(Csr(number))}.");
         }
+        if (!step.Trapped) text.Append(PipelineText(step.Cycles, step.Next != (uint)(step.Address + step.Length), severalFetched: true, flashWaitFrom: 60));
         return new StepExplanation(step.Address, text.ToString());
     }
 

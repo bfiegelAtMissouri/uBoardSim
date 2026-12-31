@@ -347,6 +347,15 @@ public class MainViewTests
             Assert.Contains("Timer 0 (8-bit)", vm.OpenPeripherals["avr"]);
             Gui.Settle();
             Gui.Screenshot(window, "ucsim-avr-registers");
+            // A voltage on an analog pin, typed and by the slider.
+            var converter = vm.Peripherals.Single(peripheral => "A/D converter" == peripheral.Name);
+            foreach (var other in vm.Peripherals) other.IsOpen = ReferenceEquals(other, converter);
+            converter.AnalogInputs[1].Text = "2.5 V";
+            Assert.Equal(2.5, converter.AnalogInputs[1].Volts);
+            converter.AnalogInputs[1].Volts = 1.254;
+            Assert.Equal("1.25", converter.AnalogInputs[1].Text);
+            Gui.Settle();
+            Gui.Screenshot(window, "ucsim-avr-analog");
             Assert.True(vm.SelectProcessor("hc11"));
             Assert.Equal("Port A", vm.Peripherals[0].Name);
             Assert.Contains("ORG\t$B000", vm.SourceText);

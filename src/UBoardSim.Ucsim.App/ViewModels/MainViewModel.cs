@@ -656,7 +656,18 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     OpenPeripherals[ProcessorId] = Peripherals.Where(shown => shown.IsOpen).Select(shown => shown.Name).ToList();
                     OpenPeripheralsChanged?.Invoke();
-                }, peripheral.Note, PortOf(peripheral.Name)));
+                }, peripheral.Note, PortOf(peripheral.Name), AnalogInputsOf(peripheral.Name)));
+    }
+
+    private AnalogInputViewModel[] AnalogInputsOf(string peripheral)
+    {
+        var source = processor;
+        return source.AnalogInputs.Select((input, index) => (input, index)).Where(one => peripheral == one.input.Peripheral)
+            .Select(one => new AnalogInputViewModel(one.input.Name, one.input.HighestVolts, () => source.AnalogVoltage(one.index), volts =>
+            {
+                source.SetAnalogVoltage(one.index, volts);
+                RefreshAll(scroll: false);
+            })).ToArray();
     }
 
     private PeripheralRegisterViewModel RowOf(PeripheralRegister register)

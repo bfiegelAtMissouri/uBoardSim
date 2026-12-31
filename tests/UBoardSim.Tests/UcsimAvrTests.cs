@@ -194,9 +194,9 @@ public class UcsimAvrTests
         }
         Next();
         Next();
-        Assert.Equal("ADD: Add without carry. Rd ← Rd + Rr. r16 was 0xC8, now 0x2C (44). Flags: C is now 1.", Next());
-        Assert.Equal("STS: Store direct to data space. (k) ← Rr. Wrote 0x2C to 0x0100 (x).", Next());
-        Assert.Equal("BRCS: Branch if carry set. if C = 1, PC ← k. The condition was true: it branches to 0x0000.", Next());
+        Assert.Equal("ADD: Add without carry. Rd ← Rd + Rr. r16 was 0xC8, now 0x2C (44). Flags: C is now 1. 1 cycle: the next instruction was fetched while this one executed.", Next());
+        Assert.Equal("STS: Store direct to data space. (k) ← Rr. Wrote 0x2C to 0x0100 (x). 2 cycles: the next instruction, already fetched, waited for this one to finish.", Next());
+        Assert.Equal("BRCS: Branch if carry set. if C = 1, PC ← k. The condition was true: it branches to 0x0000. 2 cycles: the instruction after it, already fetched, was dropped, and another was fetched.", Next());
     }
 
     [Fact(DisplayName = "uCSim ATmega328P: the source's parts, for coloring, with the message on the part it is about")]

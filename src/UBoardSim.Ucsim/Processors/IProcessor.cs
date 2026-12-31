@@ -167,6 +167,15 @@ public interface IProcessor
 
     // ------------------------------------------------------------------ pins and the serial port
 
+    /// <summary>The pins that take a voltage, by the peripheral that reads them.</summary>
+    IReadOnlyList<AnalogInput> AnalogInputs => [];
+
+    /// <summary>The voltage applied to an input (an index into <see cref="AnalogInputs"/>).</summary>
+    double AnalogVoltage(int input) => 0;
+
+    /// <summary>Applies a voltage to an input from outside, which stays over a reset (Step Back's history starts again).</summary>
+    void SetAnalogVoltage(int input, double volts) => throw new NotSupportedException();
+
     /// <summary>The frequency of the clock that <see cref="Cycles"/> counts, in hertz.</summary>
     double ClockHz { get; }
 

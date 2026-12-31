@@ -28,7 +28,9 @@ internal static class Esp32C3Names
         {
             if (RegisterMacro.Match(definition) is { Success: true } match)
             {
-                found.Add((match.Groups[1].Value, $"{match.Groups[1].Value}_REG{(match.Groups[2].Success ? $"({instance})" : "")}", []));
+                // SPI's base is a C conditional, which the assembler does not take: the chip has one such peripheral, SPI2.
+                found.Add((match.Groups[1].Value, definition.Contains("REG_SPI_BASE(i)", StringComparison.Ordinal)
+                    ? definition[match.Length..].Replace("REG_SPI_BASE(i)", "DR_REG_SPI2_BASE", StringComparison.Ordinal) : $"{match.Groups[1].Value}_REG{(match.Groups[2].Success ? $"({instance})" : "")}", []));
             }
             else if (0 < found.Count && definition.Split(' ')[0] is { } name && name.EndsWith("_S", StringComparison.Ordinal))
             {

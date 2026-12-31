@@ -198,8 +198,13 @@ public sealed partial class ScopeChannelViewModel : ObservableObject
 
 /// <summary>A peripheral's registers in the I/O Registers panel, which can be folded away.</summary>
 public sealed partial class PeripheralViewModel(string name, bool isOpen, IReadOnlyList<PeripheralRegisterViewModel> registers, Action changed,
-    string note = "", PortViewModel? port = null) : ObservableObject
+    string note = "", PortViewModel? port = null, IReadOnlyList<AnalogInputViewModel>? analogInputs = null) : ObservableObject
 {
+    /// <summary>The pins the peripheral reads a voltage from.</summary>
+    public IReadOnlyList<AnalogInputViewModel> AnalogInputs { get; } = analogInputs ?? [];
+
+    public bool HasAnalogInputs => 0 < AnalogInputs.Count;
+
     /// <summary>The port's LEDs, or null.</summary>
     public PortViewModel? Port { get; } = port;
 
@@ -229,7 +234,43 @@ public sealed partial class PeripheralViewModel(string name, bool isOpen, IReadO
     {
         if (!IsOpen) return;
         Port?.Refresh();
+        foreach (var input in AnalogInputs) input.Refresh();
         foreach (var register in Registers) register.Refresh();
+    }
+}
+
+/// <summary>A pin's voltage, which the user sets with a slider or types.</summary>
+public sealed class AnalogInputViewModel(string name, double highest, Func<double> read, Action<double> write) : ObservableObject
+{
+    public string Name { get; } = name;
+
+    public double Highest { get; } = highest;
+
+    public double Volts
+    {
+        get => read();
+        set
+        {
+            double rounded = Math.Round(Math.Clamp(value, 0, Highest), 2);
+            if (rounded != read()) write(rounded);
+            Refresh();
+        }
+    }
+
+    public string Text
+    {
+        get => Volts.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        set
+        {
+            if (double.TryParse(value.Replace(',', '.').TrimEnd('V', 'v', ' '), System.Globalization.CultureInfo.InvariantCulture, out double volts) && double.IsFinite(volts)) Volts = volts;
+            else Refresh();
+        }
+    }
+
+    public void Refresh()
+    {
+        OnPropertyChanged(nameof(Volts));
+        OnPropertyChanged(nameof(Text));
     }
 }
 

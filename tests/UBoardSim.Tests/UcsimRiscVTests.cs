@@ -365,7 +365,7 @@ public class UcsimRiscVTests
         string Next()
         {
             processor.Step();
-            return processor.ExplainLastStepText();
+            return processor.ExplainLastOperation();
         }
         Assert.Equal("LI: Load immediate. rd ← imm. a0 was 0x00000000, now 0xFFFFFFFB (-5).", Next());
         Assert.StartsWith("AUIPC (a part of LA): Add upper immediate to PC. rd ← PC + imm × 4096. a1 was", Next());

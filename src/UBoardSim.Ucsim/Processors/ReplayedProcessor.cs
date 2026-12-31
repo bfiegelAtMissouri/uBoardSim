@@ -126,9 +126,11 @@ public abstract partial class ReplayedProcessor<TSelf> where TSelf : ReplayedPro
     public void Load(AssembledProgram program, bool isReset = false)
     {
         Program = program;
+        var outside = AppliedFromOutside().ToArray();
         changes.Clear();
         historyStart = 0;
         StartAgain();
+        foreach (var change in outside) Change(change);
     }
 
     /// <summary>Puts the program at its start. The processor's constructor calls it too, for there is a chip without a program.</summary>
@@ -139,6 +141,7 @@ public abstract partial class ReplayedProcessor<TSelf> where TSelf : ReplayedPro
         LastInstructionAddress = null;
         PendingError = null;
         ended = false;
+        volts = new double?[AnalogInputs.Count];
         Restart();
         StartFollowing();
     }

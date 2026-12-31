@@ -111,6 +111,10 @@ public sealed record StackSlot(int Index, int Address, int Value, string Tag, in
 /// <summary>The instruction at the program counter, for the line under the List View.</summary>
 public sealed record NextInstruction(int Address, string Mnemonic);
 
+/// <summary>A pin that takes a voltage from 0 to <paramref name="HighestVolts"/>: its name, and the name of the
+/// <see cref="Peripheral"/> that reads it.</summary>
+public sealed record AnalogInput(string Name, string Peripheral, double HighestVolts);
+
 /// <summary>What the last instruction did and why its flags (or its branch) came out as they did.</summary>
 public sealed record StepExplanation(int Address, string Text);
 
