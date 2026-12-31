@@ -60,6 +60,7 @@ public sealed class SimulatorState
     internal readonly List<int> UnmappedProgramBytes = new();
     internal readonly IoPorts.State Ports = new();
     internal readonly List<PinEvent> PinLog = new();
+    internal readonly List<byte> Sent = new(), Typed = new();
     internal RegisterValues.State Values;
 }
 
@@ -211,6 +212,8 @@ public sealed partial class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11D
         state.UnmappedProgramBytes.AddRange(UnmappedProgramBytes);
         Ports.Save(state.Ports);
         state.PinLog.AddRange(Ports.PinLog);
+        state.Sent.AddRange(Ports.Sent);
+        state.Typed.AddRange(Ports.Typed);
         return state;
     }
 
@@ -238,6 +241,10 @@ public sealed partial class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11D
         Ports.Restore(state.Ports);
         Ports.PinLog.Clear();
         Ports.PinLog.AddRange(state.PinLog);
+        Ports.Sent.Clear();
+        Ports.Sent.AddRange(state.Sent);
+        Ports.Typed.Clear();
+        Ports.Typed.AddRange(state.Typed);
         pendingError = null;
         values.Changed(Registers);
         values.Current = state.Values;

@@ -32,17 +32,18 @@ public readonly record struct PinEvent(long Cycle, PortId Port, byte Pins);
 ///       PORTB, PORTC, and PORTCL read 0; the other registers work as in Briefcase mode.</item>
 /// <item>The main timer (M68HC11 Reference Manual, section 10): TCNT counts E-clock cycles (divided by the TMSK2
 ///       prescaler); TOF, RTIF, the output-compare flags, and input capture on PA2-PA0 set their flags, and request
-///       their interrupts when enabled in TMSK1 and TMSK2. Writing 1 to a TFLG1 or TFLG2 bit clears it. As in
-///       Wookie, output compares set flags but do not change the port A pins.</item>
+///       their interrupts when enabled in TMSK1 and TMSK2. Writing 1 to a TFLG1 or TFLG2 bit clears it. With
+///       <see cref="WookieBehavior"/>, output compares set flags but do not change the port A pins.</item>
 /// <item>The pulse accumulator (Reference Manual section 11): with PAEN set, PACNT counts PA7 edges (event mode) or
 ///       E/64 clocks while PA7 is at its gate level (gated mode), setting PAIF and PAOVF and requesting their
 ///       interrupts when enabled in TMSK2. Wookie counts PA7 edges the same way.</item>
 /// <item>The 4-character display: a write to PORTB shows that character at the position given by port C bits 1-0,
 ///       with position 0 the rightmost character.</item>
 /// </list>
-/// The other registers (SCI, SPI, A/D, ...) are stored but have no behavior.
+/// The output compares' pins, the SCI, the SPI, and the A/D converter are in IoPorts.Devices.cs. The other registers (the
+/// COP timer's, the EEPROM's, ...) are stored but have no behavior; CONFIG has the COP timer off.
 /// </summary>
-public sealed class IoPorts
+public sealed partial class IoPorts
 {
     public const int Base = 0x1000, Count = 0x40;
     public const int PORTA = 0x00, PIOC = 0x02, PORTC = 0x03, PORTB = 0x04, PORTCL = 0x05, DDRC = 0x07,
@@ -122,6 +123,7 @@ public sealed class IoPorts
             regs[TFLG1] = 0x6F;
             regs[TFLG2] = 0x69;
         }
+        ResetDevices(cycle);
         stafArmed = false;
         stafWritten = false;
         portclLatched = false;
@@ -146,7 +148,9 @@ public sealed class IoPorts
         internal readonly byte[] Display = new byte[4];
         internal long TimerCycle;
         internal bool StafArmed, StafWritten, StraLevel, PortclLatched;
-        internal int PinLogCount;
+        internal int PinLogCount, SentCount, TypedCount;
+        internal readonly double?[] AnalogVolts = new double?[8];
+        internal DeviceState Devices;
     }
 
     /// <summary>Copies the ports' state into <paramref name="state"/> (reused, so a run allocates nothing).</summary>
@@ -162,6 +166,10 @@ public sealed class IoPorts
         state.StraLevel = straLevel;
         state.PortclLatched = portclLatched;
         state.PinLogCount = PinLog.Count;
+        state.SentCount = Sent.Count;
+        state.TypedCount = Typed.Count;
+        Array.Copy(analogVolts, state.AnalogVolts, analogVolts.Length);
+        state.Devices = device;
     }
 
     public void Restore(State state)
@@ -175,6 +183,10 @@ public sealed class IoPorts
         stafWritten = state.StafWritten;
         straLevel = state.StraLevel;
         portclLatched = state.PortclLatched;
+        device = state.Devices;
+        Array.Copy(state.AnalogVolts, analogVolts, analogVolts.Length);
+        if (Sent.Count > state.SentCount) Sent.RemoveRange(state.SentCount, Sent.Count - state.SentCount);
+        if (Typed.Count > state.TypedCount) Typed.RemoveRange(state.TypedCount, Typed.Count - state.TypedCount);
         if (PinLog.Count > state.PinLogCount) PinLog.RemoveRange(state.PinLogCount, PinLog.Count - state.PinLogCount);
     }
 
@@ -184,6 +196,7 @@ public sealed class IoPorts
     public byte Peek(int offset) => offset switch
     {
         PORTCL or TCNTH or TCNTL or PORTB or PORTA or PORTC or PORTD or PORTE => ReadPortValue(offset),
+        SPDR when !WookieBehavior => device.ShiftReceived,
         _ => regs[offset],
     };
 
@@ -196,7 +209,7 @@ public sealed class IoPorts
         PortId.A => (byte)(0x78 | (0 != (regs[PACTL] & 0x80) ? 0x80 : 0)),
         PortId.B => 0xFF,
         PortId.C => regs[DDRC],
-        PortId.D => (byte)(regs[DDRD] & 0x3F),
+        PortId.D => PortDOutputs(),
         _ => 0x00,
     };
 
@@ -205,10 +218,10 @@ public sealed class IoPorts
 
     private byte Latch(PortId port) => port switch
     {
-        PortId.A => regs[PORTA],
+        PortId.A => WookieBehavior ? regs[PORTA] : device.PortALevels,
         PortId.B => regs[PORTB],
         PortId.C => regs[PORTC],
-        PortId.D => regs[PORTD],
+        PortId.D => PortDLevels(),
         _ => 0,
     };
 
@@ -370,7 +383,7 @@ public sealed class IoPorts
     /// priority table (RTI, IC1-IC3, OC1-OC4, I4/O5, TOF, pulse accumulator overflow, pulse accumulator input), or null.
     /// </summary>
     /// <summary>True when TMSK1 or TMSK2 enables any timer or pulse accumulator interrupt.</summary>
-    public bool TimerInterruptsEnabled => 0 != regs[TMSK1] || 0 != (regs[TMSK2] & 0xF0);
+    public bool TimerInterruptsEnabled => 0 != regs[TMSK1] || 0 != (regs[TMSK2] & 0xF0) || DeviceInterruptsEnabled;
 
     public (ushort Vector, string Name)? TimerInterrupt
     {
@@ -389,7 +402,7 @@ public sealed class IoPorts
             if (0 != (flags2 & 0x80)) return (0xFFDE, "TOF");
             if (0 != (flags2 & PAOVF)) return (0xFFDC, "PAOV");
             if (0 != (flags2 & PAIF)) return (0xFFDA, "PAI");
-            return null;
+            return DeviceInterrupt;
         }
     }
 
@@ -424,6 +437,8 @@ public sealed class IoPorts
                     stafArmed = false;
                 }
                 return ReadPortValue(PORTCL);
+            case >= SPCR and <= ADR1 + 3 when !WookieBehavior:
+                return ReadDevice(offset);
             default:
                 return ReadPortValue(offset);
         }
@@ -483,9 +498,11 @@ public sealed class IoPorts
                 if (!ExpandedMode && !DisplayPiocIncorrect) Display[3 - (Pins(PortId.C) & 3)] = value;
                 break;
             default:
-                regs[offset] = value;
+                if (!WriteDevice(offset, value)) regs[offset] = value;
                 break;
         }
+        FollowPortA();
+        if (DDRD == offset) CheckModeFault();
     }
 
     /// <summary>As in Wookie, a port write changes only the latch bits that are outputs at the time.</summary>
@@ -503,7 +520,9 @@ public sealed class IoPorts
         byte mask = (byte)(1 << bit);
         if (level) ExternalInputs[(int)port] |= mask;
         else ExternalInputs[(int)port] &= (byte)~mask;
+        if (PortId.E == port) analogVolts[bit] = null;
         Sample(cycle);
+        CheckModeFault();
     }
 
     /// <summary>Current level of the STRA input pin.</summary>
@@ -538,7 +557,13 @@ public sealed class IoPorts
     /// <summary>Records any pin changes at the given cycle count. Called after each instruction.</summary>
     public void Sample(long cycle)
     {
+        RunDevices(cycle);
         AdvanceTimer(cycle);
+        LogPins(cycle);
+    }
+
+    private void LogPins(long cycle)
+    {
         for (int p = 0; 5 > p; ++p)
         {
             byte pins = Pins((PortId)p);
@@ -548,7 +573,9 @@ public sealed class IoPorts
                 CaptureInputs(lastPins[p], pins);
                 PulseAccumulatorEdge(lastPins[p], pins);
             }
+            bool lineChanged = (int)PortId.D == p && 0 != ((pins ^ lastPins[p]) & Rxd);
             lastPins[p] = pins;
+            if (lineChanged) ReceiveLineEdge(0 != (pins & Rxd), cycle);
             PinLog.Add(new PinEvent(cycle, (PortId)p, pins));
             if (200_000 < PinLog.Count) PinLog.RemoveRange(0, 100_000);
         }

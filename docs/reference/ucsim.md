@@ -168,7 +168,7 @@ the ATmega328P, the ESP32-C3, or the RP2040. The window title names the chosen p
 (68HC11) ..."), as do About and the CPU panel's title. What belongs to a processor comes from it: the CPU panel's
 registers and flags, the processor modes and the processor's own choices in Settings, the Help tab's instructions,
 directives, and syntax, the Source editor's coloring and tips, the peripherals in the I/O Registers panel, and the
-Serial Port panel (for all but the 68HC11). The rest of the window stays as it is.
+Serial Port panel. The rest of the window stays as it is.
 
 **Settings** holds the choices that are usually set once: the processor mode (Full Memory, Briefcase, Rug Warrior
 Bootstrap, or Rug Warrior Expanded, the default), the Run speed, **Strict Motorola syntax**, **STOP ends the program**
@@ -290,14 +290,14 @@ On a Mac, Cmd works in place of Ctrl.
 - **Cycles** (all but the 68HC11): the explanation of the last step ends with the instruction's clock cycles and what the pipeline did in
   them: fetched the next instruction, held it, or dropped it at a jump. On the ESP32-C3 and the RP2040 it also says when
   most of the cycles were a wait for flash, at a miss of the cache.
-- **Analog inputs** (all but the 68HC11), in the I/O Registers panel's A/D converter: a slider and a box for the voltage on each analog pin.
-  The ATmega328P has ADC0 to ADC5, and AIN0 and AIN1 under Analog comparator, 0 to 5 V (AVCC and AREF are 5 V); the RP2040 GPIO26 to GPIO29
+- **Analog inputs**, in the I/O Registers panel's A/D converter: a slider and a box for the voltage on each analog pin.
+  The 68HC11 has PE0 to PE7, 0 to 5 V; the ATmega328P ADC0 to ADC5, and AIN0 and AIN1 under Analog comparator, 0 to 5 V (AVCC and AREF are 5 V); the RP2040 GPIO26 to GPIO29
   and the ESP32-C3 GPIO0 to GPIO4, 0 to 3.3 V. The voltage stays over a reset. The pin's digital input sees it too: a voltage between the
   chip's levels for 0 and 1 leaves the bit as it was. A click on the pin's bit applies the supply voltage or 0 V.
-- **Serial Port** (ATmega328P): what the program sends from USART0, as text or in hex, the baud rate and frame it has set,
+- **Serial Port**: what the program sends from its first serial port (the ATmega328P's USART0, the 68HC11's SCI), as text or in hex, the baud rate and frame it has set,
   and a box for text to send to it. The text arrives on PD0 (RXD) as frames at the program's baud rate, so the Pin Scope
   shows them, and the program loses bytes that it does not read in time. A byte shows when the program writes it to UDR0,
-  a frame before its last bit leaves PD1. The 68HC11's serial port is not simulated.
+  a frame before its last bit leaves PD1; the 68HC11's shows when its start bit does.
 - **Memory Map**: the current processor mode's regions (RAM, the control registers, the vectors, and the addresses
   with no memory) and, after Assemble, where the program's code, data, and RMB variables are; a block where the mode
   has no memory is red.
@@ -330,8 +330,18 @@ Real-Time Interrupt) of the M68HC11 Reference Manual (M68HC11RM Rev. 6.1):
 - TOF sets when TCNT passes $FFFF; RTIF sets every 8192 E cycles times 1, 2, 4, or 8 (PACTL RTR1-RTR0); OC1F-OC4F
   and I4/O5F set when TCNT reaches TOC1-TOC5; an edge on PA2, PA1, or PA0 chosen in TCTL2 copies TCNT into TIC1-TIC3
   and sets IC1F-IC3F. Each requests its interrupt when enabled in TMSK1 or TMSK2, in the Reference Manual's priority
-  order, below IRQ. Writing 1 to a TFLG1 or TFLG2 bit clears it. As in Wookie, output compares do not change the
-  port A pins.
+  order, below IRQ. Writing 1 to a TFLG1 or TFLG2 bit clears it. An output compare changes its pin at the match
+  as TCTL1 says (OC2 is PA6, OC3 PA5, OC4 PA4, OC5 PA3), and output compare 1 those that OC1M names, to OC1D's levels. A pin an output
+  compare has keeps its level until the first match, and a write to PORTA does not change it. A 1 written to CFORC acts at the
+  next timer count, without the flag. Wookie does not change the pins.
+- SCI (section 9 of the manual): TxD is PD1 and RxD PD0 while TE and RE are set. Baud rate, 8 or 9 data bits, the double buffers, the preamble,
+  breaks, the wakeup function, and TDRE, TC, RDRF, IDLE, OR, and FE with their clearing sequences and the interrupt at $FFD6. A byte
+  written to SCDR without a read of SCSR before it is not sent, since TDRE stays set. NF never sets: the lines have no noise.
+- SPI (section 8): the master in all four modes and rates, with SPIF, WCOL, and the mode fault, and the interrupt at $FFD8. A slave
+  has no master to clock it. SCK, MOSI, and SS are outputs only where DDRD says so, and MISO reads PD2's level.
+- A/D converter (section 12): a write to ADCTL starts four conversions, the first result 34 E cycles after the write and each of the others
+  32 later, then CCF; SCAN and MULT work. Without ADPU in OPTION no result comes. Reserved channels read $00.
+- With CONFIG $0C the COP timer is off, and only a programmer turns it on, so it is not simulated.
 - TOC1-TOC4 and TI4/O5 reset to $FFFF, SPCR to $04, SCSR to $C0, INIT to $01, and CONFIG to $0C.
 - Pulse accumulator (PACTL PAEN set): in event mode PACNT counts PA7 edges (falling when PEDGE = 0, rising when
   PEDGE = 1) and each sets PAIF; in gated mode PACNT counts every 64 E cycles while PA7 is high (PEDGE = 0) or low
@@ -667,7 +677,7 @@ Wookie behavior not reproduced (rare cases):
 - In Rug Warrior Bootstrap mode, Wookie's XIRQ vector ($BFF4) holds $F16C instead of $00F1, and the bytes of
   $BF00-$BFFF it does not set hold leftover text that reads without an error (WookieQuirks.md).
 
-Not implemented: output-compare pin actions (Wookie does not change the pins either), and printing (uCSim saves the
+Not implemented: printing (uCSim saves the
 source and the listing, which any editor can print).
 
 ### Checked by running Wookie

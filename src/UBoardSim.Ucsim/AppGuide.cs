@@ -184,6 +184,7 @@ public static class AppGuide
             "• The S bit is 1 after reset (CCR = $D0); in Wookie it is 0 (CCR = $50).\n" +
             "• A program that uses a register or a flag before giving it a value stops with an error; Wookie starts them at 0 and runs on. " +
             "Running into data stops it too.\n" +
+            "• The serial port (SCI), the SPI, the A/D converter, and the output compares' pins work; in Wookie they do nothing.\n" +
             "• Commas between bit-instruction operands (BSET $10,$80) are an error; Wookie reads them as an indexed " +
             "instruction with a different mask.\n" +
             "• After Assemble, a program starts at the reset vector; Wookie starts at the first instruction, which is the same " +

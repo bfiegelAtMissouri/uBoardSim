@@ -45,11 +45,11 @@ public class UcsimManualTests
     [Fact(DisplayName = "Manual: uCSim's first program adds 20 and 22")]
     public void FirstProgram() => Assert.Equal(42, Variable(Run("hc11", Assert.Single(Blocks("ucsim.md", "asm"))), "SUM"));
 
-    [Fact(DisplayName = "Manual: the 68HC11 page's programs find the largest value, double a number, write HC11 on the display, and count four interrupts")]
+    [Fact(DisplayName = "Manual: the 68HC11 page's programs find the largest value, double a number, write HC11 on the display, count four interrupts, send a greeting, and measure a voltage")]
     public void Hc11()
     {
         var programs = Blocks("ucsim-68hc11.md", "asm");
-        Assert.Equal(4, programs.Length);
+        Assert.Equal(6, programs.Length);
         Assert.Equal(91, Variable(Run("hc11", programs[0]), "BIGGEST"));
 
         // As the page says: 200 is the largest compared unsigned, and not with BGE.
@@ -68,6 +68,9 @@ public class UcsimManualTests
         var ticks = Run("hc11", programs[3]);
         Assert.Equal(4, Variable(ticks, "TICKS"));
         Assert.InRange(ticks.Cycles, 4 * 8192, 4 * 8192 + 200);
+
+        Assert.Equal("Hello", Encoding.ASCII.GetString(Run("hc11", programs[4]).Serial!.Sent.ToArray()));
+        Assert.Equal(0, Variable(Run("hc11", programs[5]), "RESULT"));
     }
 
     [Fact(DisplayName = "Manual: the other processors' page adds a table on each, makes 1 kHz on PD6, sends a greeting, and sets GPIO15 and GPIO10 high")]

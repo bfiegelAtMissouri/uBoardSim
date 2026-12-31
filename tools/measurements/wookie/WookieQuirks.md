@@ -69,9 +69,16 @@ value as Wookie at the start of every one of those interrupt routines. TOF and t
 correct cycle, and when several interrupts are pending, Wookie takes them in the manual's priority order
 (tests/Hc11Golden/probes/P_prio).
 
-Not emulated by Wookie, and so not by the simulator in either behavior: the A/D converter (writing ADCTL never sets CCF,
-and ADR1-ADR4 read 0), the COP watchdog (a COP time-out does not reset; on an EVB, COP is usually disabled by
-CONFIG anyway), the SCI, and the SPI (tests/Hc11Golden/probes/P_adc, P_cop).
+Not emulated by Wookie, nor by the simulator in either behavior: the COP watchdog (a COP time-out does not reset; on an EVB,
+COP is usually disabled by CONFIG anyway; tests/Hc11Golden/probes/P_cop).
+
+## Peripherals that Wookie does not have (W23)
+
+| Program | Motorola documents | Wookie 2.3.6 |
+|:--|:--|:--|
+| W23 | With ADPU set, writing ADCTL starts four conversions of 32 E cycles each; CCF is set after the fourth and the results are in ADR1-ADR4 | ADCTL keeps what was written, CCF is never set, and ADR1-ADR4 read 0 (tests/Hc11Golden/probes/P_adc) |
+| W23 | The SCI and the SPI send and receive | SCSR always reads $C0, and SPIF is never set |
+| W23 | An output compare drives its pin as TCTL1 says | The flag is set, and the pin does not change |
 
 ## Parallel ports (W22)
 

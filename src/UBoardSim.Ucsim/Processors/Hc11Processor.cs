@@ -12,7 +12,7 @@ namespace UBoardSim.Ucsim.Processors;
 /// with Wookie's processor modes, run-time checks, and Step Back. The app's I/O Ports, Control Registers, and Pin
 /// Scope panels reach the chip's ports through <see cref="Simulator"/>.
 /// </summary>
-public sealed class Hc11Processor : IProcessor
+public sealed partial class Hc11Processor : IProcessor
 {
     public const string Id = "hc11";
 
@@ -96,8 +96,7 @@ public sealed class Hc11Processor : IProcessor
     public IReadOnlyList<Edge> PinEdges(int pin, long sinceCycle) =>
         PinScope.RecentEdges(Simulator.Ports.PinLog, PinList[pin].Port, PinList[pin].Bit, sinceCycle);
 
-    /// <summary>The SCI is not simulated.</summary>
-    public ISerialPort? Serial => null;
+    public ISerialPort? Serial => Hc11Behavior.Wookie == Simulator.Behavior ? null : serial ??= new SerialPort(this);
 
     public bool PeripheralsRunOn { get => false; set { } }
 

@@ -1052,16 +1052,17 @@ public class Hc11FeatureTests
     [Fact(DisplayName = "I/O: timer flags, input capture, and timer interrupts (Wookie probes)")]
     public void Timer()
     {
-        // Q_periph: in Wookie, OC2F, TOF, and RTIF set; the SCI, SPI, and A/D did nothing.
+        // Q_periph: OC2F, TOF, and RTIF set, as in Wookie, where the SCI, SPI, and A/D did nothing (W23).
         var p = Briefcase("* Do the timer, SCI, SPI, and A/D do anything? (Briefcase)\n\tORG\t$0000\nR_OC\tRMB\t1\nR_PA\tRMB\t1\nR_TOF\tRMB\t1\nR_RTI\tRMB\t1\nR_SC0\tRMB\t1\nR_SC1\tRMB\t1\nR_SC2\tRMB\t1\nR_SPIF\tRMB\t1\nR_CCF\tRMB\t1\nR_ADR1\tRMB\t1\nR_DONE\tRMB\t1\n\tORG\t$C000\n\tLDS\t#$01FF\n\tLDAA\t#$40\n\tSTAA\t$1020\n\tLDD\t$100E\n\tADDD\t#$0200\n\tSTD\t$1018\n\tLDX\t#2000\nW1\tLDAA\t$1023\n\tANDA\t#$40\n\tBNE\tG1\n\tDEX\n\tBNE\tW1\nG1\tSTAA\tR_OC\n\tLDAA\t$1000\n\tSTAA\tR_PA\n\tLDY\t#0\nW2\tLDAA\t$1025\n\tANDA\t#$80\n\tBNE\tG2\n\tDEY\n\tBNE\tW2\nG2\tSTAA\tR_TOF\n\tLDAA\t$1025\n\tSTAA\tR_RTI\n\tLDAA\t#$08\n\tSTAA\t$102D\n\tLDAA\t$102E\n\tSTAA\tR_SC0\n\tLDAA\t#'A\n\tSTAA\t$102F\n\tLDAA\t$102E\n\tSTAA\tR_SC1\n\tLDX\t#2000\nW3\tDEX\n\tBNE\tW3\n\tLDAA\t$102E\n\tSTAA\tR_SC2\n\tLDAA\t#$38\n\tSTAA\t$1009\n\tLDAA\t#$50\n\tSTAA\t$1028\n\tLDAA\t#$5A\n\tSTAA\t$102A\n\tLDX\t#200\nW4\tLDAA\t$1029\n\tANDA\t#$80\n\tBNE\tG4\n\tDEX\n\tBNE\tW4\nG4\tSTAA\tR_SPIF\n\tLDAA\t#$80\n\tSTAA\t$1039\n\tLDX\t#100\nW5\tDEX\n\tBNE\tW5\n\tCLR\t$1030\n\tLDX\t#200\nW6\tLDAA\t$1030\n\tANDA\t#$80\n\tBNE\tG6\n\tDEX\n\tBNE\tW6\nG6\tSTAA\tR_CCF\n\tLDAA\t$1031\n\tSTAA\tR_ADR1\n\tLDAA\t#$AA\n\tSTAA\tR_DONE\n\tSTOP\n\tEND\n");
         Eq(StopReason.Stopped, p.Run(1_000_000), "periph stop");
         Eq((byte)0x40, p.Memory[0], "OC2F");
-        Eq((byte)0x00, p.Memory[1], "PA6 not driven by OC2 (as in Wookie)");
+        Eq((byte)0x40, p.Memory[1], "PA6 driven by OC2");
         Eq((byte)0x80, p.Memory[2], "TOF");
         Check(0 != (p.Memory[3] & 0x40), "RTIF");
-        Eq((byte)0xC0, p.Memory[5], "SCSR unchanged after a write to SCDR");
-        Eq((byte)0x00, p.Memory[7], "no SPIF");
-        Eq((byte)0x00, p.Memory[8], "no A/D conversion");
+        Eq((byte)0x00, p.Memory[5], "the byte waits in SCDR for the end of the idle frame");
+        Eq((byte)0xC0, p.Memory[6], "sent");
+        Eq((byte)0x80, p.Memory[7], "SPIF");
+        Eq((byte)0x80, p.Memory[8], "CCF");
 
         // Q_rti: the RTI period is 8192 cycles (Wookie: T2 - T1 = 8197 with an 11-cycle polling loop).
         var r = Briefcase("* RTI period versus TOF (Briefcase), polled\n\tORG\t$0000\nN_TOF\tRMB\t1\nV_PACTL\tRMB\t1\nT1\tRMB\t2\nT2\tRMB\t2\n\tORG\t$C000\n\tLDAA\t$1026\n\tSTAA\tV_PACTL\n\tLDAA\t#$40\n\tSTAA\t$1025\nA1\tLDAA\t$1025\n\tANDA\t#$40\n\tBEQ\tA1\n\tLDD\t$100E\n\tSTD\tT1\n\tLDAA\t#$C0\n\tSTAA\t$1025\n\tCLR\tN_TOF\nA2\tLDAA\t$1025\n\tBITA\t#$80\n\tBEQ\tA3\n\tINC\tN_TOF\n\tLDAB\t#$80\n\tSTAB\t$1025\nA3\tBITA\t#$40\n\tBEQ\tA2\n\tLDD\t$100E\n\tSTD\tT2\n\tSTOP\n\tEND\n");

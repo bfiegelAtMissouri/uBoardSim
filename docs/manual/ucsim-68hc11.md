@@ -177,6 +177,62 @@ TICK    LDAA  #$40
         FDB   TICK
 ```
 
+## The serial port and analog inputs
+
+This program sends a greeting at 9600 baud. It appears in the **Serial Port** panel:
+
+```asm
+BAUD    EQU   $102B
+SCCR2   EQU   $102D
+SCSR    EQU   $102E
+SCDR    EQU   $102F
+
+        ORG   $B000
+TEXT    FCC   "Hello"
+        FCB   0
+
+        ORG   $C000
+        LDAA  #$30
+        STAA  BAUD        9600 baud
+        LDAA  #$08
+        STAA  SCCR2       transmitter on
+        LDX   #TEXT
+NEXT    LDAB  0,X
+        BEQ   DONE
+WAIT    LDAA  SCSR        bit 7, TDRE, is 1 when there is room
+        BPL   WAIT
+        STAB  SCDR
+        INX
+        BRA   NEXT
+DONE    LDAA  SCSR        bit 6, TC, is 1 when the last byte has gone
+        ANDA  #$40
+        BEQ   DONE
+        STOP
+```
+
+Read SCSR before each write to SCDR, as here: without that read the chip does not send the byte.
+
+This one measures the voltage on PE0. Open **A/D converter** in the I/O Registers panel and set the voltage with PE0's slider, then run it:
+
+```asm
+ADCTL   EQU   $1030
+ADR1    EQU   $1031
+OPTION  EQU   $1039
+
+        ORG   $B000
+RESULT  RMB   1
+
+        ORG   $C000
+        LDAA  #$80
+        STAA  OPTION      A/D converter on
+        CLR   ADCTL       four conversions of PE0
+WAIT    LDAA  ADCTL       bit 7, CCF, is 1 when they are done
+        BPL   WAIT
+        LDAA  ADR1
+        STAA  RESULT      $00 for 0 V to $FF for 5 V
+        STOP
+```
+
 Every interrupt program needs the same four things: a stack, the peripheral's own enable bit, `CLI`, and the routine's address in the
 vector. The routine clears the flag, or it runs again at once, and it ends with `RTI`.
 
