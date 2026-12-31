@@ -7,7 +7,7 @@ using UBoardSim.Ucsim.Processors;
 
 namespace UBoardSim.Tests;
 
-/// <summary>The 68HC11's peripherals that act on pins: the output compares, the SCI, the SPI, and the A/D converter, by the M68HC11
+/// <summary>The 68HC11's peripherals that act on pins: STRB, the output compares, the SCI, the SPI, and the A/D converter, by the M68HC11
 /// Reference Manual.</summary>
 public class Hc11DeviceTests
 {
@@ -30,6 +30,66 @@ public class Hc11DeviceTests
             if (0 == edges.Count || edges[^1].Item2 != level) edges.Add((change.Cycle, level));
         }
         return edges;
+    }
+
+    private static Hc11Processor LoadBriefcase(string source)
+    {
+        var processor = (Hc11Processor)ProcessorCatalog.Create("hc11")!;
+        processor.ModeIndex = processor.Modes.ToList().FindIndex(mode => "Briefcase" == mode.Name);
+        var program = processor.Assemble(source);
+        Assert.True(program.Success, string.Join("; ", program.Messages.Select(message => message.Text)));
+        processor.Load(program);
+        return processor;
+    }
+
+    [Theory]
+    [InlineData(0x00, 0)]
+    [InlineData(0x01, 1)]
+    [InlineData(0x0C, 0)] // OIN and PLS mean nothing without HNDS
+    public void StrobeBPulsesAfterAWriteToPortB(int pioc, int active)
+    {
+        var processor = LoadBriefcase($"\tORG $C000\n\tLDAA #${pioc:X2}\n\tSTAA $1002\n\tLDAA #$5A\n\tSTAA $1004\n\tNOP\n\tLDAB $1005\n\tSTAA $1005\n\tSTOP\n");
+        for (int k = 0; 4 > k; ++k) processor.Step();
+        Assert.Equal(1 == active, processor.Simulator.Ports.StrbLevel); // seen right after the write
+        processor.Step();
+        Assert.Equal(1 != active, processor.Simulator.Ports.StrbLevel);
+        Assert.True(processor.StepBack());
+        Assert.Equal(1 == active, processor.Simulator.Ports.StrbLevel);
+        processor.Run(100);
+        var pulse = Edges(processor, IoPorts.StrobePort, 0).Where(edge => 6 < edge.Cycle).ToList();
+        Assert.Equal([(12, active), (14, 1 - active)], pulse); // 2 + 4 + 2 + 4 cycles; PORTCL does not strobe in this mode
+    }
+
+    [Theory]
+    [InlineData(0x11, "LDAB $1005")] // full-input handshake
+    [InlineData(0x19, "STAB $1005")] // full-output handshake
+    public void HandshakesStrobeAtPortCl(int pioc, string access)
+    {
+        string Program(int control) => $"\tORG $C000\n\tLDAA #${control:X2}\n\tSTAA $1002\n\tLDAB #1\n\tSTAB $1004\n\t{access}\nLOOP\tBRA LOOP\n";
+        var interlocked = LoadBriefcase(Program(pioc));
+        var ports = interlocked.Simulator.Ports;
+        for (int k = 0; 4 > k; ++k) interlocked.Step();
+        Assert.False(ports.StrbLevel); // port B is an ordinary port here
+        interlocked.Run(50);
+        Assert.True(ports.StrbLevel);
+        ports.PulseStra();
+        Assert.False(ports.StrbLevel);
+        Assert.NotEqual(0, ports.Peek(IoPorts.PIOC) & IoPorts.STAF);
+
+        var pulsed = LoadBriefcase(Program(pioc | 0x04));
+        pulsed.Run(50);
+        var edges = Edges(pulsed, IoPorts.StrobePort, 0);
+        Assert.Equal([0, 1, 0], edges.Select(edge => edge.Level));
+        Assert.Equal(2, edges[2].Cycle - edges[1].Cycle);
+    }
+
+    [Fact]
+    public void StrobeBIsTheBusSignalInExpandedModes()
+    {
+        var processor = Load("\tORG $C000\n\tCLR $1002\n\tLDAA #1\n\tSTAA $1004\n\tSTOP\n");
+        processor.Run(10);
+        Assert.False(processor.Simulator.Ports.HasStrb);
+        Assert.Single(Edges(processor, IoPorts.StrobePort, 0));
     }
 
     [Fact]

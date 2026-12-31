@@ -141,11 +141,12 @@ public class UcsimAvrPinsTests
         Assert.Contains("ended", processor.Serial!.Send("x"u8.ToArray()));
     }
 
-    [Fact(DisplayName = "uCSim 68HC11: the Pin Scope's pins are PA0 to PE7, and the serial port is the SCI")]
+    [Fact(DisplayName = "uCSim 68HC11: the Pin Scope's pins are PA0 to PE7 and STRB, and the serial port is the SCI")]
     public void Hc11()
     {
         var processor = ProcessorCatalog.Create("hc11")!;
-        Assert.Equal(38, processor.ScopePins.Count);
+        Assert.Equal(39, processor.ScopePins.Count);
+        Assert.Equal("STRB", processor.ScopePins[^1]);
         Assert.Equal("PC0", processor.ScopePins[16]);
         Assert.StartsWith("SCI", processor.Serial!.Name);
     }

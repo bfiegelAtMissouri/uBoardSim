@@ -64,7 +64,7 @@ public sealed partial class Hc11Processor : IProcessor
     private static readonly MemorySpace[] Spaces = [new("memory", "Memory", 0x10000)];
 
     private static readonly (PortId Port, int Bit)[] PinList = Enum.GetValues<PortId>()
-        .SelectMany(port => Enumerable.Range(0, PortId.D == port ? 6 : 8).Select(bit => (port, bit))).ToArray();
+        .SelectMany(port => Enumerable.Range(0, PortId.D == port ? 6 : 8).Select(bit => (port, bit))).Append((IoPorts.StrobePort, 0)).ToArray();
 
     private readonly HashSetOfInt breakpoints;
     private AssembledProgram? program;
@@ -91,7 +91,7 @@ public sealed partial class Hc11Processor : IProcessor
 
     public string ClockText => "an E clock of 2 MHz";
 
-    public IReadOnlyList<string> ScopePins { get; } = PinList.Select(pin => $"P{pin.Port}{pin.Bit}").ToArray();
+    public IReadOnlyList<string> ScopePins { get; } = PinList.Select(pin => IoPorts.StrobePort == pin.Port ? "STRB" : $"P{pin.Port}{pin.Bit}").ToArray();
 
     public IReadOnlyList<Edge> PinEdges(int pin, long sinceCycle) =>
         PinScope.RecentEdges(Simulator.Ports.PinLog, PinList[pin].Port, PinList[pin].Bit, sinceCycle);

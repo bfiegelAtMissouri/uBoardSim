@@ -145,6 +145,28 @@ TEXT    FCC   "HC11"
 **Keypad** attaches 16 keys to port C. PC0 to PC3 drive the rows and PC4 to PC7 read the columns. Drive one row low and read port C: a column reads 0 while its
 key in that row is held.
 
+## Strobes
+
+Port B can tell a device that new data is there. After each write to PORTB, the **STRB** pin goes to its active level for two cycles. Choose **Briefcase** mode for this one too:
+
+```asm
+PIOC    EQU   $1002
+PORTB   EQU   $1004
+
+        ORG   $C000
+        CLR   PIOC        simple strobe mode, STRB active low
+        LDAA  #1
+NEXT    STAA  PORTB       new data, and a pulse on STRB
+        ASLA
+        BCC   NEXT        eight bytes: 1, 2, 4, to 128
+        STOP
+```
+
+Step through it and watch the STRB light beside port B go out at each `STAA` and come back with the next instruction. Then choose STRB in the **Pin Scope**, press **Reset**
+and **Run**, and count the pulses. INVB, bit 0 of PIOC, makes the pulses high instead.
+
+**STRA** goes the other way: a device tells the 68HC11 that it has put data on port C. The button at port C is that device. It copies the pins into PORTCL and sets STAF, bit 7 of PIOC.
+
 ## Interrupts
 
 An interrupt runs a routine of yours in between two instructions. This program counts four ticks of the real-time interrupt, which comes

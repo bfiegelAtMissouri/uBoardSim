@@ -920,6 +920,11 @@
                                 ToolTip.Tip="Active High: a lit LED is a 1. Active Low: a lit LED is a 0." />
                         <Button Content="STRA" Command="{Binding StrobeCommand}" IsVisible="{Binding IsPortC}" Padding="6,2"
                                 ToolTip.Tip="Apply one active edge to the STRA input: latches port C into PORTCL and sets STAF" />
+                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowsStrb}" Background="Transparent"
+                                    ToolTip.Tip="The strobe B output. After a write to PORTB it is active for two E cycles: step to see it, or choose STRB in the Pin Scope">
+                          <Ellipse Classes="led" Classes.lit="{Binding IsStrbLit}" VerticalAlignment="Center" />
+                          <TextBlock Text="STRB" VerticalAlignment="Center" />
+                        </StackPanel>
                       </StackPanel>
                       <ItemsControl ItemsSource="{Binding Pins}">
                         <ItemsControl.ItemsPanel>

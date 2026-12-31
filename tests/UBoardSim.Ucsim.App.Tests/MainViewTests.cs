@@ -246,6 +246,11 @@ public class MainViewTests
             PeripheralRegisterViewModel Register(string name) => vm.Peripherals.SelectMany(peripheral => peripheral.Registers).Single(register => name == register.Name);
             Assert.Equal("$03", Register("DDRC").Text);
             Assert.Equal("H", vm.DisplayChars[0]);
+            // The last step was the write to PORTB: STRB, active low, is low until the next instruction.
+            var portB = vm.Peripherals.Single(peripheral => "Port B" == peripheral.Name).Port!;
+            Assert.True(portB.ShowsStrb);
+            Assert.False(portB.IsStrbLit);
+            Assert.False(portC.Port!.ShowsStrb);
             // An input from its LED and from its bit in the register; an output only in the register.
             portC.Port!.TogglePin(7);
             Assert.Equal("$83", Register("PORTC").Text);

@@ -1551,7 +1551,7 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   which the simulator implements over `CoreExecutionControl`). The toolbar's processor selector lists the 68HC11, the
   ATmega328P (`AvrProcessor`), the ESP32-C3 (`RiscVProcessor`), and the RP2040 (`ArmProcessor`), the last three over
   uBoardSim's chips; the window follows the chosen processor. What is missing: for the 68HC11, the SPI as a slave, the COP timer
-  (CONFIG has it off), EEPROM programming, the full handshakes' STRB, and the wired-OR modes. The caches of the
+  (CONFIG has it off), EEPROM programming, the full-output handshake's three-state variation, and the wired-OR modes. The caches of the
   ESP32-C3 and the RP2040 have no view of their own. The RISC-V and Cortex-M0+ assemblers have no `.macro`. The RISC-V assembler has no
   `.include`, or sections other than `.text`, `.rodata`, `.data`, and `.bss`. For the ESP32-C3 the Serial Port panel shows
   UART0 only, and the I/O Registers panel does not list the DMA controller, I2S, CAN, the cryptographic blocks, or ADC2. For the RP2040 only core 0 runs, and the boot ROM's contents

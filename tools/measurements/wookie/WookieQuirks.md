@@ -78,6 +78,7 @@ COP is usually disabled by CONFIG anyway; tests/Hc11Golden/probes/P_cop).
 |:--|:--|:--|
 | W23 | With ADPU set, writing ADCTL starts four conversions of 32 E cycles each; CCF is set after the fourth and the results are in ADR1-ADR4 | ADCTL keeps what was written, CCF is never set, and ADR1-ADR4 read 0 (tests/Hc11Golden/probes/P_adc) |
 | W23 | The SCI and the SPI send and receive | SCSR always reads $C0, and SPIF is never set |
+| W23 | STRB pulses for two E cycles after a write to PORTB in simple strobe mode | No window shows STRB |
 | W23 | An output compare drives its pin as TCTL1 says | The flag is set, and the pin does not change |
 
 ## Parallel ports (W22)

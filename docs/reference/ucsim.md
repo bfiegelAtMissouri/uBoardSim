@@ -269,7 +269,7 @@ On a Mac, Cmd works in place of Ctrl.
   bit in PORTA, PORTC, PORTD, or PORTE changes the level applied to the pin. 16-bit registers such as TCNT are one row.
 - **Ports**, in the I/O Registers panel: each port also has a row of LEDs. Each bit shows O (output) or I (input); click an
   input LED to change the level applied to that pin. **Active High** or **Active Low** sets whether a lit LED means 1 or 0.
-  Port C has a **STRA** button that applies one active edge to the strobe A input. The display and the keypad are at the
+  Port C has a **STRA** button that applies one active edge to the strobe A input, and port B, in Briefcase mode, a **STRB** light for the strobe B output (the Pin Scope draws it too). The display and the keypad are at the
   panel's top.
 - **Display** (Briefcase mode): four characters. A write to PORTB shows that character at the position given by
   port C bits 1-0, where 0 is the rightmost character. **Segments** (the default) draws them on a 14-segment display,
@@ -325,6 +325,10 @@ Real-Time Interrupt) of the M68HC11 Reference Manual (M68HC11RM Rev. 6.1):
 - Strobe A: an active STRA edge (rising when PIOC EGA = 1, the reset value) copies the port C pins into PORTCL
   ($1005) and sets STAF. Reading PIOC while STAF = 1, then reading PORTCL, clears STAF. STAF with STAI = 1 requests
   an IRQ interrupt, which uses the IRQ vector at $FFF2.
+- Strobe B (sections 7.5.3 and 7.6 of the manual), in Briefcase mode; in the others the pin is the bus's R/W. INVB in PIOC makes its active level 1,
+  otherwise 0. With HNDS 0 a write to PORTB makes it active for two E cycles. With HNDS 1 a read of PORTCL (OIN 0) or a write to PORTCL (OIN 1)
+  makes it active, for two cycles with PLS 1, or until STRA's active edge with PLS 0. Edges are at whole E cycles; the chip's are a quarter cycle later.
+  The full-output handshake's three-state variation is not simulated. Wookie does not show STRB.
 - TCNT ($100E) counts E-clock cycles from reset, including the instruction that reads it, plus 2 (Wookie gives the
   same values), divided by the TMSK2 prescaler (1, 4, 8, or 16).
 - TOF sets when TCNT passes $FFFF; RTIF sets every 8192 E cycles times 1, 2, 4, or 8 (PACTL RTR1-RTR0); OC1F-OC4F
@@ -347,8 +351,8 @@ Real-Time Interrupt) of the M68HC11 Reference Manual (M68HC11RM Rev. 6.1):
   PEDGE = 1) and each sets PAIF; in gated mode PACNT counts every 64 E cycles while PA7 is high (PEDGE = 0) or low
   (PEDGE = 1), and the gate's closing sets PAIF. PACNT passing $FF sets PAOVF. Both request interrupts when enabled
   in TMSK2. Wookie counted PA7 edges the same way.
-- The SCI, SPI, A/D, and remaining registers store values but have no behavior. Wookie does not simulate the SCI, SPI,
-  or A/D either (writing SCDR, SPDR, or ADCTL there changes no flag).
+- The remaining registers store values but have no behavior. Wookie does not simulate the SCI, SPI, or A/D
+  (writing SCDR, SPDR, or ADCTL there changes no flag).
 
 In every mode but Briefcase, ports B and C are the external bus, as in the 68HC11's expanded mode and in Wookie:
 PORTB, PORTC, and PORTCL read 0, even right after a write, and the display does not change. DDRC and PIOC still read

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
-// Reference: M68HC11 Reference Manual (M68HC11RM Rev. 6.1), sections 7.5.1 (port A pin logic), 8 (SPI), 9 (SCI),
+// Reference: M68HC11 Reference Manual (M68HC11RM Rev. 6.1), sections 7.5.1 (port A pin logic), 7.5.3 and 7.6 (STRB), 8 (SPI), 9 (SCI),
 // 10.6 (output compare), and 12 (A/D converter).
 
 namespace UBoardSim.Mc68hc11;
 
 /// <summary>
-/// The peripherals that act on pins by themselves: the output compares' pins, the serial communications interface (SCI), the
+/// The peripherals that act on pins by themselves: strobe B (STRB), the output compares' pins, the serial communications interface (SCI), the
 /// serial peripheral interface (SPI) as master, and the A/D converter. Each event happens at its own E cycle. Wookie has none
 /// of them, so <see cref="WookieBehavior"/> turns them off.
 /// </summary>
@@ -51,6 +51,11 @@ public sealed partial class IoPorts
 
         public long ConvertAt;
         public int Conversion;
+
+        /// <summary>When STRB goes to its active level, and when it leaves it by itself.</summary>
+        public long StrobeAt, StrobeEndAt;
+
+        public bool StrobeActive, StrobeLogged;
     }
 
     private DeviceState device;
@@ -70,6 +75,7 @@ public sealed partial class IoPorts
         device = new DeviceState
         {
             Time = cycle, ForceAt = Never, SendAt = Never, ReceiveAt = Never, IdleAt = Never, TerminalAt = Never, ShiftAt = Never, ConvertAt = Never,
+            StrobeAt = Never, StrobeEndAt = Never,
         };
         Sent.Clear();
     }
@@ -126,6 +132,60 @@ public sealed partial class IoPorts
         return (byte)levels;
     }
 
+    // ------------------------------------------------------------------ strobe B
+
+    /// <summary>The port of <see cref="PinLog"/>'s entries for STRB, which is their bit 0.</summary>
+    public const PortId StrobePort = (PortId)5;
+
+    private const byte HNDS = 0x10, OIN = 0x08, PLS = 0x04, INVB = 0x01;
+
+    private const int StrobeCycles = 2;
+
+    /// <summary>False in the modes where the pin is R/W for the external bus.</summary>
+    public bool HasStrb => !WookieBehavior && !ExpandedMode;
+
+    /// <summary>The level of the STRB pin.</summary>
+    public bool StrbLevel => device.StrobeActive == Has(PIOC, INVB);
+
+    /// <summary>Without HNDS every strobe is a pulse; with it, PLS chooses a pulse or a level that waits for STRA.</summary>
+    private bool StrobePulses => !Has(PIOC, HNDS) || Has(PIOC, PLS);
+
+    /// <summary>An access that strobes when PIOC selects its mode: a write to PORTB (simple strobe), a read of PORTCL (full-input
+    /// handshake), or a write to PORTCL (full-output handshake).</summary>
+    private void Strobe(bool selected)
+    {
+        if (!selected || !HasStrb) return;
+        RunDevices(Cycles?.Invoke() ?? device.Time);
+        device.StrobeAt = device.Time;
+    }
+
+    private void StartStrobe()
+    {
+        device.StrobeAt = Never;
+        device.StrobeActive = true;
+        device.StrobeEndAt = StrobePulses ? device.Time + StrobeCycles : Never;
+    }
+
+    private void EndStrobe()
+    {
+        device.StrobeEndAt = Never;
+        device.StrobeActive = false;
+    }
+
+    /// <summary>A write to PIOC that turns the interlocked mode off ends a strobe that waits for STRA.</summary>
+    private void CheckStrobe()
+    {
+        if (device.StrobeActive && Never == device.StrobeEndAt && StrobePulses) device.StrobeEndAt = device.Time + 1;
+    }
+
+    /// <summary>The active edge of STRA answers a strobe that waits for it.</summary>
+    private void AnswerStrobe()
+    {
+        if (!device.StrobeActive || StrobePulses) return;
+        EndStrobe();
+        LogPins(device.Time);
+    }
+
     // ------------------------------------------------------------------ time
 
     /// <summary>Runs the peripherals to an E cycle, one event after another, each pin change logged at its own cycle.</summary>
@@ -136,6 +196,7 @@ public sealed partial class IoPorts
             var (compareAt, compares) = NextCompare(cycle);
             long at = Math.Min(Math.Min(Math.Min(compareAt, device.ForceAt), Math.Min(device.SendAt, device.ReceiveAt)),
                 Math.Min(Math.Min(device.IdleAt, device.TerminalAt), Math.Min(device.ShiftAt, device.ConvertAt)));
+            at = Math.Min(at, Math.Min(device.StrobeAt, device.StrobeEndAt));
             if (cycle < at) break;
             device.Time = at;
             if (compareAt == at) ActOnPins(compares);
@@ -148,6 +209,8 @@ public sealed partial class IoPorts
             if (device.TerminalAt == at) TerminalBit();
             if (device.SendAt == at) SendBit();
             if (device.ShiftAt == at) ShiftEdge();
+            if (device.StrobeEndAt == at) EndStrobe();
+            if (device.StrobeAt == at) StartStrobe();
             LogPins(at);
             if (device.ReceiveAt == at) ReceiveBit();
             if (device.IdleAt == at) LineIdle();

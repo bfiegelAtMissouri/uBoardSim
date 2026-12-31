@@ -151,7 +151,7 @@ public static class AppGuide
             "register's box, or click a bit to invert it. In TFLG1 and TFLG2 a click on a set flag clears it.\n" +
             "Ports A to E also show as LEDs; each bit is marked O (output) or I (input). Click an input LED to change " +
             "the level applied to that pin. Active High or Low sets whether a lit LED means 1 or 0. STRA applies one strobe " +
-            "edge to port C (it latches PORTCL and sets STAF).\n" +
+            "edge to port C (it latches PORTCL and sets STAF). In Briefcase mode the light STRB at port B is the strobe B pin: a write to PORTB makes it active for two cycles, low when INVB in PIOC is 0 and high when it is 1.\n" +
             "In Full Memory and the Rug Warrior modes, ports B and C are the external bus, so they read 0 and the display " +
             "does not change; choose Briefcase mode for programs that use them.\n" +
             "The display (Briefcase mode) shows four characters: a write to PORTB shows that character at the position given " +
@@ -184,7 +184,7 @@ public static class AppGuide
             "• The S bit is 1 after reset (CCR = $D0); in Wookie it is 0 (CCR = $50).\n" +
             "• A program that uses a register or a flag before giving it a value stops with an error; Wookie starts them at 0 and runs on. " +
             "Running into data stops it too.\n" +
-            "• The serial port (SCI), the SPI, the A/D converter, and the output compares' pins work; in Wookie they do nothing.\n" +
+            "• The STRB pin shows. The serial port (SCI), the SPI, the A/D converter, and the output compares' pins work; in Wookie they do nothing.\n" +
             "• Commas between bit-instruction operands (BSET $10,$80) are an error; Wookie reads them as an indexed " +
             "instruction with a different mask.\n" +
             "• After Assemble, a program starts at the reset vector; Wookie starts at the first instruction, which is the same " +

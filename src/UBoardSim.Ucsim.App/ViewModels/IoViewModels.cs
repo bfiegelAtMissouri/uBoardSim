@@ -48,6 +48,11 @@ public sealed partial class PortViewModel : ObservableObject
 
     [ObservableProperty] private bool activeHigh = true;
 
+    /// <summary>True at port B in a mode where the STRB pin is the strobe, not the bus's R/W.</summary>
+    [ObservableProperty] private bool showsStrb;
+
+    [ObservableProperty] private bool isStrbLit;
+
     public string PolarityText => ActiveHigh ? "Active High" : "Active Low";
 
     partial void OnActiveHighChanged(bool value)
@@ -92,6 +97,8 @@ public sealed partial class PortViewModel : ObservableObject
         byte pins = sim.Ports.Pins(Port);
         byte outMask = sim.Ports.OutputMask(Port);
         byte exists = IoPorts.PinMask(Port);
+        ShowsStrb = PortId.B == Port && sim.Ports.HasStrb;
+        IsStrbLit = ShowsStrb && ActiveHigh == sim.Ports.StrbLevel;
         foreach (var p in Pins)
         {
             int m = 1 << p.Bit;

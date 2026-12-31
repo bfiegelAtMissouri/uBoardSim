@@ -45,11 +45,11 @@ public class UcsimManualTests
     [Fact(DisplayName = "Manual: uCSim's first program adds 20 and 22")]
     public void FirstProgram() => Assert.Equal(42, Variable(Run("hc11", Assert.Single(Blocks("ucsim.md", "asm"))), "SUM"));
 
-    [Fact(DisplayName = "Manual: the 68HC11 page's programs find the largest value, double a number, write HC11 on the display, count four interrupts, send a greeting, and measure a voltage")]
+    [Fact(DisplayName = "Manual: the 68HC11 page's programs find the largest value, double a number, write HC11 on the display, pulse STRB eight times, count four interrupts, send a greeting, and measure a voltage")]
     public void Hc11()
     {
         var programs = Blocks("ucsim-68hc11.md", "asm");
-        Assert.Equal(6, programs.Length);
+        Assert.Equal(7, programs.Length);
         Assert.Equal(91, Variable(Run("hc11", programs[0]), "BIGGEST"));
 
         // As the page says: 200 is the largest compared unsigned, and not with BGE.
@@ -65,12 +65,17 @@ public class UcsimManualTests
         var display = Assert.IsType<Hc11Processor>(Run("hc11", programs[2], mode: briefcase));
         Assert.Equal("HC11", Encoding.ASCII.GetString(display.Simulator.Ports.Display));
 
-        var ticks = Run("hc11", programs[3]);
+        var strobes = Run("hc11", programs[3], mode: briefcase);
+        var strb = strobes.PinEdges(strobes.ScopePins.ToList().IndexOf("STRB"), 0);
+        Assert.Equal(1 + 8, strb.Count(edge => !edge.Level)); // low before CLR PIOC, too
+        Assert.All(strb.Skip(2).Chunk(2), pulse => Assert.Equal(2, pulse[1].Cycle - pulse[0].Cycle));
+
+        var ticks = Run("hc11", programs[4]);
         Assert.Equal(4, Variable(ticks, "TICKS"));
         Assert.InRange(ticks.Cycles, 4 * 8192, 4 * 8192 + 200);
 
-        Assert.Equal("Hello", Encoding.ASCII.GetString(Run("hc11", programs[4]).Serial!.Sent.ToArray()));
-        Assert.Equal(0, Variable(Run("hc11", programs[5]), "RESULT"));
+        Assert.Equal("Hello", Encoding.ASCII.GetString(Run("hc11", programs[5]).Serial!.Sent.ToArray()));
+        Assert.Equal(0, Variable(Run("hc11", programs[6]), "RESULT"));
     }
 
     [Fact(DisplayName = "Manual: the other processors' page adds a table on each, makes 1 kHz on PD6, sends a greeting, and sets GPIO15 and GPIO10 high")]

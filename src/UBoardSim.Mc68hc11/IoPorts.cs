@@ -21,7 +21,8 @@ public readonly record struct PinEvent(long Cycle, PortId Port, byte Pins);
 /// </list>
 /// Strobe A uses the simple strobe mode rules: an active STRA edge (rising if EGA = 1, falling if EGA = 0) latches
 /// port C into PORTCL and sets STAF; reading PIOC while STAF = 1 arms the clear, and a following read of PORTCL
-/// clears STAF. STAF with STAI = 1 requests an IRQ interrupt.
+/// clears STAF. STAF with STAI = 1 requests an IRQ interrupt. The full-output handshake's three-state variation, in which STRA's
+/// level turns port C's drivers on, is not simulated.
 /// Details that follow Wookie 2.3.6 (observed by running test programs in it):
 /// <list type="bullet">
 /// <item>A write to a port stores only the bits that are outputs at that moment.</item>
@@ -40,7 +41,7 @@ public readonly record struct PinEvent(long Cycle, PortId Port, byte Pins);
 /// <item>The 4-character display: a write to PORTB shows that character at the position given by port C bits 1-0,
 ///       with position 0 the rightmost character.</item>
 /// </list>
-/// The output compares' pins, the SCI, the SPI, and the A/D converter are in IoPorts.Devices.cs. The other registers (the
+/// STRB, the output compares' pins, the SCI, the SPI, and the A/D converter are in IoPorts.Devices.cs. The other registers (the
 /// COP timer's, the EEPROM's, ...) are stored but have no behavior; CONFIG has the COP timer off.
 /// </summary>
 public sealed partial class IoPorts
@@ -135,6 +136,8 @@ public sealed partial class IoPorts
             lastPins[p] = Pins((PortId)p);
             PinLog.Add(new PinEvent(cycle, (PortId)p, lastPins[p]));
         }
+        device.StrobeLogged = StrbLevel;
+        PinLog.Add(new PinEvent(cycle, StrobePort, (byte)(StrbLevel ? 1 : 0)));
     }
 
     /// <summary>Everything in the ports at one moment, for stepping back, including the input levels (a program
@@ -436,6 +439,7 @@ public sealed partial class IoPorts
                     regs[PIOC] &= unchecked((byte)~STAF);
                     stafArmed = false;
                 }
+                Strobe(HNDS == (regs[PIOC] & (HNDS | OIN)));
                 return ReadPortValue(PORTCL);
             case >= SPCR and <= ADR1 + 3 when !WookieBehavior:
                 return ReadDevice(offset);
@@ -453,6 +457,7 @@ public sealed partial class IoPorts
                 regs[PIOC] = (byte)((regs[PIOC] & STAF) | (value & 0x7F));  // STAF is read-only
                 // Wookie stores a written STAF: PIOC reads it back, but it requests no interrupt (W22).
                 stafWritten = WookieBehavior && 0 != (value & STAF);
+                CheckStrobe();
                 break;
             case DDRC:
             case DDRD:
@@ -485,6 +490,7 @@ public sealed partial class IoPorts
                     regs[PIOC] &= unchecked((byte)~STAF);
                     stafArmed = false;
                 }
+                Strobe((HNDS | OIN) == (regs[PIOC] & (HNDS | OIN)));
                 break;
             case PORTD:
                 StoreOutputBits(PortId.D, PORTD, (byte)(value & 0x3F));
@@ -496,6 +502,7 @@ public sealed partial class IoPorts
                 // The display takes the byte only in simple strobe mode with PIOC set correctly: Wookie ignores a
                 // write made while it shows "Incorrect PIOC Setup" (tests/Hc11Golden/probes/D_display_pioc*).
                 if (!ExpandedMode && !DisplayPiocIncorrect) Display[3 - (Pins(PortId.C) & 3)] = value;
+                Strobe(!Has(PIOC, HNDS));
                 break;
             default:
                 if (!WriteDevice(offset, value)) regs[offset] = value;
@@ -543,6 +550,7 @@ public sealed partial class IoPorts
             portclLatched = true;
             regs[PIOC] |= STAF;
             stafArmed = false;
+            AnswerStrobe();
         }
     }
 
@@ -579,5 +587,8 @@ public sealed partial class IoPorts
             PinLog.Add(new PinEvent(cycle, (PortId)p, pins));
             if (200_000 < PinLog.Count) PinLog.RemoveRange(0, 100_000);
         }
+        if (!HasStrb || StrbLevel == device.StrobeLogged) return;
+        device.StrobeLogged = StrbLevel;
+        PinLog.Add(new PinEvent(cycle, StrobePort, (byte)(StrbLevel ? 1 : 0)));
     }
 }
