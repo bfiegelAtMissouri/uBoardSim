@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using System.Text;
+
 namespace UBoardSim.Avr;
 
 /// <summary>The parts of a line in GNU as syntax.</summary>
@@ -32,8 +34,17 @@ public static class AssemblyText
         return 0 < nameEnd && text.Length > i && ':' == text[i] ? i : 0;
     }
 
-    /// <summary>The position of '=' in "name = expression", or 0 if the statement is not an assignment.</summary>
-    public static int AssignmentEquals(string text)
+    /// <summary>The name, the expression, and whether the name can have a value already, of "name = expression" and "name == expression"; null
+    /// for another statement.</summary>
+    public static (string Name, string Expression, bool Redefine)? Assignment(string text)
+    {
+        int equals = AssignmentEquals(text);
+        if (0 == equals) return null;
+        bool redefine = text.Length <= equals + 1 || '=' != text[equals + 1];
+        return (text[..equals].Trim(), text[(equals + (redefine ? 1 : 2))..].Trim(), redefine);
+    }
+
+    private static int AssignmentEquals(string text)
     {
         int i = 0;
         if (0 == text.Length || !ExpressionEvaluator.IsSymbolStart(text[0]))
@@ -48,7 +59,7 @@ public static class AssemblyText
         {
             ++i;
         }
-        return text.Length > i && '=' == text[i] && (text.Length <= i + 1 || '=' != text[i + 1]) ? i : 0;
+        return text.Length > i && '=' == text[i] ? i : 0;
     }
 
     /// <summary>Splits operands at commas that are outside parentheses, brackets, braces, strings, and character constants.</summary>
@@ -102,6 +113,40 @@ public static class AssemblyText
             }
         }
         return text.Length;
+    }
+
+    /// <summary>The bytes of a string in double quotes, or of several with nothing but spaces between them.</summary>
+    public static List<int> ParseString(string text) => [.. ParseStrings(text).SelectMany(part => part)];
+
+    /// <summary>The bytes of each of the strings in double quotes that follow one another with nothing but spaces between them. The file's
+    /// characters are UTF-8, as the GNU tools read it.</summary>
+    public static List<List<int>> ParseStrings(string text)
+    {
+        var strings = new List<List<int>>();
+        for (int i = 0; 0 == strings.Count || text.Length > i;)
+        {
+            int end = text.Length > i && '"' == text[i] ? QuotedEnd(text, i) : 0;
+            if (i + 2 > end || '"' != text[end - 1])
+            {
+                throw new AssemblerException("expected a string in double quotes");
+            }
+            var bytes = new List<int>();
+            for (++i; end - 1 > i;)
+            {
+                if (0x80 > text[i])
+                {
+                    bytes.Add(ExpressionEvaluator.ReadCharacter(ref i, text));
+                    continue;
+                }
+                int length = char.IsSurrogatePair(text, i) ? 2 : 1;
+                bytes.AddRange(Encoding.UTF8.GetBytes(text.Substring(i, length)).Select(value => (int)value));
+                i += length;
+            }
+            strings.Add(bytes);
+            i = end;
+            while (text.Length > i && char.IsWhiteSpace(text[i])) ++i;
+        }
+        return strings;
     }
 
     /// <summary>A statement's first word in lower case, and what follows it.</summary>

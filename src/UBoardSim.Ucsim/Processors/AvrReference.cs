@@ -19,7 +19,7 @@ public sealed class AvrReference : IInstructionReference
     {
         Instructions = AvrInstructionHelp.Docs.OrderBy(doc => doc.Key, StringComparer.Ordinal).Select(doc => new ReferenceItem(doc.Key, doc.Value.Name)).ToArray();
         directives = [.. AvrInstructionHelp.Directives.Select(directive => new DirectiveEntry(directive.Name, directive.Title, directive.Syntax, directive.Notes)),
-            .. GnuHelp.Directives(".macro", ".altmacro", ".rept", ".if", ".include", ".end")];
+            .. GnuHelp.Directives(".float", ".fill", ".macro", ".altmacro", ".rept", ".if", ".include", ".end")];
         Directives = directives.Select(directive => new ReferenceItem(directive.Name, directive.Title)).ToArray();
         Syntax = AvrInstructionHelp.Syntax.Select(topic => new ReferenceTopic(topic.Topic, topic.Text)).ToArray();
         AddressingModes = AvrInstructionHelp.AddressingModes.Select(mode => new ReferenceTopic($"{mode.Mode}   {mode.Example}", mode.Meaning)).ToArray();

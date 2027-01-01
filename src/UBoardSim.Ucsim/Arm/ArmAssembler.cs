@@ -100,6 +100,8 @@ public sealed class ArmAssembler : GnuAssembler
         }
     }
 
+    protected override bool IsOfAnotherProcessor(string directive) => directive is ".dword" or ".half" or ".attribute";
+
     protected override bool ProcessorDirective(string directive, List<string> args, string operands)
     {
         switch (directive)
@@ -126,6 +128,12 @@ public sealed class ArmAssembler : GnuAssembler
                     throw new AssemblerException(".thumb_set takes a name and a function: .thumb_set name, function");
                 }
                 DefineSymbol(args[0], args[1], redefine: true);
+                break;
+            case ".unreq":
+                if (!registerAliases.Remove(operands.Trim()))
+                {
+                    throw new AssemblerException($"\"{operands}\" is not a name from .req");
+                }
                 break;
             case ".ltorg":
             case ".pool":
@@ -167,6 +175,11 @@ public sealed class ArmAssembler : GnuAssembler
             case ".fnend":
             case ".cantunwind":
             case ".save":
+            case ".pad":
+            case ".setfp":
+            case ".handlerdata":
+            case ".personality":
+            case ".force_thumb":
                 break;
             default:
                 return false;

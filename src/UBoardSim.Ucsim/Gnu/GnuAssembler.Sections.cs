@@ -55,7 +55,8 @@ public abstract partial class GnuAssembler
         bool Is(string known) => known == name || name.StartsWith(known + ".", StringComparison.Ordinal);
         var (section, needed) = Is(".rtc.text") ? (GnuSection.RtcText, "ax") : Is(".rtc.data") ? (GnuSection.RtcData, "aw")
             : Is(".rtc.rodata") ? (GnuSection.RtcData, "a") : Is(".rtc.bss") ? (GnuSection.RtcBss, "aw")
-            : throw new AssemblerException($"section {name} is not supported: RTC memory's are .rtc.text for code, .rtc.data and .rtc.rodata for values, and .rtc.bss for variables that start at 0");
+            : Is(".rtc_noinit") ? (GnuSection.RtcNoInit, "aw")
+            : throw new AssemblerException($"section {name} is not supported: RTC memory's are .rtc.text for code, .rtc.data and .rtc.rodata for values, .rtc.bss for variables that start at 0, and .rtc_noinit for variables that keep their values in a reset");
         return flags.Contains('a') ? section
             : throw new AssemblerException($"section {name} needs flags, or the chip does not get it: .section {name}, \"{needed}\"");
     }

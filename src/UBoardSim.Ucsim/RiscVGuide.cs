@@ -202,6 +202,7 @@ public static class RiscVGuide
             "starts: .word   0\n" +
             "        .text\n" +
             "A program that adds 1 to starts each time counts how often it woke. .rtc.bss is for variables that start at 0, and .rtc.text, with \"ax\", for code. " +
+            "A reset sets them again; variables in .rtc_noinit are never set, so they keep their values in a reset too, and hold nothing to rely on at power-on. " +
             "The memory gives 4 bytes every 2 cycles, so most code runs slower there than in SRAM. " +
             "soc/rtc_cntl_reg.h has the names of the registers that set the alarm and start the sleep; the manual has a whole program. In ESP-IDF, RTC_DATA_ATTR puts a C variable there."),
 

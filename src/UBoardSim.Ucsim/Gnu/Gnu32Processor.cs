@@ -196,7 +196,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         return native.Blocks.Where(block => IsCode(block) || native.RamCode.Contains(block)).SelectMany(block =>
             new[] { block.Address, SramAddress(block.Address) }.Distinct().Select(start => new MapBlock(start, start + block.Bytes.Length - 1, true, true, LineAt(block.Address), false)))
             .Concat(native.Variables.Where(variable => 0 < variable.Size).Select(variable => new MapBlock(variable.Address, variable.Address + variable.Size - 1, false, true,
-                program.AllLines.FirstOrDefault(line => variable.Name == line.Label)?.LineNumber ?? 1, variable.Section.IsCleared()))).ToArray();
+                program.AllLines.FirstOrDefault(line => variable.Name == line.Label)?.LineNumber ?? 1, variable.Section.IsWithoutValues()))).ToArray();
     }
 
     // ------------------------------------------------------------------ the program in memory

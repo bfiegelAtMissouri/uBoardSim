@@ -10,15 +10,15 @@ namespace UBoardSim.Ucsim.Processors;
 /// <summary>The part of memory a line's bytes are in: the program and constants in flash (<see cref="Text"/> and
 /// <see cref="ReadOnly"/>), variables in SRAM with values (<see cref="Data"/>) and without (<see cref="Bss"/>), code that the
 /// start-up code puts in SRAM (<see cref="RamText"/>), and code and both kinds of variables in memory that keeps them in deep
-/// sleep.</summary>
-public enum GnuSection { Text, ReadOnly, Data, Bss, RamText, RtcText, RtcData, RtcBss }
+/// sleep, with a third kind there that the start-up code never touches (<see cref="RtcNoInit"/>).</summary>
+public enum GnuSection { Text, ReadOnly, Data, Bss, RamText, RtcText, RtcData, RtcBss, RtcNoInit }
 
 internal static class GnuSections
 {
     public static bool IsCode(this GnuSection section) => section is GnuSection.Text or GnuSection.RamText or GnuSection.RtcText;
 
-    /// <summary>Whether a section's variables start as 0, without values of their own.</summary>
-    public static bool IsCleared(this GnuSection section) => section is GnuSection.Bss or GnuSection.RtcBss;
+    /// <summary>Whether a section's variables have no values of their own.</summary>
+    public static bool IsWithoutValues(this GnuSection section) => section is GnuSection.Bss or GnuSection.RtcBss or GnuSection.RtcNoInit;
 }
 
 /// <summary>One source line of the listing: its line number, the address of its first byte, its bytes, and its
@@ -112,6 +112,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
     private readonly GnuLanguage language;
     private readonly GnuPreprocessor preprocessor;
     private readonly AssemblyExpander expander;
+    private readonly AssemblyData data;
     private List<AssemblyStatement> statements = [];
 
     /// <summary>The symbols this pass has come to.</summary>
@@ -136,7 +137,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
     private readonly Dictionary<int, List<byte>> lineBytes = [];
     private readonly Dictionary<int, (int Address, GnuSection Section)> linePlace = [];
     private Section[] sections = [];
-    private long dataStart, bssStart, rtcDataStart, rtcBssStart;
+    private long dataStart, bssStart, rtcDataStart, rtcBssStart, rtcNoInitStart;
     private bool changed, ended, tooLong;
 
     /// <param name="readFile">Gives the text of a file that the program includes, or null when there is none; null itself when no file
@@ -146,8 +147,9 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         (this.layout, this.language) = (layout, language);
         preprocessor = new GnuPreprocessor(language, readFile, (line, text) => messages.Add(new AssemblerMessage(line, false, text)));
         expander = new AssemblyExpander(this, readFile);
+        data = new AssemblyData(this);
         dataStart = bssStart = layout.DataStart;
-        rtcDataStart = rtcBssStart = layout.RtcStart;
+        rtcDataStart = rtcBssStart = rtcNoInitStart = layout.RtcStart;
     }
 
     /// <summary>The symbols as the pass before left them, and with this pass's definitions so far.</summary>
@@ -189,6 +191,18 @@ public abstract partial class GnuAssembler : IExpandingAssembler
     void IExpandingAssembler.Attempt(int line, Action assemble) => Attempt(line, assemble);
 
     long IExpandingAssembler.Constant(string expression) => Constant(expression);
+
+    long IExpandingAssembler.Value(string expression) => Value(expression);
+
+    void IExpandingAssembler.Emit(long value, int size) => Emit(value, size);
+
+    void IExpandingAssembler.RequireRoom(long count)
+    {
+        if (Here.End < Location + count - 1)
+        {
+            throw new AssemblerException($"{count} bytes are more than the memory has left");
+        }
+    }
 
     bool IExpandingAssembler.IsDefined(string symbol) => defined.Contains(symbol);
 
@@ -236,7 +250,10 @@ public abstract partial class GnuAssembler : IExpandingAssembler
     protected virtual long Marked(string label, long address) => address;
 
     /// <summary>The operand of .align without one.</summary>
-    protected virtual string DefaultAlignment => "";
+    protected virtual string DefaultAlignment => "0";
+
+    /// <summary>Whether GNU as has a directive for other processors, and not for this one.</summary>
+    protected virtual bool IsOfAnotherProcessor(string directive) => false;
 
     /// <summary>The program's warnings, once it has assembled.</summary>
     protected virtual IEnumerable<AssemblerMessage> Warnings() => [];
@@ -358,6 +375,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
             new Section((int)dataStart, layout.DataEnd), new Section((int)bssStart, layout.DataEnd),
             new Section(layout.RamTextStart, layout.RamTextStart + layout.DataEnd - layout.DataStart) { Alignment = 2 },
             new Section(layout.RtcStart, layout.RtcEnd) { Alignment = 2 }, new Section((int)rtcDataStart, layout.RtcEnd), new Section((int)rtcBssStart, layout.RtcEnd),
+            new Section((int)rtcNoInitStart, layout.RtcEnd),
         ];
         history.Restart();
         ended = false;
@@ -388,6 +406,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         var rtcText = sections[(int)GnuSection.RtcText];
         Place(GnuSection.RtcData, Aligned(rtcText.Location, rtcText.Alignment), ref rtcDataStart);
         Place(GnuSection.RtcBss, sections[(int)GnuSection.RtcData].Location, ref rtcBssStart);
+        Place(GnuSection.RtcNoInit, sections[(int)GnuSection.RtcBss].Location, ref rtcNoInitStart);
     }
 
     /// <summary>Starts a section, in the next pass, at the first address after another one that has its alignment.</summary>
@@ -424,10 +443,10 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         {
             return;
         }
-        int equals = AssemblyText.AssignmentEquals(text);
-        if (0 < equals)
+        if (AssemblyText.Assignment(text) is var (assigned, expression, redefine))
         {
-            DefineSymbol(text[..equals].Trim(), text[(equals + 1)..], redefine: true);
+            if ("." == assigned) Directive(".org", expression);
+            else DefineSymbol(assigned, expression, redefine);
             return;
         }
         var (word, operands) = AssemblyText.SplitWord(text);
@@ -616,11 +635,12 @@ public abstract partial class GnuAssembler : IExpandingAssembler
                 : GnuSection.RtcText <= Current ? $"the program's RTC sections are larger than RTC memory, which has {layout.RtcEnd - layout.RtcStart + 1} bytes"
                 : GnuSection.RamText == Current ? "the code is larger than SRAM" : "the variables are larger than SRAM");
         }
-        if (Current.IsCleared())
+        if (Current.IsWithoutValues())
         {
             if (0 != value)
             {
                 throw new AssemblerException(GnuSection.Bss == Current ? "a variable in .bss has no value: use .space for its size, or .data for a variable with a value"
+                    : GnuSection.RtcNoInit == Current ? "a variable in .rtc_noinit has no value until the program stores one: use .space for its size, or .rtc.data for a variable with a value"
                     : "a variable in .rtc.bss has no value: use .space for its size, or .rtc.data for a variable with a value");
             }
         }
@@ -651,7 +671,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         {
             throw new AssemblerException($"{directive} {count} is larger than the memory left");
         }
-        if (Current.IsCleared() && 0 == value)
+        if (Current.IsWithoutValues() && 0 == value)
         {
             Here.Location += count;
             return;
@@ -679,14 +699,14 @@ public abstract partial class GnuAssembler : IExpandingAssembler
 
     // ------------------------------------------------------------------ directives
 
-    /// <summary>What carries nothing into the program: the linker's and the debugger's information.</summary>
-    private static readonly HashSet<string> WithoutEffect =
-        [".extern", ".type", ".size", ".file", ".ident", ".loc", ".attribute", ".local", ".weak", ".hidden", ".cfi_startproc",
-        ".cfi_endproc", ".cfi_def_cfa_offset", ".cfi_offset", ".cfi_restore", ".cfi_sections"];
-
     private void Directive(string directive, string operands)
     {
         var args = AssemblyText.SplitOperands(operands);
+        if (IsOfAnotherProcessor(directive))
+        {
+            throw new AssemblerException($"unknown directive {directive}");
+        }
+        directive = AssemblyData.NameOf(directive);
         switch (directive)
         {
             case ".byte":
@@ -711,10 +731,9 @@ public abstract partial class GnuAssembler : IExpandingAssembler
                 break;
             case ".ascii":
             case ".asciz":
-            case ".string":
                 foreach (string arg in args)
                 {
-                    foreach (int c in ParseString(arg))
+                    foreach (int c in AssemblyText.ParseString(arg))
                     {
                         Emit(c, 1);
                     }
@@ -725,18 +744,14 @@ public abstract partial class GnuAssembler : IExpandingAssembler
                 }
                 break;
             case ".space":
-            case ".skip":
-            case ".zero":
                 if (args.Count is < 1 or > 2)
                 {
                     throw new AssemblerException($"{directive} takes a size and an optional fill value");
                 }
                 Fill(Constant(args[0]), 2 == args.Count ? Value(args[1]) : 0, directive);
                 break;
-            case ".align":
-            case ".p2align":
-            case ".balign":
-                Align(directive, args);
+            case ".org":
+                MoveTo(args);
                 break;
             case ".equ":
             case ".set":
@@ -750,6 +765,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
             case ".text":
             case ".data":
             case ".bss":
+                data.RequireNoSubsection(args);
                 history.SwitchTo(".text" == directive ? GnuSection.Text : ".data" == directive ? GnuSection.Data : GnuSection.Bss);
                 break;
             case ".comm":
@@ -757,7 +773,6 @@ public abstract partial class GnuAssembler : IExpandingAssembler
                 Common(directive, args);
                 break;
             case ".global":
-            case ".globl":
                 foreach (string name in args)
                 {
                     globals.Add(name);
@@ -767,7 +782,12 @@ public abstract partial class GnuAssembler : IExpandingAssembler
                 ended = true;
                 break;
             default:
-                if (!history.Directive(directive, () => NamedSection(args)) && !expander.Directive(directive, args, operands) && !ProcessorDirective(directive, args, operands) && !WithoutEffect.Contains(directive))
+                if (data.Alignment(directive, args, DefaultAlignment) is { } alignment)
+                {
+                    Align(alignment);
+                    break;
+                }
+                if (!history.Directive(directive, () => NamedSection(args)) && !expander.Directive(directive, args, operands) && !ProcessorDirective(directive, args, operands) && !data.Directive(directive, args, operands))
                 {
                     throw new AssemblerException($"unknown directive {directive}");
                 }
@@ -816,24 +836,14 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         }
     }
 
-    private void Align(string directive, List<string> args)
+    private void Align(AssemblyAlignment alignment)
     {
-        long amount = Constant(0 < args.Count && 0 < args[0].Length ? args[0] : DefaultAlignment);
-        long boundary = ".balign" == directive ? amount : 0 <= amount && 16 > amount ? 1L << (int)amount : 0;
-        if (0 >= boundary || 0 != (boundary & (boundary - 1)))
+        Here.Alignment = Math.Max(Here.Alignment, alignment.Boundary);
+        long count = Aligned(Location, alignment.Boundary) - Location;
+        if (alignment.Most < count) return;
+        if (null != alignment.Fill || !Current.IsCode())
         {
-            throw new AssemblerException($"{directive} needs a power of 2");
-        }
-        Here.Alignment = Math.Max(Here.Alignment, boundary);
-        long count = Aligned(Location, boundary) - Location;
-        if (1 < args.Count && 0 < args[1].Length)
-        {
-            Fill(count, Value(args[1]), directive);
-            return;
-        }
-        if (!Current.IsCode())
-        {
-            Fill(count, 0, directive);
+            data.Pad(count, null == alignment.Fill ? 0 : Value(alignment.Fill), alignment.Size);
             return;
         }
         if (0 != (count & 1))
@@ -841,6 +851,26 @@ public abstract partial class GnuAssembler : IExpandingAssembler
             Emit(0, 1);
         }
         FillCode(count & ~1);
+    }
+
+    /// <summary>.org, or an assignment to the dot: goes on at a place from the start of the section, or at an address in it.</summary>
+    private void MoveTo(List<string> args)
+    {
+        if (args.Count is < 1 or > 2)
+        {
+            throw new AssemblerException(".org takes a place, and a value for the bytes before it");
+        }
+        var (place, isAddress, known, _) = Evaluate(args[0]);
+        if (!known)
+        {
+            throw new AssemblerException($"\"{args[0]}\" must use only symbols defined above it");
+        }
+        long address = isAddress ? place : Here.Start + place;
+        if (Location > address)
+        {
+            throw new AssemblerException($".org cannot move backward, to 0x{address:X} from 0x{Location:X}");
+        }
+        Fill(address - Location, 2 == args.Count ? Value(args[1]) : 0, ".org");
     }
 
     private void Common(string directive, List<string> args)
@@ -863,28 +893,6 @@ public abstract partial class GnuAssembler : IExpandingAssembler
             commonSize[args[0]] = size;
             Fill(size, 0, directive);
         });
-    }
-
-    private static List<int> ParseString(string text)
-    {
-        if (2 > text.Length || '"' != text[0] || '"' != text[^1])
-        {
-            throw new AssemblerException("expected a string in double quotes");
-        }
-        // The file's characters are UTF-8, as the GNU tools read it.
-        var result = new List<int>();
-        for (int i = 1; text.Length - 1 > i;)
-        {
-            if (0x80 <= text[i])
-            {
-                int length = char.IsSurrogatePair(text, i) ? 2 : 1;
-                result.AddRange(Encoding.UTF8.GetBytes(text.Substring(i, length)).Select(value => (int)value));
-                i += length;
-                continue;
-            }
-            result.Add(ExpressionEvaluator.ReadCharacter(ref i, text));
-        }
-        return result;
     }
 
     /// <summary>The program as Intel HEX, in the layout GNU objcopy writes: extended linear address records and

@@ -105,8 +105,14 @@ The assemblers of the ATmega328P, the ESP32-C3, and the RP2040 take the GNU asse
   begins with `.iram` (`.section .iram1, "ax"`) is code in SRAM, at 0x40380000: the start-up code puts it there, the variables come after it,
   as ESP-IDF's linker has them, and it runs without the cache. There, too, `.rtc.text` is code, `.rtc.data` and `.rtc.rodata` values, and `.rtc.bss` variables that start
   at 0, all in RTC memory from 0x50000000, which keeps them in deep sleep: when the program wakes, it starts again at `main`, with SRAM's variables as at first
-  and those in RTC memory as they were. The ATmega328P's names begin
+  and those in RTC memory as they were. Variables in `.rtc_noinit` come after them; the start-up code never sets those, so they keep their values through every
+  reset but power-on (uCSim's Reset button is one), where they hold no values to rely on. The ATmega328P's names begin
   with `.text`, `.data`, `.bss`, `.noinit`, or `.progmem` (tables in flash). `.pushsection`, `.popsection`, and `.previous` go between them on each processor.
+
+The same three assemblers share the directives for data: `.fill`, `.float`/`.single`, `.double`, `.octa`, `.sleb128`, `.uleb128`, `.string8`, `.string16`, `.string32`,
+`.base64` (not for the ATmega328P), `.dc`, `.dcb`, and `.ds` with their sizes, `.org` and `. = address` (forward only), and `.balign` and `.p2align` with a value of 2 or 4 bytes
+(`.balignw`, `.balignl`) and a largest number of bytes. `.print` shows its text among the messages. Those for the debugger and for a printed listing change nothing.
+`.incbin`, `.struct`, `.offset`, and subsections (`.data 1`) are errors that say what to write in their place. `.insn` and `.option arch` are not known to the ESP32-C3's.
 
 The List View shows each instruction that a macro, a repeat, or a file puts in the program below the line that uses it, with +
 before it; Step goes through them, and each takes a breakpoint. A message names the line that uses the macro, and the macro's own line after it.

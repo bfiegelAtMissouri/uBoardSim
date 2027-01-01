@@ -224,6 +224,10 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
         chip.Bus.Flash[0] = EndlessLoop & 0xFF;
         chip.Bus.Flash[1] = EndlessLoop >> 8;
         PlaceProgram();
+        // At power-on, RTC memory holds no values to rely on.
+        byte[] leftover = new byte[Esp32C3Bus.RtcFastHigh - Esp32C3Bus.RtcFastLow];
+        new Random(leftover.Length).NextBytes(leftover);
+        chip.Bus.Load(Esp32C3Bus.RtcFastLow, leftover);
         Core.Bus = new ObservingBus(this, chip.Bus);
         StartUp();
         Record();

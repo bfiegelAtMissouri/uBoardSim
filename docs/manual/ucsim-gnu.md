@@ -358,6 +358,38 @@ done:   ret
 
 At the end `starts` is 3 and `fresh` is 1. RTC memory is slower than SRAM: an instruction of 4 bytes takes 2 cycles there.
 
+A reset that is not a wake from deep sleep gives those variables their first values again. To keep a variable through a software or watchdog
+reset too, put it after `.section .rtc_noinit, "aw"`. Nothing sets it, so at power-on it holds no value to rely on: store a number of your own
+beside it, and look for that number first. This program restarts the chip until it has started three times:
+
+```asm
+#include "soc/rtc_cntl_reg.h"
+
+        .equ    MAGIC, 0x600DF00D
+
+        .section .rtc_noinit, "aw"
+magic:  .space  4                               # MAGIC once starts has a value
+starts: .space  4
+
+        .text
+        .global main
+main:   lw      a0, magic
+        li      a1, MAGIC
+        beq     a0, a1, count                   # a reset, not the power-on?
+        sw      a1, magic, t0
+        sw      zero, starts, t0                # power-on: start from 0
+count:  lw      a0, starts
+        addi    a0, a0, 1
+        sw      a0, starts, t0
+        li      a1, 3
+        beq     a0, a1, done
+        li      t0, RTC_CNTL_OPTIONS0_REG
+        li      t1, RTC_CNTL_SW_SYS_RST
+        sw      t1, 0(t0)                       # restart the chip
+wait:   j       wait
+done:   ret
+```
+
 ## From uCSim to a board
 
 A `.S` file for the ATmega328P runs on an Uno: in uBoardSim, load it into an Uno in a design

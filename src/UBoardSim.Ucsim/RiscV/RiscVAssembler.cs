@@ -49,9 +49,13 @@ public sealed class RiscVAssembler : GnuAssembler
 
     protected override bool ProcessorDirective(string directive, List<string> args, string operands)
     {
+        if (directive is ".uleb128" or ".sleb128" && 1 != args.Count)
+        {
+            throw new AssemblerException($"{directive} takes one value on this processor");
+        }
         if (".option" != directive)
         {
-            return false;
+            return ".attribute" == directive;
         }
         Option(operands);
         return true;

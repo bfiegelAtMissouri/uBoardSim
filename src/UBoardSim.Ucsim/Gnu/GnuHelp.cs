@@ -42,6 +42,9 @@ internal static class GnuHelp
         new(".ascii", "Text", ".ascii \"hello\"", "The characters, one byte each."),
         new(".asciz", "Text that ends with 0", ".asciz \"hello\"", ".string is the same."),
         new(".space", "Room", "buffer: .space 16", "Sets bytes aside, in .bss for a variable. .skip and .zero are the same."),
+        new(".float", "Numbers with a fraction", "ratio: .float 1.5", "Four bytes for each value, in the bits of IEEE 754. .double takes eight."),
+        new(".fill", "One value many times", ".fill 10, 1, 0xFF", "How many, the bytes of each, and the value: here 10 bytes of 0xFF."),
+        new(".org", "Goes on at a place", ".org 0x100", "The place is from the start of the section, and only ahead. Zeros fill the bytes before it."),
         new(".comm", "Room by name", ".comm buffer, 16", "A label and its bytes in .bss."),
         new(".balign", "Align", ".balign 4", "Moves to a multiple of the number. Put .balign 4 before a .word that follows bytes."),
         new(".align", "Align to a power of 2", ".align 2", "The number is the power: .align 2 moves to a multiple of 4. .p2align is the same."),
@@ -64,7 +67,7 @@ internal static class GnuHelp
     public static string OfficialDirective(string name) => name.TrimStart('.', '#').ToLowerInvariant() switch
     {
         "globl" => "global", "short" or "2byte" => "hword", "half" => "hword", "long" or "int" or "4byte" => "word", "quad" or "8byte" => "dword",
-        "string" => "asciz", "skip" or "zero" => "space", "p2align" => "align", "set" or "equiv" => "equ", "lcomm" => "comm", "irp" or "irpc" or "endr" => "rept", "endm" or "exitm" => "macro", "ifdef" or "ifndef" or "elseif" or "else" or "endif" => "if", "pool" => "ltorg", var other => other,
+        "string" or "string8" => "asciz", "single" or "double" => "float", "rep" => "rept", "skip" or "zero" => "space", "p2align" => "align", "set" or "equiv" => "equ", "lcomm" => "comm", "irp" or "irpc" or "endr" => "rept", "endm" or "exitm" => "macro", "ifdef" or "ifndef" or "elseif" or "else" or "endif" => "if", "pool" => "ltorg", var other => other,
     };
 }
 

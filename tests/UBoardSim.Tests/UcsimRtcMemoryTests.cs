@@ -5,7 +5,7 @@ using UBoardSim.Ucsim.Processors;
 
 namespace UBoardSim.Tests;
 
-/// <summary>Code and variables that an ESP32-C3 program puts in RTC memory (.rtc.text, .rtc.data, and .rtc.bss), in uCSim.</summary>
+/// <summary>Code and variables that an ESP32-C3 program puts in RTC memory (.rtc.text, .rtc.data, .rtc.bss, and .rtc_noinit), in uCSim.</summary>
 public class UcsimRtcMemoryTests
 {
     private const string Program = """
@@ -161,6 +161,52 @@ public class UcsimRtcMemoryTests
         Assert.InRange(Variable(processor, "starts"), 0, 1);
     }
 
+    /// <summary>Counts its starts in .rtc_noinit, and restarts the chip until there are three.</summary>
+    private const string Restarter = """
+        #include "soc/rtc_cntl_reg.h"
+
+                .equ    MAGIC, 0x600DF00D
+
+                .section .rtc_noinit, "aw"
+        magic:  .space  4                               # MAGIC once starts has a value
+        starts: .space  4
+
+                .text
+                .global main
+        main:   lw      a0, magic
+                li      a1, MAGIC
+                beq     a0, a1, count                   # a reset, not the power-on?
+                sw      a1, magic, t0
+                sw      zero, starts, t0                # power-on: start from 0
+        count:  lw      a0, starts
+                addi    a0, a0, 1
+                sw      a0, starts, t0
+                li      a1, 3
+                beq     a0, a1, done
+                li      t0, RTC_CNTL_OPTIONS0_REG
+                li      t1, RTC_CNTL_SW_SYS_RST
+                sw      t1, 0(t0)                       # restart the chip
+        wait:   j       wait
+        done:   ret
+        """;
+
+    [Fact(DisplayName = "uCSim RTC memory: .rtc_noinit comes last, at the addresses ld gives, keeps its values through a reset, and has none to rely on at power-on")]
+    public void NoInit()
+    {
+        var program = Loaded(" .global main\n .section .rtc.text, \"ax\"\nf: ret\n .section .rtc.data, \"aw\"\nd: .word 5\n .section .rtc.bss, \"aw\"\nb: .space 5\n"
+            + " .section .rtc_noinit, \"aw\", @nobits\nn: .space 4\nm: .space 1\n .balign 8\no: .space 2\n .text\nmain: ret\n").Program!;
+        Assert.Equal([0x5000_0004, 0x5000_0008, 0x5000_0010, 0x5000_0014, 0x5000_0018], new[] { "d", "b", "n", "m", "o" }.Select(name => program.Symbols[name]));
+
+        var processor = Loaded(Restarter);
+        Assert.NotEqual(0, Variable(processor, "starts"));
+        int atPowerOn = Variable(processor, "starts");
+        var outcome = processor.Run(100_000);
+        Assert.True(RunOutcome.Error != outcome, processor.LastError);
+        Assert.Equal(3, Variable(processor, "starts"));
+        processor.Load(processor.Program!);
+        Assert.Equal(atPowerOn, Variable(processor, "starts"));
+    }
+
     [Theory(DisplayName = "uCSim RTC memory: mistakes get a message")]
     [InlineData("main: call f\n ret\n .section .rtc.data, \"aw\"\nx: .word 0x13\n .section .rtc.text, \"ax\"\nf: nop\n nop\n", "The program ran past its end, to 0x50000004")]
     [InlineData("main: call f\n ret\n .section .rtc.text, \"ax\"\nf: nop\n .word 0x13\n", "ran into its data at 0x50000002")]
@@ -172,7 +218,9 @@ public class UcsimRtcMemoryTests
     }
 
     [Theory(DisplayName = "uCSim RTC memory: a section that is not one, has no flags, is too large, or has a value where none can be is an error")]
-    [InlineData("rv32imc", ".section .rtc_noinit, \"aw\"", "RTC memory's are .rtc.text for code")]
+    [InlineData("rv32imc", ".section .rtc_slow, \"aw\"", "RTC memory's are .rtc.text for code")]
+    [InlineData("rv32imc", ".section .rtc_noinit", "needs flags, or the chip does not get it: .section .rtc_noinit, \"aw\"")]
+    [InlineData("rv32imc", ".section .rtc_noinit, \"aw\"\n .word 1", "has no value until the program stores one")]
     [InlineData("rv32imc", ".section .rtc.data", "needs flags, or the chip does not get it: .section .rtc.data, \"aw\"")]
     [InlineData("rv32imc", ".section .rtc.bss, \"aw\"\n .space 8193", "larger than the memory left")]
     [InlineData("rv32imc", ".section .rtc.data, \"aw\"\n .space 8192\n .word 1", "which has 8192 bytes")]

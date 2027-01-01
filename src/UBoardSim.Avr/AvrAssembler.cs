@@ -108,6 +108,7 @@ public static class AvrAssembler
         {
             (FlashBytes, Instructions, ChipName, Preprocessor) = (flashBytes, instructions, chipName, preprocessor);
             Expander = new AssemblyExpander(this, readFile);
+            Data = new AssemblyData(this);
             Array.Fill(Alignment, 1);
             Alignment[(int)AvrSection.Text] = 2;
         }
@@ -119,6 +120,7 @@ public static class AvrAssembler
         public readonly string ChipName;
         public readonly AvrPreprocessor Preprocessor;
         public readonly AssemblyExpander Expander;
+        public readonly AssemblyData Data;
         public readonly Dictionary<string, long> Symbols = new(StringComparer.Ordinal);
         public readonly HashSet<string> Labels = new(StringComparer.Ordinal);
 
@@ -206,6 +208,18 @@ public static class AvrAssembler
         {
             long value = KnownValue(this, expression);
             return !IsAddress(this, expression, value) ? value : throw new AssemblerException($"\"{expression.Trim()}\" is an address, where a constant goes");
+        }
+
+        long IExpandingAssembler.Value(string expression) => Value(this, expression);
+
+        void IExpandingAssembler.Emit(long value, int size)
+        {
+            for (int i = 0; size > i; ++i) AvrAssembler.Emit(this, Expander.Line, (int)(value >> (8 * i) & 0xFF));
+        }
+
+        void IExpandingAssembler.RequireRoom(long count)
+        {
+            if (FlashBytes < count) throw new AssemblerException($"{count} bytes are more than the chip's memory has");
         }
 
         bool IExpandingAssembler.IsDefined(string symbol) => Defined.Contains(symbol);
@@ -513,10 +527,10 @@ public static class AvrAssembler
         {
             return;
         }
-        int equals = AssemblyText.AssignmentEquals(text);
-        if (0 < equals)
+        if (AssemblyText.Assignment(text) is var (assigned, expression, redefine))
         {
-            DefineSymbol(state, line, text[..equals].Trim(), text[(equals + 1)..], redefine: true);
+            if ("." == assigned) AssembleDirective(state, line, ".org", expression);
+            else DefineSymbol(state, line, assigned, expression, redefine);
             return;
         }
         var (word, operands) = AssemblyText.SplitWord(text);
@@ -758,6 +772,7 @@ public static class AvrAssembler
     private static void AssembleDirective(State state, int line, string directive, string operands)
     {
         var args = AssemblyText.SplitOperands(operands);
+        directive = AssemblyData.NameOf(directive);
         switch (directive)
         {
             case ".byte":
@@ -770,6 +785,7 @@ public static class AvrAssembler
                 break;
             case ".word":
             case ".short":
+            case ".hword":
             case ".2byte":
                 foreach (string arg in args)
                 {
@@ -781,32 +797,22 @@ public static class AvrAssembler
             case ".long":
             case ".int":
             case ".4byte":
+            case ".quad":
+            case ".8byte":
                 foreach (string arg in args)
                 {
-                    long value = Value(state, arg);
-                    for (int i = 0; i < 4; ++i)
-                    {
-                        Emit(state, line, (int)((value >> (8 * i)) & 0xFF));
-                    }
+                    ((IExpandingAssembler)state).Emit(Value(state, arg), directive is ".quad" or ".8byte" ? 8 : 4);
                 }
                 break;
             case ".ascii":
             case ".asciz":
-            case ".string":
-                foreach (string arg in args)
+                // Arduino's avr-as ends each string with its 0, those without a comma between them too.
+                foreach (var text in args.SelectMany(AssemblyText.ParseStrings))
                 {
-                    foreach (int c in ParseString(arg))
-                    {
-                        Emit(state, line, c);
-                    }
-                    if (".ascii" != directive)
-                    {
-                        Emit(state, line, 0);
-                    }
+                    foreach (int c in text.Concat(".ascii" == directive ? [] : [0])) Emit(state, line, c);
                 }
                 break;
             case ".space":
-            case ".skip":
             {
                 if (args.Count is < 1 or > 2)
                 {
@@ -845,24 +851,6 @@ public static class AvrAssembler
                 }
                 break;
             }
-            case ".align":
-            case ".p2align":
-            case ".balign":
-            {
-                long amount = KnownValue(state, args.Count > 0 ? args[0] : "");
-                long boundary = ".balign" == directive ? amount : 1L << (int)Math.Clamp(amount, 0, 30);
-                if (boundary <= 0 || 0 != (boundary & (boundary - 1)))
-                {
-                    throw new AssemblerException($"{directive} needs a power of 2");
-                }
-                int fill = args.Count > 1 && 0 < args[1].Length ? (int)(Value(state, args[1]) & 0xFF) : 0;
-                state.Alignment[(int)state.Section] = Math.Max(state.Alignment[(int)state.Section], boundary);
-                while (0 != state.Location % boundary)
-                {
-                    Emit(state, line, fill);
-                }
-                break;
-            }
             case ".equ":
             case ".set":
             case ".equiv":
@@ -873,11 +861,15 @@ public static class AvrAssembler
                 DefineSymbol(state, line, args[0], args[1], redefine: ".equiv" != directive);
                 break;
             case ".text":
+                state.Data.RequireNoSubsection(args);
                 state.History.SwitchTo(AvrSection.Text);
                 break;
             case ".data":
+                state.Data.RequireNoSubsection(args);
                 state.History.SwitchTo(AvrSection.Data);
                 break;
+            case ".base64":
+                throw new AssemblerException("unknown directive .base64");
             case ".bss":
                 throw new AssemblerException("GNU as has no .bss for the AVR: write .section .bss");
             case ".comm":
@@ -913,27 +905,22 @@ public static class AvrAssembler
                 break;
             }
             case ".global":
-            case ".globl":
                 foreach (string name in args)
                 {
                     state.Globals.Add(name);
                 }
                 break;
-            case ".extern":
-            case ".type":
-            case ".size":
-            case ".func":
-            case ".endfunc":
-            case ".file":
-            case ".ident":
-                // Linker and debugger information; a flat single-file program does not need it.
-                break;
             case ".end":
                 state.Ended = true;
                 break;
             default:
+                if (state.Data.Alignment(directive, args, "0") is { } padding)
+                {
+                    Align(state, padding);
+                    break;
+                }
                 if (state.History.Directive(directive, () => SectionNamed(0 < args.Count ? args[0].Trim('"') : ""))
-                    || state.Expander.Directive(directive, args, operands))
+                    || state.Expander.Directive(directive, args, operands) || state.Data.Directive(directive, args, operands))
                 {
                     break;
                 }
@@ -941,20 +928,12 @@ public static class AvrAssembler
         }
     }
 
-    private static List<int> ParseString(string arg)
+    private static void Align(State state, AssemblyAlignment alignment)
     {
-        string text = arg.Trim();
-        if (text.Length < 2 || '"' != text[0] || '"' != text[^1])
-        {
-            throw new AssemblerException("expected a string in double quotes");
-        }
-        var result = new List<int>();
-        int i = 1;
-        while (i < text.Length - 1)
-        {
-            result.Add(ExpressionEvaluator.ReadCharacter(ref i, text));
-        }
-        return result;
+        ref long most = ref state.Alignment[(int)state.Section];
+        most = Math.Max(most, alignment.Boundary);
+        long count = Aligned(state.Location, alignment.Boundary) - state.Location;
+        if (alignment.Most >= count) state.Data.Pad(count, null == alignment.Fill ? 0 : Value(state, alignment.Fill), alignment.Size);
     }
 
     private static void CheckRange(State state, int line, long value, long min, long max, string what)

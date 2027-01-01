@@ -23,11 +23,12 @@ What it accepts, as GNU as does:
   `hhi8`, `pm`, `gs`, `pm_lo8`, `pm_hi8`, and `pm_hh8`. A comparison gives -1 for true.
 - `.` is the address of the next instruction in an instruction's operands (so `rjmp .-2` jumps to itself), and the
   current address in a data directive.
-- Directives: `.org` (forward only; pads with 0 or the fill value), `.byte`, `.word`/`.short`/`.2byte`,
-  `.long`/`.int`/`.4byte`, `.ascii`, `.asciz`/`.string`, `.space`/`.skip`, `.align`/`.p2align`, `.balign`,
-  `.equ`/`.set`/`=`, `.equiv`, `.text`, `.data`, `.section` (`.text`, `.data`, `.bss`, `.noinit`, and `.progmem.data`), `.pushsection`,
+- Directives: `.org` and `. = address` (forward only; pads with 0 or the fill value), `.byte`, `.word`/`.short`/`.hword`/`.2byte`,
+  `.long`/`.int`/`.4byte`, `.quad`/`.8byte`, `.ascii`, `.asciz`/`.string`, `.space`/`.skip`/`.zero`, `.align`/`.p2align`, `.balign`,
+  `.equ`/`.set`/`=`, `.equiv`/`.eqv`/`==`, `.text`, `.data`, `.section` (`.text`, `.data`, `.bss`, `.noinit`, and `.progmem.data`), `.pushsection`,
   `.popsection`, `.previous`, `.comm`, `.lcomm`,
-  `.global`, `.end`, and, with no effect, `.extern`, `.type`, `.size`, `.func`, `.endfunc`, `.file`, and `.ident`.
+  `.global`, `.end`, [those for data](ucsim.md#macros-and-included-files) that uCSim's other assemblers have too (`AssemblyData`), and, with no effect, those for the
+  linker, the debugger, and a printed listing, such as `.type`, `.size`, `.weak`, and `.title`.
 - [Macros, repeats, conditions, and included files](ucsim.md#macros-and-included-files). A file is looked for in the folder of the
   program's own file, in uBoardSim too. `AssemblyResult.Expansions` lists what they put in the program (`AssemblyExpander`).
 - Tables in flash: `.section .progmem.data`, which goes between the interrupt vectors and the start-up code, as avr-ld has it.

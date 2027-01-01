@@ -68,6 +68,15 @@ public interface IExpandingAssembler
     /// <summary>The value of an expression of symbols defined above it.</summary>
     long Constant(string expression);
 
+    /// <summary>The value of an expression, whose symbols can also come later.</summary>
+    long Value(string expression);
+
+    /// <summary>Puts the low <paramref name="size"/> bytes of a value in the program, the lowest first.</summary>
+    void Emit(long value, int size);
+
+    /// <summary>Refuses more bytes than the memory has left.</summary>
+    void RequireRoom(long count);
+
     /// <summary>Whether a symbol is defined so far in this pass.</summary>
     bool IsDefined(string symbol);
 
@@ -336,7 +345,7 @@ public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func
     private static string[]? EndOf(string word) => word switch
     {
         ".macro" => [".endm", ".endmacro"],
-        ".rept" or ".irp" or ".irpc" => [".endr"],
+        ".rept" or ".rep" or ".irp" or ".irpc" => [".endr"],
         _ => null,
     };
 
@@ -355,7 +364,7 @@ public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func
 
     private void Repeat(string word, string operands, IReadOnlyList<AssemblyStatement> body, int depth)
     {
-        if (".rept" == word)
+        if (word is ".rept" or ".rep")
         {
             long count = assembler.Constant(operands);
             if (0 > count)
