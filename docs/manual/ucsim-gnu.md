@@ -270,6 +270,43 @@ main:   ldi     r30, lo8(table)
         ret
 ```
 
+## Structures
+
+When several values belong together, `.struct 0` names their places. Each label after it is a number, the distance of its field from the
+start, and `.space` says how large the field is. Nothing goes in memory until the next `.data` or `.text`. This ESP32-C3 program
+adds the prices of two items, each with a count of its own:
+
+```asm
+        .struct 0
+price:  .space  4                               # price is 0
+count:  .space  4                               # count is 4
+itemsize:                                       # and a whole item takes 8 bytes
+
+        .data
+items:  .word   15, 2                           # 2 at 15
+        .word   37, 1                           # 1 at 37
+total:  .word   0
+
+        .text
+        .global main
+main:   la      a0, items
+        li      a1, 2                           # how many items are left
+        li      a2, 0                           # the sum so far
+next:   lw      t0, price(a0)
+        lw      t1, count(a0)
+        mul     t0, t0, t1
+        add     a2, a2, t0
+        addi    a0, a0, itemsize                # the next item
+        addi    a1, a1, -1
+        bnez    a1, next
+        la      a0, total
+        sw      a2, 0(a0)
+        ret
+```
+
+To give an item another field, add it after `.struct`: the instructions follow by themselves, and only the data needs its values. The
+RP2040 writes `ldr r0, [r1, #count]`, and the ATmega328P `ldd r24, Y+count`. `.offset` is another name for `.struct`.
+
 ## The cache
 
 The ESP32-C3 and RP2040 keep the program in flash, which is slow, and read it through a small, fast memory: the cache. The **Cache** panel

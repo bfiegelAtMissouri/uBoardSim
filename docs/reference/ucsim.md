@@ -112,7 +112,8 @@ The assemblers of the ATmega328P, the ESP32-C3, and the RP2040 take the GNU asse
 The same three assemblers share the directives for data: `.fill`, `.float`/`.single`, `.double`, `.octa`, `.sleb128`, `.uleb128`, `.string8`, `.string16`, `.string32`,
 `.base64` (not for the ATmega328P), `.dc`, `.dcb`, and `.ds` with their sizes, `.org` and `. = address` (forward only), and `.balign` and `.p2align` with a value of 2 or 4 bytes
 (`.balignw`, `.balignl`) and a largest number of bytes. `.print` shows its text among the messages. Those for the debugger and for a printed listing change nothing.
-`.incbin`, `.struct`, `.offset`, and subsections (`.data 1`) are errors that say what to write in their place. `.insn` and `.option arch` are not known to the ESP32-C3's.
+`.struct` and `.offset` start a structure's layout: a label after them is a number, the place of its field, and takes no memory, and a value there is an error.
+`.incbin` and subsections (`.data 1`) are errors that say what to write in their place. `.insn` and `.option arch` are not known to the ESP32-C3's.
 
 The List View shows each instruction that a macro, a repeat, or a file puts in the program below the line that uses it, with +
 before it; Step goes through them, and each takes a breakpoint. A message names the line that uses the macro, and the macro's own line after it.

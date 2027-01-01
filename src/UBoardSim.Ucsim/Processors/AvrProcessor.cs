@@ -158,7 +158,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
             {
                 LineNumber = number,
                 Source = text,
-                Address = 0 < bytes.Length || null != fields.Label ? address : null,
+                Address = 0 < bytes.Length || (null != fields.Label && AvrSection.Fields != section) ? address : null,
                 Bytes = bytes,
                 IsInstruction = instruction,
                 Label = fields.Label,

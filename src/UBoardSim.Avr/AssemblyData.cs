@@ -16,6 +16,8 @@ public readonly record struct AssemblyAlignment(long Boundary, long Most, string
 /// <summary>The directives of GNU as for data that are the same for every processor, and those that leave the program as it is.</summary>
 public sealed class AssemblyData(IExpandingAssembler assembler)
 {
+    public const string FieldHasNoValue = "a field after .struct or .offset has no value: use .space for its size, and .data or .text before what goes in memory";
+
     private static readonly Dictionary<string, string> OtherNames = new()
     {
         [".dc.b"] = ".byte", [".dc.w"] = ".2byte", [".dc"] = ".2byte", [".dc.l"] = ".4byte", [".dc.s"] = ".single", [".dc.d"] = ".double",
@@ -69,7 +71,12 @@ public sealed class AssemblyData(IExpandingAssembler assembler)
                 throw new AssemblerException(".incbin is not supported: put the file's bytes after .byte");
             case ".struct":
             case ".offset":
-                throw new AssemblerException($"{directive} is not supported: give each field's place a name with .equ, such as .equ field, 4");
+                if (1 < args.Count)
+                {
+                    throw new AssemblerException($"{directive} takes one value, the place of the first field: {directive} 0");
+                }
+                assembler.StartFields(0 < args.Count ? assembler.Constant(args[0]) : 0);
+                return true;
             case ".subsection":
                 throw new AssemblerException("subsections are not supported: put the lines in the order they have in memory");
             default:

@@ -153,7 +153,7 @@ internal static class RiscVInstructionHelp
         new(".half", "16-bit halfwords", "size: .half 1000", "Two bytes for each value, the low byte first. .short and .2byte are the same."),
         .. GnuHelp.Directives(".word"),
         new(".dword", "64-bit doublewords", "big: .dword 1", "Eight bytes for each value, the lowest first."),
-        .. GnuHelp.Directives(".ascii", ".asciz", ".float", ".space", ".fill", ".org", ".comm", ".balign", ".align"),
+        .. GnuHelp.Directives(".ascii", ".asciz", ".float", ".space", ".fill", ".struct", ".org", ".comm", ".balign", ".align"),
         new(".option", "How instructions are written", ".option norvc", "norvc keeps every instruction at 32 bits, as an interrupt table needs, and rvc allows 16 bits again. push and pop save the choice and put it back."),
         .. GnuHelp.Directives(".macro", ".altmacro", ".rept", ".if", ".include", ".end"),
     ];

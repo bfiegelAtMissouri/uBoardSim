@@ -137,7 +137,7 @@ internal static class ArmInstructionHelp
         new(".thumb_func", "A function follows", ".thumb_func", "Put it before main, an interrupt's routine, and a subroutine called with BLX: it sets bit 0 of the label's address wherever the program uses the address as data, as the chip needs. .type main, %function does the same."),
         .. GnuHelp.Directives(".equ", ".global", ".text", ".data", ".bss", ".section", ".byte"),
         new(".hword", "16-bit halfwords", "size: .hword 1000", "Two bytes for each value, the low byte first. .short and .2byte are the same."),
-        .. GnuHelp.Directives(".word", ".ascii", ".asciz", ".float", ".space", ".fill", ".org", ".comm", ".balign", ".align"),
+        .. GnuHelp.Directives(".word", ".ascii", ".asciz", ".float", ".space", ".fill", ".struct", ".org", ".comm", ".balign", ".align"),
         new(".ltorg", "The literal pool goes here", ".ltorg", "The values that ldr r0, =value loads are at the end of .text. In a program of more than 1 KB, put .ltorg after a bx lr or a b, where the program does not run into it. .pool is the same."),
         new(".req", "A name for a register", "count .req r4", "Every later count is r4."),
         new(".inst", "An instruction as a number", ".inst 0xBF00", "For an instruction by its opcode."),

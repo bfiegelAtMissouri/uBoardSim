@@ -10,15 +10,16 @@ namespace UBoardSim.Ucsim.Processors;
 /// <summary>The part of memory a line's bytes are in: the program and constants in flash (<see cref="Text"/> and
 /// <see cref="ReadOnly"/>), variables in SRAM with values (<see cref="Data"/>) and without (<see cref="Bss"/>), code that the
 /// start-up code puts in SRAM (<see cref="RamText"/>), and code and both kinds of variables in memory that keeps them in deep
-/// sleep, with a third kind there that the start-up code never touches (<see cref="RtcNoInit"/>).</summary>
-public enum GnuSection { Text, ReadOnly, Data, Bss, RamText, RtcText, RtcData, RtcBss, RtcNoInit }
+/// sleep, with a third kind there that the start-up code never touches (<see cref="RtcNoInit"/>). <see cref="Fields"/> is in no memory: its labels are
+/// the places of a structure's fields, from .struct.</summary>
+public enum GnuSection { Text, ReadOnly, Data, Bss, RamText, RtcText, RtcData, RtcBss, RtcNoInit, Fields }
 
 internal static class GnuSections
 {
     public static bool IsCode(this GnuSection section) => section is GnuSection.Text or GnuSection.RamText or GnuSection.RtcText;
 
     /// <summary>Whether a section's variables have no values of their own.</summary>
-    public static bool IsWithoutValues(this GnuSection section) => section is GnuSection.Bss or GnuSection.RtcBss or GnuSection.RtcNoInit;
+    public static bool IsWithoutValues(this GnuSection section) => section is GnuSection.Bss or GnuSection.RtcBss or GnuSection.RtcNoInit or GnuSection.Fields;
 }
 
 /// <summary>One source line of the listing: its line number, the address of its first byte, its bytes, and its
@@ -204,6 +205,12 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         }
     }
 
+    void IExpandingAssembler.StartFields(long place)
+    {
+        history.SwitchTo(GnuSection.Fields);
+        Here.Location = place;
+    }
+
     bool IExpandingAssembler.IsDefined(string symbol) => defined.Contains(symbol);
 
     void IExpandingAssembler.Warn(string text) => Warn(text);
@@ -354,7 +361,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
 
     private List<GnuVariable> VariablesOf()
     {
-        var data = labels.Where(label => !label.Value.Section.IsCode() && Symbols.ContainsKey(label.Key))
+        var data = labels.Where(label => !label.Value.Section.IsCode() && GnuSection.Fields != label.Value.Section && Symbols.ContainsKey(label.Key))
             .Select(label => (Name: label.Key, Address: Symbols[label.Key], label.Value.Section)).OrderBy(label => label.Address).ToList();
         return data.Select(label =>
         {
@@ -375,7 +382,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
             new Section((int)dataStart, layout.DataEnd), new Section((int)bssStart, layout.DataEnd),
             new Section(layout.RamTextStart, layout.RamTextStart + layout.DataEnd - layout.DataStart) { Alignment = 2 },
             new Section(layout.RtcStart, layout.RtcEnd) { Alignment = 2 }, new Section((int)rtcDataStart, layout.RtcEnd), new Section((int)rtcBssStart, layout.RtcEnd),
-            new Section((int)rtcNoInitStart, layout.RtcEnd),
+            new Section((int)rtcNoInitStart, layout.RtcEnd), new Section(0, int.MaxValue),
         ];
         history.Restart();
         ended = false;
@@ -483,7 +490,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         }
         labels[name] = (Current, Line);
         expander.NoteLabel();
-        Set(name, Location, isAddress: true);
+        Set(name, Location, isAddress: GnuSection.Fields != Current);
         LabelDefined(name);
     }
 
@@ -552,7 +559,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
                     undefined ??= $"{number}{(forward ? 'f' : 'b')}";
                 }
                 return address + move;
-            }, Location + move);
+            }, GnuSection.Fields == Current ? Location : Location + move);
             try
             {
                 return evaluator.Evaluate(expression);
@@ -639,7 +646,8 @@ public abstract partial class GnuAssembler : IExpandingAssembler
         {
             if (0 != value)
             {
-                throw new AssemblerException(GnuSection.Bss == Current ? "a variable in .bss has no value: use .space for its size, or .data for a variable with a value"
+                throw new AssemblerException(GnuSection.Fields == Current ? AssemblyData.FieldHasNoValue
+                    : GnuSection.Bss == Current ? "a variable in .bss has no value: use .space for its size, or .data for a variable with a value"
                     : GnuSection.RtcNoInit == Current ? "a variable in .rtc_noinit has no value until the program stores one: use .space for its size, or .rtc.data for a variable with a value"
                     : "a variable in .rtc.bss has no value: use .space for its size, or .rtc.data for a variable with a value");
             }

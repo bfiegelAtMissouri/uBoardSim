@@ -1552,7 +1552,7 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   ATmega328P (`AvrProcessor`), the ESP32-C3 (`RiscVProcessor`), and the RP2040 (`ArmProcessor`), the last three over
   uBoardSim's chips; the window follows the chosen processor. What is missing: for the 68HC11, the SPI as a slave, the COP timer
   (CONFIG has it off), EEPROM programming, the full-output handshake's three-state variation, and the wired-OR modes. The ATmega328P's assembler takes sections named after `.text`, `.data`, `.bss`, `.noinit`, and `.progmem` only (no `.eeprom` or `.rodata`), and puts those
-  of one kind together in the order of their lines, where avr-ld keeps each name's lines together. None of the GNU assemblers has `.incbin`, `.struct`, `.offset`,
+  of one kind together in the order of their lines, where avr-ld keeps each name's lines together. None of the GNU assemblers has `.incbin`,
   subsections, `.weakref`, or `.float16`; the RISC-V one has no `.insn` or `.option arch` either. It
   puts `.iram1` in SRAM and `.rtc.text`, `.rtc.data`, `.rtc.rodata`, `.rtc.bss`, and `.rtc_noinit` in RTC memory; a program wakes from deep sleep
   at once, without the time of the ROM and the bootloader. The Cortex-M0+'s puts no code there. Both place a section of the program's own by its flags, beside `.text`, `.rodata`, `.data`, or `.bss`. The

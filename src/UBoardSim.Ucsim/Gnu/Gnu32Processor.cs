@@ -100,7 +100,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
             {
                 LineNumber = number,
                 Source = source,
-                Address = 0 < bytes.Length || null != fields.Label ? address : null,
+                Address = 0 < bytes.Length || (null != fields.Label && GnuSection.Fields != section) ? address : null,
                 Bytes = bytes,
                 IsInstruction = null != mnemonic,
                 Label = fields.Label,

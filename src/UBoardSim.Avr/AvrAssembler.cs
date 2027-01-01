@@ -13,8 +13,9 @@ public sealed record AssemblerMessage(int Line, string Text)
 
 /// <summary>The part of memory a line's bytes are in: the program in flash, variables in SRAM with values
 /// (<see cref="Data"/>), without (<see cref="Bss"/>), and those the start-up code never clears
-/// (<see cref="NoInit"/>), and tables in flash before the program (<see cref="ProgMem"/>).</summary>
-public enum AvrSection { Text, Data, Bss, NoInit, ProgMem }
+/// (<see cref="NoInit"/>), and tables in flash before the program (<see cref="ProgMem"/>). <see cref="Fields"/> is in no memory: its
+/// labels are the places of a structure's fields, from .struct.</summary>
+public enum AvrSection { Text, Data, Bss, NoInit, ProgMem, Fields }
 
 /// <summary>One source line of the listing: its line number, the address of its first byte (a data address in the
 /// sections in SRAM), its bytes, and its text.</summary>
@@ -220,6 +221,12 @@ public static class AvrAssembler
         void IExpandingAssembler.RequireRoom(long count)
         {
             if (FlashBytes < count) throw new AssemblerException($"{count} bytes are more than the chip's memory has");
+        }
+
+        void IExpandingAssembler.StartFields(long place)
+        {
+            History.SwitchTo(AvrSection.Fields);
+            Location = place;
         }
 
         bool IExpandingAssembler.IsDefined(string symbol) => Defined.Contains(symbol);
@@ -476,7 +483,7 @@ public static class AvrAssembler
 
     private static List<AvrVariable> VariablesOf(State state)
     {
-        var labels = state.LabelPlace.Where(label => !IsInFlash(label.Value.Section))
+        var labels = state.LabelPlace.Where(label => !IsInFlash(label.Value.Section) && AvrSection.Fields != label.Value.Section)
             .Select(label => (Name: label.Key, Address: state.Symbols[label.Key], label.Value.Section))
             .Concat(state.CommonSize.Keys.Where(state.Symbols.ContainsKey).Select(name => (Name: name, Address: state.Symbols[name], Section: AvrSection.Bss)))
             .OrderBy(label => label.Address).ToList();
@@ -577,7 +584,7 @@ public static class AvrAssembler
             return;
         }
         state.Defined.Add(name);
-        state.Addresses.Add(name);
+        if (AvrSection.Fields != state.Section) state.Addresses.Add(name);
         state.Expander.NoteLabel();
         state.Symbols[name] = state.Location;
     }
@@ -618,7 +625,7 @@ public static class AvrAssembler
     {
         const long Moved = 0x1_0000;
         return value != new ExpressionEvaluator(name => state.Symbols.TryGetValue(name, out long known) ? known + (state.Addresses.Contains(name) ? Moved : 0) : null,
-            (number, forward) => FindLocalLabel(state, number, forward) + Moved, state.Location + Moved).Evaluate(expression);
+            (number, forward) => FindLocalLabel(state, number, forward) + Moved, state.Location + (AvrSection.Fields == state.Section ? 0 : Moved)).Evaluate(expression);
     }
 
     private static ExpressionEvaluator NewEvaluator(State state) =>
@@ -694,7 +701,8 @@ public static class AvrAssembler
             }
             else if (0 != value)
             {
-                throw new AssemblerException("a variable in .bss or .noinit has no value: use .space for its size, or .data for a variable with a value");
+                throw new AssemblerException(AvrSection.Fields == state.Section ? AssemblyData.FieldHasNoValue
+                    : "a variable in .bss or .noinit has no value: use .space for its size, or .data for a variable with a value");
             }
         }
         else if (state.SecondPass)

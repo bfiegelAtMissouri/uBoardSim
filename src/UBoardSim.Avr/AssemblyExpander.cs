@@ -77,6 +77,9 @@ public interface IExpandingAssembler
     /// <summary>Refuses more bytes than the memory has left.</summary>
     void RequireRoom(long count);
 
+    /// <summary>Goes on in no memory at all, at <paramref name="place"/>, where labels are the places of a structure's fields.</summary>
+    void StartFields(long place);
+
     /// <summary>Whether a symbol is defined so far in this pass.</summary>
     bool IsDefined(string symbol);
 

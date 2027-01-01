@@ -97,6 +97,57 @@ public class UcsimDataDirectiveTests
         }
     }
 
+    private const string Fields = """
+         .byte 1
+         .struct 0
+        a: .space 4
+        b: .space 2
+         .balign 4
+        c: .byte 0
+         . = . + 2
+        d: .org 16
+        e:
+         .equ size, . - a
+         .previous
+        first: .byte a, b, c, d, e, size
+         .struct c + 2
+        f: .space 1
+         .offset f
+        g:
+         .offset
+        h: .hword 0
+        i:
+         .struct -8
+        j:
+         .data
+         .space b
+         .byte f, g, h, i, j
+         .pushsection .data
+         .struct 3
+        k: .space 1
+         .popsection
+         .byte k
+        """;
+
+    [Theory(DisplayName = "uCSim data: .struct and .offset make labels the places of fields, as GNU as does, and put nothing in memory")]
+    [InlineData("avr", "ldi r28, lo8(first)\n ldi r29, hi8(first)\n ldd r24, Y+b", "r24")]
+    [InlineData("rv32imc", "la a1, first\n lbu a0, b(a1)", "a0")]
+    [InlineData("cortex-m0plus", "ldr r1, =first\n ldrb r0, [r1, #b]", "r0")]
+    public void Structure(string id, string load, string register)
+    {
+        var program = Assembled(id, Fields);
+        // The bytes that riscv32-esp-elf-as, arm-none-eabi-as, and avr-as give.
+        Assert.Equal("000408" + "0b1010" + "00000000" + "0a0a0002f8" + "03", BytesFrom(program, program.Symbols["first"], 16));
+        Assert.DoesNotContain(program.Variables, variable => variable.Name is "a" or "b" or "k");
+        Assert.All(program.Lines.Where(line => line.Label is "a" or "b" or "j"), line => Assert.Null(line.Address));
+
+        var processor = ProcessorCatalog.Create(id)!;
+        var (before, returns) = "cortex-m0plus" == id ? (".thumb_func\n", "bx lr") : ("", "ret");
+        processor.Load(processor.Assemble($" .data\n .global __do_copy_data\n{Fields}\n .text\n .global main\n {before}main: {load}\n {returns}\n"));
+        Assert.True(RunOutcome.Stopped == processor.Run(1000), processor.LastError);
+        Assert.Equal(0x10, processor.ReadRegister(processor.Registers.ToList().FindIndex(entry => register == entry.ShortName.ToLowerInvariant())));
+    }
+
     [Theory(DisplayName = "uCSim data: a mistake in a directive, and a directive that is not supported, get a message")]
     [InlineData("rv32imc", ".byte 1, 2\n .org 1", ".org cannot move backward")]
     [InlineData("avr", ".byte 1, 2\n . = 1", "would move backward")]
@@ -109,7 +160,14 @@ public class UcsimDataDirectiveTests
     [InlineData("rv32imc", "a = 1\n a == 2", "\"a\" is already defined")]
     [InlineData("rv32imc", ".data 1", "subsections are not supported")]
     [InlineData("avr", ".data 1", "subsections are not supported")]
-    [InlineData("cortex-m0plus", ".struct 0", "with .equ")]
+    [InlineData("cortex-m0plus", ".struct 0, 4", "takes one value")]
+    [InlineData("rv32imc", ".struct 0\n .word 5", "has no value: use .space")]
+    [InlineData("avr", ".struct 0\n .byte 5", "has no value: use .space")]
+    [InlineData("avr", "here: .byte 1\n .struct here", "is an address, where a constant goes")]
+    [InlineData("rv32imc", "here: .byte 1\n .offset here", "is an address, where a constant goes")]
+    [InlineData("rv32imc", ".struct later\n .equ later, 4", "must use only symbols defined above it")]
+    [InlineData("avr", ".struct 0\n nop", "an instruction belongs in .text")]
+    [InlineData("cortex-m0plus", ".struct 0\n nop", "an instruction belongs in .text")]
     [InlineData("avr", ".incbin \"a.bin\"", ".incbin is not supported")]
     [InlineData("cortex-m0plus", ".dword 1", "unknown directive .dword")]
     [InlineData("rv32imc", ".uleb128 1, 2", "takes one value")]
