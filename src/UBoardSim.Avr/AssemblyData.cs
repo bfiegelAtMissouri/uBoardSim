@@ -20,9 +20,9 @@ public sealed class AssemblyData(IExpandingAssembler assembler)
 
     private static readonly Dictionary<string, string> OtherNames = new()
     {
-        [".dc.b"] = ".byte", [".dc.w"] = ".2byte", [".dc"] = ".2byte", [".dc.l"] = ".4byte", [".dc.s"] = ".single", [".dc.d"] = ".double",
+        [".dc.b"] = ".byte", [".dc.w"] = ".2byte", [".dc"] = ".2byte", [".dc.l"] = ".4byte", [".dc.a"] = ".4byte", [".dc.s"] = ".single", [".dc.d"] = ".double",
         [".float"] = ".single", [".string8"] = ".asciz", [".string"] = ".asciz", [".eqv"] = ".equiv", [".skip"] = ".space", [".zero"] = ".space",
-        [".globl"] = ".global",
+        [".globl"] = ".global", [".sect"] = ".section",
     };
 
     /// <summary>The linker's, the debugger's, and the printed listing's information.</summary>
@@ -45,7 +45,9 @@ public sealed class AssemblyData(IExpandingAssembler assembler)
                 return true;
             case ".single":
             case ".double":
-                foreach (string arg in Needed(directive, args)) Number(arg, ".double" == directive);
+            case ".float16":
+                int size = directive switch { ".double" => 8, ".single" => 4, _ => 2 };
+                foreach (string arg in Needed(directive, args)) assembler.Emit(Real(arg, size), size);
                 return true;
             case ".octa":
                 foreach (string arg in Needed(directive, args)) Octa(arg);
@@ -67,8 +69,6 @@ public sealed class AssemblyData(IExpandingAssembler assembler)
             case ".print":
                 assembler.Warn($".print: {operands.Trim('"')}");
                 return true;
-            case ".incbin":
-                throw new AssemblerException(".incbin is not supported: put the file's bytes after .byte");
             case ".struct":
             case ".offset":
                 if (1 < args.Count)
@@ -81,6 +81,19 @@ public sealed class AssemblyData(IExpandingAssembler assembler)
                 throw new AssemblerException("subsections are not supported: put the lines in the order they have in memory");
             default:
                 return Repeated(directive, args) || WithoutEffect.Contains(directive) || directive.StartsWith(".cfi_", StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>Refuses a section's flags without quotes, and a type that a comment has hidden.</summary>
+    public static void CheckSection(List<string> args)
+    {
+        if (1 < args.Count && !args[1].StartsWith('"'))
+        {
+            throw new AssemblerException($"a section's flags go in quotes: .section {args[0]}, \"aw\"");
+        }
+        if (1 < args.Count && 0 == args[^1].Length)
+        {
+            throw new AssemblerException(".section ends with a comma: where @ starts a comment, write % in its place, such as %progbits");
         }
     }
 
@@ -156,7 +169,7 @@ public sealed class AssemblyData(IExpandingAssembler assembler)
             throw new AssemblerException($"{directive} needs a count that is not negative");
         }
         bool isReal = !isRoom && directive[^1] is 's' or 'd' && 1 < args.Count;
-        long value = 2 > args.Count ? 0 : isReal ? Real(args[1], 8 == size) : assembler.Value(args[1]);
+        long value = 2 > args.Count ? 0 : isReal ? Real(args[1], size) : assembler.Value(args[1]);
         Repeat(count, value, size);
         return true;
     }
@@ -167,23 +180,31 @@ public sealed class AssemblyData(IExpandingAssembler assembler)
         for (long k = 0; count > k; ++k) assembler.Emit(Low(value, size), size);
     }
 
-    private void Number(string text, bool isDouble) => assembler.Emit(Real(text, isDouble), isDouble ? 8 : 4);
-
-    /// <summary>A number with a fraction, in the bits of IEEE 754. GNU as lets 0f or 0d stand in front.</summary>
-    private static long Real(string text, bool isDouble)
+    /// <summary>A number with a fraction, in <paramref name="size"/> bytes as IEEE 754 has them. GNU as lets 0f or 0d stand in front.</summary>
+    private static long Real(string text, int size)
     {
         string number = 2 < text.Length && '0' == text[0] && char.ToLowerInvariant(text[1]) is 'f' or 'd' or 'r' or 'e' ? text[2..] : text;
         string plain = number.TrimStart('+', '-').ToLowerInvariant();
         bool isNegative = number.StartsWith('-');
-        if (plain is "nan") return isDouble ? isNegative ? -1 : long.MaxValue : isNegative ? 0xFFFF_FFFF : 0x7FFF_FFFF;
+        if (plain is "nan") return Low(isNegative ? -1 : long.MaxValue >> (64 - 8 * size), size);
         number = plain is "inf" or "infinity" ? $"{(isNegative ? "-" : "")}Infinity" : number;
         const NumberStyles Style = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
         if (!double.TryParse(number, Style, CultureInfo.InvariantCulture, out double value) || !float.TryParse(number, Style, CultureInfo.InvariantCulture, out float single))
         {
             throw new AssemblerException($"\"{text}\" is not a number, such as 1.5 or -2e3");
         }
-        if (isDouble) return BitConverter.DoubleToInt64Bits(value);
-        // GNU as rounds a number halfway between two away from 0.
+        if (8 == size) return BitConverter.DoubleToInt64Bits(value);
+        // GNU as rounds a number halfway between two toward 0 in 2 bytes, and away from 0 in 4.
+        if (2 == size)
+        {
+            var half = (Half)value;
+            var smaller = 0 < value ? Half.BitDecrement(half) : Half.BitIncrement(half);
+            if (Half.IsInfinity(half) && !double.IsInfinity(value))
+            {
+                throw new AssemblerException($"{text} is more than .float16 can hold, which is 65504");
+            }
+            return BitConverter.HalfToUInt16Bits(Math.Abs((double)half) > Math.Abs(value) && (double)half - value == value - (double)smaller ? smaller : half);
+        }
         float further = 0 < value ? MathF.BitIncrement(single) : MathF.BitDecrement(single);
         return BitConverter.SingleToUInt32Bits(Math.Abs(single) < Math.Abs(value) && value - single == further - value ? further : single);
     }

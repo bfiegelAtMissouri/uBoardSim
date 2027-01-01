@@ -35,11 +35,11 @@ public sealed class ArmAssembler : GnuAssembler
     private readonly Dictionary<string, int> registerAliases = new(StringComparer.OrdinalIgnoreCase);
     private bool functionFollows, unified;
 
-    private ArmAssembler(GnuMemoryLayout layout, Func<string, string?>? readFile) : base(layout, Language, readFile)
+    private ArmAssembler(GnuMemoryLayout layout, Func<string, byte[]?>? readFile) : base(layout, Language, readFile)
     {
     }
 
-    public static GnuAssemblyResult Assemble(string source, GnuMemoryLayout layout, Func<string, string?>? readFile = null) =>
+    public static GnuAssemblyResult Assemble(string source, GnuMemoryLayout layout, Func<string, byte[]?>? readFile = null) =>
         new ArmAssembler(layout, readFile).Run(source);
 
     /// <summary>The names of the exceptions' and interrupts' routines, as the pico-sdk has them, by their places in the vector
@@ -117,7 +117,11 @@ public sealed class ArmAssembler : GnuAssembler
                 functionFollows = true;
                 break;
             case ".type":
-                if (2 == args.Count && args[1].TrimStart('%', '#', '@') is "function" or "STT_FUNC")
+                if (2 != args.Count || 0 == args[1].Length)
+                {
+                    throw new AssemblerException($".type needs a type, after % because @ starts a comment: .type {args.FirstOrDefault("main")}, %function");
+                }
+                if (args[1].TrimStart('%', '#', '@') is "function" or "STT_FUNC")
                 {
                     functions.Add(args[0]);
                 }
@@ -408,7 +412,12 @@ public sealed class ArmAssembler : GnuAssembler
             unified = true;
         }
         string name = mnemonic.EndsWith(".n", StringComparison.Ordinal) ? mnemonic[..^2] : mnemonic;
-        Encode(name, AssemblyText.SplitOperands(operandText));
+        if (name is "cmps" or "cmns" or "tsts")
+        {
+            Warn($"{name[..^1]} always sets the flags, and is written without the s");
+            name = name[..^1];
+        }
+        Encode(name switch { "ldsb" => "ldrsb", "ldsh" => "ldrsh", _ => name }, AssemblyText.SplitOperands(operandText));
     }
 
     private void Encode(string name, List<string> operands)
@@ -450,6 +459,9 @@ public sealed class ArmAssembler : GnuAssembler
     {
         switch (name)
         {
+            case "movs" when 3 == operands.Count && AssemblyText.SplitWord(operands[2]) is var (shift, amount) && shift is "lsl" or "lsr" or "asr" or "ror":
+                Encode(shift + "s", [operands[0], operands[1], amount]);
+                break;
             case "movs":
                 Require(operands, name, 2, "movs r0, #5");
                 if (IsRegister(operands[1]))
@@ -568,7 +580,7 @@ public sealed class ArmAssembler : GnuAssembler
             case "bkpt":
             case "udf":
             {
-                if ("svc" == name || 0 < operands.Count)
+                if (name is "svc" or "swi" || 0 < operands.Count)
                 {
                     Require(operands, name, 1, $"{name} #0");
                 }
@@ -587,12 +599,16 @@ public sealed class ArmAssembler : GnuAssembler
             case "dmb":
             case "dsb":
             case "isb":
-                if (0 < operands.Count && "sy" != operands[0].ToLowerInvariant())
+            {
+                string option = 0 < operands.Count ? operands[0].ToLowerInvariant() : "sy";
+                int accesses = option.StartsWith('#') ? InRange(name, Immediate(option), 0, 15) : Array.IndexOf(Barriers, option);
+                if (1 < operands.Count || 0 > accesses || ("isb" == name && option is not "sy" && !option.StartsWith('#')))
                 {
                     throw new AssemblerException($"{name} takes nothing, or sy");
                 }
-                Wide(name switch { "dsb" => 0xF3BF_8F4F, "dmb" => 0xF3BF_8F5F, _ => 0xF3BF_8F6F });
+                Wide(name switch { "dsb" => 0xF3BF_8F40u, "dmb" => 0xF3BF_8F50, _ => 0xF3BF_8F60 } | (uint)accesses);
                 break;
+            }
             case "mrs":
                 Require(operands, name, 2, "mrs r0, primask");
                 Wide(0xF3EF_8000 | (uint)General(operands[0], name) << 8 | (uint)Special(operands[1]));
@@ -605,6 +621,9 @@ public sealed class ArmAssembler : GnuAssembler
                 throw new AssemblerException(Unknown(name));
         }
     }
+
+    /// <summary>The accesses that DMB and DSB can be limited to, by their numbers. The Cortex-M0+ orders all of them in any case.</summary>
+    internal static readonly string[] Barriers = ["#0", "#1", "oshst", "osh", "#4", "#5", "nshst", "nsh", "#8", "#9", "ishst", "ish", "#12", "#13", "st", "sy"];
 
     private static string Unknown(string name)
     {

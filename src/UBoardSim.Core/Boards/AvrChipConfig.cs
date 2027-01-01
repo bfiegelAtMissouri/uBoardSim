@@ -14,7 +14,7 @@ public sealed record AvrChipConfig
 {
     /// <summary>Assembles <paramref name="source"/> for this chip: its flash size, its instructions, and the names
     /// #include &lt;avr/io.h&gt; gives. <paramref name="readFile"/> gives the files that the program includes.</summary>
-    public AssemblyResult Assemble(string source, Func<string, string?>? readFile = null) =>
+    public AssemblyResult Assemble(string source, Func<string, byte[]?>? readFile = null) =>
         AvrAssembler.Assemble(source, FlashBytes, Instructions, Name, DeviceNames, readFile);
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, AvrDeviceNames?> KnownNames = new();

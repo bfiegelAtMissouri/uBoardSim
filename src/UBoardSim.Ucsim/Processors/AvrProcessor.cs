@@ -130,7 +130,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
 
     private static readonly GnuDialect Dialect = new(AvrInstructionHelp.Docs.ContainsKey, CommentStart: ';');
 
-    public Func<string, string?>? ReadFile { get; set; }
+    public Func<string, byte[]?>? ReadFile { get; set; }
 
     public AssembledProgram Assemble(string source)
     {

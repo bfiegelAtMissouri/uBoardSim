@@ -28,7 +28,11 @@ internal static class RiscVInstructionHelp
         {
             name = name[2..] switch { "LWSP" => "LW", "SWSP" => "SW", "ADDI16SP" or "ADDI4SPN" => "ADDI", var other => other };
         }
-        name = name switch { "LLA" => "LA", "MOVE" => "MV", _ => name };
+        name = name switch
+        {
+            "LLA" => "LA", "MOVE" => "MV", "JUMP" => "TAIL", "SCALL" => "ECALL", "SBREAK" => "EBREAK", "FENCE.TSO" => "FENCE",
+            "RDCYCLE" or "RDCYCLEH" or "RDTIME" or "RDTIMEH" or "RDINSTRET" or "RDINSTRETH" => "CSRR", _ => name,
+        };
         return Docs.ContainsKey(name) ? name : null;
     }
 
@@ -155,7 +159,7 @@ internal static class RiscVInstructionHelp
         new(".dword", "64-bit doublewords", "big: .dword 1", "Eight bytes for each value, the lowest first."),
         .. GnuHelp.Directives(".ascii", ".asciz", ".float", ".space", ".fill", ".struct", ".org", ".comm", ".balign", ".align"),
         new(".option", "How instructions are written", ".option norvc", "norvc keeps every instruction at 32 bits, as an interrupt table needs, and rvc allows 16 bits again. push and pop save the choice and put it back."),
-        .. GnuHelp.Directives(".macro", ".altmacro", ".rept", ".if", ".include", ".end"),
+        .. GnuHelp.Directives(".macro", ".altmacro", ".rept", ".if", ".include", ".incbin", ".insn", ".end"),
     ];
 
     /// <summary>How a source line is written, a topic at a time.</summary>

@@ -11,7 +11,7 @@ internal sealed class GnuPreprocessor : AssemblyPreprocessor
 {
     private readonly GnuLanguage language;
 
-    public GnuPreprocessor(GnuLanguage language, Func<string, string?>? readFile, Action<int, string> report) : base(language.CommentStart, readFile, report)
+    public GnuPreprocessor(GnuLanguage language, Func<string, byte[]?>? readFile, Action<int, string> report) : base(language.CommentStart, readFile, report)
     {
         this.language = language;
         foreach (var (name, body) in language.Macros) Macros[name] = new(null, body);

@@ -105,10 +105,10 @@ public static class AvrAssembler
 
     private sealed class State : IExpandingAssembler
     {
-        public State(int flashBytes, AvrInstructionGroups instructions, string chipName, AvrPreprocessor preprocessor, Func<string, string?>? readFile)
+        public State(int flashBytes, AvrInstructionGroups instructions, string chipName, AvrPreprocessor preprocessor, Func<string, byte[]?>? readFile)
         {
             (FlashBytes, Instructions, ChipName, Preprocessor) = (flashBytes, instructions, chipName, preprocessor);
-            Expander = new AssemblyExpander(this, readFile);
+            Expander = new AssemblyExpander(this, readFile, countsWithPlus: false);
             Data = new AssemblyData(this);
             Array.Fill(Alignment, 1);
             Alignment[(int)AvrSection.Text] = 2;
@@ -253,7 +253,7 @@ public static class AvrAssembler
 
     /// <summary>Assembles <paramref name="source"/> for a flash of <paramref name="flashBytes"/> bytes: the
     /// ATmega328P's 32 KB by default, or the ATmega2560's 256 KB, whose instructions it then allows.</summary>
-    public static AssemblyResult Assemble(string source, int flashBytes = FlashBytes, Func<string, string?>? readFile = null) =>
+    public static AssemblyResult Assemble(string source, int flashBytes = FlashBytes, Func<string, byte[]?>? readFile = null) =>
         Atmega2560FlashBytes == flashBytes
             ? Assemble(source, flashBytes, AvrInstructionGroups.Avr6, "ATmega2560", readFile: readFile)
             : Assemble(source, flashBytes, AvrInstructionGroups.Avr5, "ATmega328P", readFile: readFile);
@@ -263,10 +263,10 @@ public static class AvrAssembler
     /// <summary>Assembles <paramref name="source"/> for a chip by its flash size and its instructions, so an instruction
     /// the chip does not have is an error, as in avr-as; <paramref name="chipName"/> names it in the messages, and
     /// <paramref name="device"/> gives the names a program gets from #include &lt;avr/io.h&gt; (null for none).
-    /// <paramref name="readFile"/> gives the text of a file that the program includes, or null when there is none; it is null itself
+    /// <paramref name="readFile"/> gives the bytes of a file that the program includes, or null when there is none; it is null itself
     /// when no file can be had (see <see cref="IncludedFiles"/>).</summary>
     public static AssemblyResult Assemble(string source, int flashBytes, AvrInstructionGroups instructions, string chipName,
-        AvrDeviceNames? device = null, Func<string, string?>? readFile = null)
+        AvrDeviceNames? device = null, Func<string, byte[]?>? readFile = null)
     {
         string[] sourceLines = source.Replace("\r\n", "\n").Split('\n');
         var preprocessorErrors = new List<AssemblerMessage>();
@@ -754,8 +754,10 @@ public static class AvrAssembler
         }
     }
 
-    private static AvrSection SectionNamed(string name)
+    private static AvrSection NamedSection(List<string> args)
     {
+        AssemblyData.CheckSection(args);
+        string name = 0 < args.Count ? args[0].Trim('"') : "";
         foreach (var (prefix, section) in new[] { (".text", AvrSection.Text), (".data", AvrSection.Data), (".bss", AvrSection.Bss), (".noinit", AvrSection.NoInit), (".progmem", AvrSection.ProgMem) })
         {
             if (prefix == name || name.StartsWith(prefix + ".", StringComparison.Ordinal))
@@ -877,7 +879,8 @@ public static class AvrAssembler
                 state.History.SwitchTo(AvrSection.Data);
                 break;
             case ".base64":
-                throw new AssemblerException("unknown directive .base64");
+            case ".float16":
+                throw new AssemblerException($"unknown directive {directive}");
             case ".bss":
                 throw new AssemblerException("GNU as has no .bss for the AVR: write .section .bss");
             case ".comm":
@@ -927,7 +930,7 @@ public static class AvrAssembler
                     Align(state, padding);
                     break;
                 }
-                if (state.History.Directive(directive, () => SectionNamed(0 < args.Count ? args[0].Trim('"') : ""))
+                if (state.History.Directive(directive, () => NamedSection(args))
                     || state.Expander.Directive(directive, args, operands) || state.Data.Directive(directive, args, operands))
                 {
                     break;

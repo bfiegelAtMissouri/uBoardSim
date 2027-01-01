@@ -129,6 +129,143 @@ public class UcsimDataDirectiveTests
          .byte k
         """;
 
+    [Theory(DisplayName = "uCSim data: .incbin, .float16, .weakref, .sect, and \\+ give GNU as's bytes")]
+    [InlineData("rv32imc")]
+    [InlineData("cortex-m0plus")]
+    [InlineData("avr")]
+    public void FilesAndCounts(string id)
+    {
+        bool isAvr = "avr" == id;
+        var processor = ProcessorCatalog.Create(id)!;
+        processor.ReadFile = name => "ten.bin" == name ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 0xFF] : null;
+        string recent = isAvr ? "" : """
+             .float16 1.5, 0.1, -2, 65504, 1e-8, nan, inf, 1.00048828125, 1.00146484375
+             .rept 2
+             .byte \+
+             .irp x, 7, 8
+             .byte \+, \x
+             .endr
+             .endr
+             .irp x, 7, 8
+             .byte \+, \x
+             .endr
+             .macro m a
+             .byte \+, \a
+             .endm
+             m 5
+             m 6
+            """;
+        var program = processor.Assemble($"""
+             .sect .data
+            first: .incbin "ten.bin", 0, 3
+             .incbin "ten.bin", 5, 1 + 1
+             .incbin "ten.bin", 8
+             .weakref other, first
+             .byte other - first
+             .dc.a 1
+            {recent}
+             .text
+             nop
+            """);
+        string bytes = "0102030607" + "09ff" + "00" + "01000000" + (isAvr ? "" : "003e662e00c0ff7b0000ff7f007c003c013c" + "00000700080101070108" + "00070108" + "00050106");
+        Assert.Equal(bytes, BytesFrom(program, program.Symbols["first"], bytes.Length / 2));
+        foreach (var (operands, message) in new[] { ("90", "has 10 bytes"), ("3, 90", "has 10 bytes"), ("2, 0", "cannot take 0 bytes") })
+        {
+            Assert.Contains(processor.Assemble($" .data\n .incbin \"ten.bin\", {operands}\n").Messages, found => found.Text.Contains(message, StringComparison.Ordinal));
+        }
+        Assert.Contains(processor.Assemble(" .data\n .incbin \"none.bin\"\n").Messages, found => found.Text.Contains("is not in the folder", StringComparison.Ordinal));
+        var warned = processor.Assemble(" .fail 500\n nop\n");
+        Assert.True(warned.Success);
+        Assert.Contains(warned.Messages, found => found.IsWarning && ".fail 500" == found.Text);
+    }
+
+    /// <summary>One instruction on a line, with the bytes that riscv32-esp-elf-as gives for it.</summary>
+    private const string MoreRiscV = """
+        jr a0, 5 = 67005500
+        jalr a0, -1 = e700f5ff
+        jalr t0, a1 = e7820500
+        csrrw a0, mstatus, 3 = 73d50130
+        csrrs a0, mstatus, 0x1F = 73e50f30
+        scall = 73000000
+        sbreak = 0290
+        fence.tso = 0f003083
+        rdcycle a0 = 732500c0
+        rdtimeh a1 = f32510c8
+        .nop = 0100
+        .insn r 0x33, 0, 1, a0, a1, a2 = 3385c502
+        .insn r OP, 0, 1, a0, a1, a2 = 3385c502
+        .insn r CUSTOM_0, 1, 2, a0, a1, a2 = 0b95c504
+        .insn r 0x33, 0, 0, a0, a1, a2, a3 = 3385c568
+        .insn i OP_IMM, 0, a0, a1, 5 = 13855500
+        .insn i 3, 2, a0, 4(a1) = 03a54500
+        .insn s 0x23, 2, a0, 4(a1) = 23a2a500
+        .insn b 0x63, 0, a0, a1, . = 6300b500
+        .insn u 0x37, a0, 0x12345 = 37553412
+        .insn j 0x6F, ra, . = ef000000
+        .insn 0x13 = 13000000
+        .insn 2, 0x952E = 2e95
+        .option arch, -c; add a0, a0, a1 = 3305b500
+        .option arch, rv32im; add a0, a0, a1 = 3305b500
+        .option arch, -c, +c; add a0, a0, a1 = 2e95
+        """;
+
+    /// <summary>The same for the RP2040, from arm-none-eabi-as.</summary>
+    private const string MoreArm = """
+        ldsb r0, [r1, r2] = 8856
+        ldsh r0, [r1, r2] = 885e
+        movs r0, r1, lsl #3 = c800
+        movs r0, r1, lsr #32 = 0808
+        movs r0, r0, ror r1 = c841
+        dmb ish = bff35b8f
+        dsb ishst = bff34a8f
+        dmb #3 = bff3538f
+        isb #3 = bff3638f
+        cmps r0, #1 = 0128
+        tsts r0, r1 = 0842
+        .nop = c046
+        """;
+
+    [Theory(DisplayName = "uCSim: the less common names of instructions, .insn, and .option arch give GNU as's bytes")]
+    [InlineData("rv32imc", MoreRiscV)]
+    [InlineData("cortex-m0plus", MoreArm)]
+    public void OtherNames(string id, string lines)
+    {
+        foreach (string line in lines.ReplaceLineEndings("\n").Split('\n'))
+        {
+            int end = line.LastIndexOf(" = ", StringComparison.Ordinal);
+            var program = ProcessorCatalog.Create(id)!.Assemble($" {("cortex-m0plus" == id ? ".syntax unified" : "")}\nfirst:\n {line[..end]}\n");
+            Assert.True(program.Success, line + ": " + program.Messages.FirstOrDefault()?.Text);
+            Assert.Equal(line[(end + 3)..], BytesFrom(program, program.Symbols["first"], 8));
+        }
+    }
+
+    [Theory(DisplayName = "uCSim: an instruction with operands that GNU as refuses gets a message")]
+    [InlineData("rv32imc", "c.lw a0, 4(sp)", "not from sp")]
+    [InlineData("rv32imc", "c.lwsp a0, 4(a1)", "only from sp")]
+    [InlineData("rv32imc", "c.add a0, 5", "is a number, where a register goes")]
+    [InlineData("rv32imc", "c.addi4spn a0, a0, 8", "adds to sp")]
+    [InlineData("rv32imc", "c.addi16sp 32", "takes 2 operands")]
+    [InlineData("rv32imc", ".insn r 0x33, 8, 0, a0, a1, a2", "funct3 is 0 to 7")]
+    [InlineData("rv32imc", ".insn 4, 1", "is not an instruction of 4 bytes")]
+    [InlineData("rv32imc", ".insn cr C2, 9, a0, a1", "by its number")]
+    [InlineData("rv32imc", ".option arch, +a", "does not have all of a")]
+    [InlineData("cortex-m0plus", "swi", "takes one operand")]
+    [InlineData("cortex-m0plus", "isb ish", "takes nothing, or sy")]
+    public void RefusedOperands(string id, string line, string message) =>
+        Assert.Contains(ProcessorCatalog.Create(id)!.Assemble($" {("cortex-m0plus" == id ? ".syntax unified" : "")}\n {line}\n").Messages,
+            found => !found.IsWarning && found.Text.Contains(message, StringComparison.Ordinal));
+
+    [Fact(DisplayName = "uCSim: an ESP32-C3 program runs through .insn and jump")]
+    public void InsnRuns()
+    {
+        var processor = ProcessorCatalog.Create("rv32imc")!;
+        var program = processor.Assemble(" .global main\nmain: li a1, 6\n li a2, 7\n .insn r OP, 0, 1, a0, a1, a2\n jump done, t0\n li a0, 0\ndone: ret\n");
+        processor.Load(program);
+        Assert.Contains(3, program.LineOfAddress.Values);
+        Assert.True(RunOutcome.Stopped == processor.Run(1000), processor.LastError);
+        Assert.Equal(42, processor.ReadRegister(processor.Registers.ToList().FindIndex(entry => "a0" == entry.ShortName.ToLowerInvariant())));
+    }
+
     [Theory(DisplayName = "uCSim data: .struct and .offset make labels the places of fields, as GNU as does, and put nothing in memory")]
     [InlineData("avr", "ldi r28, lo8(first)\n ldi r29, hi8(first)\n ldd r24, Y+b", "r24")]
     [InlineData("rv32imc", "la a1, first\n lbu a0, b(a1)", "a0")]
@@ -168,7 +305,16 @@ public class UcsimDataDirectiveTests
     [InlineData("rv32imc", ".struct later\n .equ later, 4", "must use only symbols defined above it")]
     [InlineData("avr", ".struct 0\n nop", "an instruction belongs in .text")]
     [InlineData("cortex-m0plus", ".struct 0\n nop", "an instruction belongs in .text")]
-    [InlineData("avr", ".incbin \"a.bin\"", ".incbin is not supported")]
+    [InlineData("avr", ".incbin \"a.bin\"", "save the program as a file there first")]
+    [InlineData("avr", ".incbin a.bin", "needs a file's name in quotes")]
+    [InlineData("rv32imc", ".float16 1e9", "more than .float16 can hold")]
+    [InlineData("avr", ".float16 1", "unknown directive .float16")]
+    [InlineData("avr", ".nop", "unknown directive .nop")]
+    [InlineData("rv32imc", ".fail 499", ".fail 499")]
+    [InlineData("rv32imc", ".section .data, aw", "flags go in quotes")]
+    [InlineData("avr", ".section .data, aw", "flags go in quotes")]
+    [InlineData("cortex-m0plus", ".section .mine, \"aw\", @progbits", "write % in its place")]
+    [InlineData("cortex-m0plus", ".type main, @function", ".type main, %function")]
     [InlineData("cortex-m0plus", ".dword 1", "unknown directive .dword")]
     [InlineData("rv32imc", ".uleb128 1, 2", "takes one value")]
     [InlineData("avr", ".base64 \"YQ==\"", "unknown directive .base64")]

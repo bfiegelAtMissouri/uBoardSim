@@ -48,7 +48,7 @@ public sealed partial class ExerciseCheckViewModel : ObservableObject
     public Func<string>? ChosenProcessor { get; set; }
 
     /// <summary>Gives what reads the files that the program includes.</summary>
-    public Func<Func<string, string?>?>? ReadFile { get; set; }
+    public Func<Func<string, byte[]?>?>? ReadFile { get; set; }
 
     private string ChosenId => ChosenProcessor?.Invoke() ?? ProcessorCatalog.DefaultId;
 

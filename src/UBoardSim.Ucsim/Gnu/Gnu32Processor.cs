@@ -36,7 +36,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
 
     /// <summary>Gives the text of a file that a program includes by its name, or null when there is none; null when no file can be
     /// had.</summary>
-    public Func<string, string?>? ReadFile { get; set; }
+    public Func<string, byte[]?>? ReadFile { get; set; }
 
     private protected static GnuAssemblyResult Native(AssembledProgram program) => (GnuAssemblyResult)program.Native;
 
@@ -86,7 +86,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         ProgramLine LineOf(int number, string source, int address, byte[] bytes, GnuSection section, GnuSourceLine fields, AssemblerMessage[] messages)
         {
             string? mnemonic = null != fields.Mnemonic && section.IsCode() && 0 < bytes.Length ? KeyOf(fields.Mnemonic) : null;
-            if (null != mnemonic)
+            if (null != mnemonic || (section.IsCode() && true == fields.Mnemonic?.StartsWith(".ins", StringComparison.OrdinalIgnoreCase)))
             {
                 // One line can be two instructions, and hold several statements.
                 for (int k = 0; bytes.Length > k; k += LengthOf(bytes, k)) lineOfAddress.TryAdd(address + k, number);

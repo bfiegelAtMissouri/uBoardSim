@@ -105,9 +105,7 @@ public static class ArmDisassembler
         string? special = ArmAssembler.SpecialRegisters.FirstOrDefault(register => (second & 0xFF) == register.Value).Key?.ToUpperInvariant();
         return (first, second) switch
         {
-            (0xF3BF, 0x8F4F) => "dsb sy",
-            (0xF3BF, 0x8F5F) => "dmb sy",
-            (0xF3BF, 0x8F6F) => "isb sy",
+            (0xF3BF, >= 0x8F40 and <= 0x8F6F) => $"{((second >> 4 & 0xF) switch { 4 => "dsb", 5 => "dmb", _ => "isb" })} {ArmAssembler.Barriers[second & 0xF]}",
             (0xF3EF, _) when 0x8000 == (second & 0xF000) && null != special => $"mrs {RegisterName(second >> 8 & 15)}, {special}",
             _ when 0xF380 == (first & 0xFFF0) && 0x8800 == (second & 0xFF00) && null != special => $"msr {special}, {RegisterName(first & 15)}",
             _ => null,

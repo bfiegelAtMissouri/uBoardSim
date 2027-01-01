@@ -188,7 +188,7 @@ public class UcsimMacroTests
     private static IProcessor Processor(string id, params (string Name, string Text)[] files)
     {
         var processor = ProcessorCatalog.Create(id)!;
-        processor.ReadFile = name => files.FirstOrDefault(file => name == file.Name).Text;
+        processor.ReadFile = name => files.FirstOrDefault(file => name == file.Name).Text is { } text ? System.Text.Encoding.UTF8.GetBytes(text) : null;
         return processor;
     }
 
@@ -409,7 +409,7 @@ public class UcsimMacroTests
             File.WriteAllText(Path.Combine(folder, "program", "a.inc"), "a");
             File.WriteAllText(Path.Combine(folder, "program", "parts", "b.inc"), "b");
             var read = IncludedFiles.In(Path.Combine(folder, "program"));
-            Assert.Equal(["a", "b", null, null], new[] { "a.inc", "parts/b.inc", "../outside.inc", "none.inc" }.Select(read));
+            Assert.Equal(["a", "b", null, null], new[] { "a.inc", "parts/b.inc", "../outside.inc", "none.inc" }.Select(name => read(name) is { } bytes ? IncludedFiles.Text(bytes) : null));
         }
         finally
         {

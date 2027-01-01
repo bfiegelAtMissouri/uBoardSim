@@ -37,6 +37,8 @@ internal static class GnuHelp
         new(".if", "Assembles lines on a condition", ".if limit > 10", "To .endif, with .elseif and .else. .ifdef name asks whether a symbol has a value so far. The assembler decides, not the running program."),
         new(".altmacro", "Macros in the other style", ".altmacro", "From here on a macro's values take the places of their names without \\, LOCAL top gives each use a label of its own, %2+3 is the value 5, and <a, b> is one value. .noaltmacro ends it."),
         new(".include", "Another file's lines", ".include \"macros.inc\"", "A file in the folder of the program. Save the program first."),
+        new(".incbin", "Another file's bytes", ".incbin \"table.bin\"", "A picture or a table as it is in the file, in the folder of the program. .incbin \"table.bin\", 16, 64 skips 16 bytes and takes 64."),
+        new(".insn", "An instruction by its parts", ".insn r 0x33, 0, 1, a0, a1, a2", "For an instruction without a name: its format (r, i, s, b, u, or j), opcode, funct3 and funct7, and operands. This one is mul. .insn 0x13 gives the whole number."),
         new(".byte", "Bytes", "count: .byte 5", "One byte for each value: table: .byte 1, 2, 3."),
         new(".word", "32-bit words", "total: .word 100000", "Four bytes for each value, the lowest first. .long and .4byte are the same."),
         new(".ascii", "Text", ".ascii \"hello\"", "The characters, one byte each."),

@@ -94,9 +94,10 @@ public sealed class ProgramTooLongException(string message) : Exception(message)
 
 /// <summary>The directives of GNU as that decide which statements are assembled, and how often: macros, repeated blocks, conditions,
 /// and included files. Each pass carries them out again, for a condition can depend on symbols.</summary>
-/// <param name="readFile">Gives the text of a file that the program includes, or null when there is none; null itself when no file
+/// <param name="readFile">Gives the bytes of a file that the program includes, or null when there is none; null itself when no file
 /// can be had.</param>
-public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func<string, string?>? readFile)
+/// <param name="countsWithPlus">Whether \+ in a macro or a repeated block is how often it has been used so far, as it is from GNU as 2.43 on.</param>
+public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func<string, byte[]?>? readFile, bool countsWithPlus)
 {
     private const int MostNested = 100, MostStatements = 300_000;
 
@@ -118,6 +119,10 @@ public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func
     private readonly Dictionary<string, Macro> macros = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> macroNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<AssemblyStatement>> includedFiles = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, byte[]> includedBytes = new(StringComparer.Ordinal);
+
+    /// <summary>How often this pass has used each macro.</summary>
+    private readonly Dictionary<string, int> uses = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<ExpandedStatement> rows = [];
 
     /// <summary>The source lines that bring in others, known from the pass before.</summary>
@@ -158,6 +163,7 @@ public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func
     public void Run(IReadOnlyList<AssemblyStatement> statements)
     {
         macros.Clear();
+        uses.Clear();
         rows.Clear();
         macrosRun = localsMade = 0;
         alternate = false;
@@ -377,7 +383,12 @@ public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func
             var again = body.Select(statement => InBody(statement, statement.Text, ".rept")).ToArray();
             var all = new List<AssemblyStatement>();
             if (0 < again.Length && MostStatements / again.Length < count) throw TooManyStatements();
-            for (long k = 0; count > k && 0 < again.Length; ++k) all.AddRange(again);
+            var nothing = new Dictionary<string, string>();
+            bool counts = countsWithPlus && again.Any(statement => statement.Text.Contains("\\+", StringComparison.Ordinal));
+            for (long k = 0; count > k && 0 < again.Length; ++k)
+            {
+                all.AddRange(counts ? body.Select(statement => InBody(statement, Substituted(statement.Text, nothing, null, k), ".rept")) : again);
+            }
             AssembleAll(all, depth + 1);
             return;
         }
@@ -390,10 +401,10 @@ public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func
         string name = scrubbed[..nameEnd], rest = scrubbed[nameEnd..].TrimStart(' ', ',');
         var values = ".irpc" == word ? rest.Trim('"').Select(c => c.ToString()).ToList() : Arguments(rest);
         if (0 == values.Count) values.Add("");
-        AssembleAll(values.SelectMany(value =>
+        AssembleAll(values.SelectMany((value, k) =>
         {
             var given = new Dictionary<string, string>(StringComparer.Ordinal) { [name] = value };
-            return body.Select(statement => InBody(statement, Substituted(statement.Text, given, null), word));
+            return body.Select(statement => InBody(statement, Substituted(statement.Text, given, null, k), word));
         }).ToArray(), depth + 1);
     }
 
@@ -485,12 +496,14 @@ public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func
             }
             given[parameter.Name] = parameter.Default;
         }
+        int count = uses.GetValueOrDefault(macro.Name);
+        uses[macro.Name] = count + 1;
         var body = new List<AssemblyStatement>();
         foreach (var statement in macro.Body)
         {
             string line = statement.Text;
             if (alternate) line = WithoutLocals(line, given);
-            body.Add(InBody(statement, Substituted(line, given, number), $"macro {macro.Name}"));
+            body.Add(InBody(statement, Substituted(line, given, number, count), $"macro {macro.Name}"));
         }
         return [.. body];
     }
@@ -522,10 +535,10 @@ public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func
     private static string ParametersOf(Macro macro) =>
         0 == macro.Parameters.Count ? "" : $": {macro.Name} {string.Join(", ", macro.Parameters.Select(parameter => parameter.Name))}";
 
-    /// <summary>Puts the values in the places of \name, and the count of macros so far in that of \@; \() is nothing, and ends a
+    /// <summary>Puts the values in the places of \name, the count of macros so far in that of \@, and how often this one was used in that of \+; \() is nothing, and ends a
     /// name. After .altmacro a name needs no \, in a text in quotes either, and an &amp; beside a name joins it to what is there; it
     /// goes away.</summary>
-    private string Substituted(string text, Dictionary<string, string> given, string? number)
+    private string Substituted(string text, Dictionary<string, string> given, string? number, long count)
     {
         if (!alternate && !text.Contains('\\')) return text;
         if (alternate && text.Contains('&')) text = Scrubbed(text);
@@ -543,6 +556,12 @@ public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func
             if ('\\' == mark && '@' == next && null != number)
             {
                 result.Append(number);
+                i += 2;
+                continue;
+            }
+            if (countsWithPlus && '\\' == mark && '+' == next)
+            {
+                result.Append(count);
                 i += 2;
                 continue;
             }
@@ -682,18 +701,46 @@ public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func
 
     private List<AssemblyStatement> Included(string operands)
     {
-        string name = operands.Trim('"');
-        if (0 == name.Length || name == operands)
-        {
-            throw new AssemblerException(".include needs a file's name in quotes: .include \"delay.inc\"");
-        }
+        string name = FileName(operands, ".include \"delay.inc\"");
         if (!includedFiles.TryGetValue(name, out var statements))
         {
-            string text = readFile?.Invoke(name) ?? throw new AssemblerException(IncludedFiles.Missing(name, readFile));
+            string text = IncludedFiles.Text(readFile?.Invoke(name) ?? throw new AssemblerException(IncludedFiles.Missing(name, readFile)));
             includedFiles[name] = statements = assembler.Split(text.Replace("\r\n", "\n").Split('\n')
                 .Select((line, index) => new AssemblyLine(0, line, $"{name}, line {index + 1}", line)));
         }
         return statements.Select(statement => statement with { Line = Line }).ToList();
+    }
+
+    private static string FileName(string operand, string example)
+    {
+        string name = operand.Trim('"');
+        return 0 < name.Length && name != operand ? name : throw new AssemblerException($"{example.Split(' ')[0]} needs a file's name in quotes: {example}");
+    }
+
+    /// <summary>.incbin: a file's bytes, from a place in it, and as many as it says.</summary>
+    private void IncludeBytes(List<string> args)
+    {
+        if (args.Count is < 1 or > 3)
+        {
+            throw new AssemblerException(".incbin takes a file's name, and then how many of its bytes to skip and how many to take");
+        }
+        string name = FileName(args[0], ".incbin \"table.bin\"");
+        if (!includedBytes.TryGetValue(name, out byte[]? file))
+        {
+            includedBytes[name] = file = readFile?.Invoke(name) ?? throw new AssemblerException(IncludedFiles.Missing(name, readFile));
+        }
+        long skipped = 1 < args.Count && 0 < args[1].Length ? assembler.Constant(args[1]) : 0;
+        long count = 2 < args.Count ? assembler.Constant(args[2]) : file.Length - skipped;
+        if (2 < args.Count && 0 == count)
+        {
+            throw new AssemblerException(".incbin cannot take 0 bytes: the GNU assembler takes the whole rest of the file for that");
+        }
+        if (0 > skipped || 0 > count || file.Length - skipped < count)
+        {
+            throw new AssemblerException($"{name} has {file.Length} bytes, so .incbin cannot skip {skipped} and take {count}");
+        }
+        assembler.RequireRoom(count);
+        foreach (byte value in file.AsSpan((int)skipped, (int)count)) assembler.Emit(value, 1);
     }
 
     // ------------------------------------------------------------------ other directives
@@ -708,6 +755,18 @@ public sealed partial class AssemblyExpander(IExpandingAssembler assembler, Func
                 {
                     if (!macros.Remove(name)) throw new AssemblerException($"there is no macro {name}");
                 }
+                return true;
+            case ".incbin":
+                IncludeBytes(args);
+                return true;
+            case ".weakref":
+                if (2 != args.Count) throw new AssemblerException(".weakref takes a new name and a symbol: .weakref name, symbol");
+                assembler.AssembleStatement($".set {args[0]}, {args[1]}");
+                return true;
+            case ".fail":
+                // GNU as warns from 500 on, and stops for less.
+                if (500 > assembler.Constant(operands)) throw new AssemblerException($".fail {operands}");
+                assembler.Warn($".fail {operands}");
                 return true;
             case ".error":
             case ".err":

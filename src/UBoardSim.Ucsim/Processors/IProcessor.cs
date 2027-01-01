@@ -189,8 +189,8 @@ public interface IProcessor
     /// <paramref name="sinceCycle"/> and each change after it, and before it enough to measure a period.</summary>
     IReadOnlyList<UBoardSim.Mc68hc11.Edge> PinEdges(int pin, long sinceCycle);
 
-    /// <summary>Gives the text of a file that a program includes, by its name in the program; null when no file can be had.</summary>
-    Func<string, string?>? ReadFile
+    /// <summary>Gives the bytes of a file that a program includes, by its name in the program; null when no file can be had.</summary>
+    Func<string, byte[]?>? ReadFile
     {
         get => null;
         set { }

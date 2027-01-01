@@ -12,7 +12,7 @@ internal sealed class AvrPreprocessor : AssemblyPreprocessor
     /// <summary>Whether the program included &lt;avr/io.h&gt;.</summary>
     public bool DeviceIncluded { get; private set; }
 
-    public AvrPreprocessor(AvrDeviceNames? device, string chipName, Func<string, string?>? readFile, Action<int, string> report)
+    public AvrPreprocessor(AvrDeviceNames? device, string chipName, Func<string, byte[]?>? readFile, Action<int, string> report)
         : base(AvrAssembler.CommentStart, readFile, report)
     {
         this.device = device;

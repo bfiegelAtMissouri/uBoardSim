@@ -245,6 +245,8 @@ use a number such as `1:`, so that each use has a label of its own.
 To keep macros in a file of their own, save it in the folder of your program, and write `.include "mymacros.inc"`. Save the
 program first, so that uCSim knows the folder. The browser version of uCSim cannot read other files.
 
+A table or a picture that is a file already needs no typing: `.incbin "table.bin"` puts the file's bytes there as they are.
+
 Macros work the same on the ATmega328P and the RP2040. This ATmega328P program adds the same numbers, from a table in flash:
 
 ```asm

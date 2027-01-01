@@ -12,7 +12,7 @@ namespace UBoardSim.Ucsim.Processors;
 /// wherever one fits, a jump around a branch whose target is out of its reach, and AUIPC with a second instruction for
 /// an address (LA, CALL, and a load or store of a label).
 /// </summary>
-public sealed class RiscVAssembler : GnuAssembler
+public sealed partial class RiscVAssembler : GnuAssembler
 {
     /// <summary>What the preprocessor and the assembler take: ESP-IDF's headers, GCC's macros for the core, and # comments.
     /// </summary>
@@ -30,11 +30,11 @@ public sealed class RiscVAssembler : GnuAssembler
     private bool compresses = true;
     private readonly Stack<bool> savedOptions = new();
 
-    private RiscVAssembler(GnuMemoryLayout layout, Func<string, string?>? readFile) : base(layout, Language, readFile)
+    private RiscVAssembler(GnuMemoryLayout layout, Func<string, byte[]?>? readFile) : base(layout, Language, readFile)
     {
     }
 
-    public static GnuAssemblyResult Assemble(string source, GnuMemoryLayout layout, Func<string, string?>? readFile = null) =>
+    public static GnuAssemblyResult Assemble(string source, GnuMemoryLayout layout, Func<string, byte[]?>? readFile = null) =>
         new RiscVAssembler(layout, readFile).Run(source);
 
     protected override void BeginPass()
@@ -52,6 +52,11 @@ public sealed class RiscVAssembler : GnuAssembler
         if (directive is ".uleb128" or ".sleb128" && 1 != args.Count)
         {
             throw new AssemblerException($"{directive} takes one value on this processor");
+        }
+        if (".insn" == directive)
+        {
+            Insn(operands);
+            return true;
         }
         if (".option" != directive)
         {
@@ -76,6 +81,11 @@ public sealed class RiscVAssembler : GnuAssembler
 
     private void Option(string option)
     {
+        if (AssemblyText.SplitOperands(option) is ["arch", .. var extensions])
+        {
+            foreach (string extension in extensions) Architecture(extension.ToLowerInvariant());
+            return;
+        }
         switch (option.Trim().ToLowerInvariant())
         {
             case "rvc":
@@ -101,6 +111,24 @@ public sealed class RiscVAssembler : GnuAssembler
             default:
                 throw new AssemblerException($".option {option} is not supported: use rvc, norvc, push, or pop");
         }
+    }
+
+    /// <summary>.option arch: turns the 16-bit instructions on or off. What else the core has stays.</summary>
+    private void Architecture(string extension)
+    {
+        bool isWhole = extension.StartsWith("rv32i", StringComparison.Ordinal);
+        string[] names = isWhole ? extension[5..].Split('_') : [extension.TrimStart('+', '-')];
+        string letters = isWhole ? names[0] : "";
+        if (!isWhole && !extension.StartsWith('+') && !extension.StartsWith('-'))
+        {
+            throw new AssemblerException($".option arch takes extensions with + or -, such as .option arch, -c, and not {extension}");
+        }
+        if (!extension.StartsWith('-') && (letters.Any(letter => letter is not ('m' or 'c')) || names.Skip(isWhole ? 1 : 0).Any(name => name is not ("m" or "c" or "zca" or "zmmul" or "zicsr" or "zifencei"))))
+        {
+            throw new AssemblerException($"the ESP32-C3's core (RV32IMC) does not have all of {extension.TrimStart('+')}");
+        }
+        if (isWhole) compresses = letters.Contains('c') || names.Contains("zca");
+        else if (names[0] is "c" or "zca") compresses = extension.StartsWith('+');
     }
 
     // ------------------------------------------------------------------ operands
@@ -285,11 +313,14 @@ public sealed class RiscVAssembler : GnuAssembler
 
     /// <summary>The instructions of the chip's core that another RISC-V core has and this one does not.</summary>
     private static bool IsOfAnotherCore(string mnemonic) =>
-        mnemonic is "fence.tso" or "sret" or "uret" or "sfence.vma" or "ld" or "sd" or "lwu" or "addiw" or "addw" or "subw" or "mulw" or "pause"
+        mnemonic is "sret" or "uret" or "sfence.vma" or "ld" or "sd" or "lwu" or "addiw" or "addw" or "subw" or "mulw" or "pause"
         || mnemonic.StartsWith("amo", StringComparison.Ordinal) || mnemonic.StartsWith("lr.", StringComparison.Ordinal)
         || mnemonic.StartsWith("sc.", StringComparison.Ordinal) || (mnemonic.StartsWith('f') && !mnemonic.StartsWith("fence", StringComparison.Ordinal));
 
-    protected override void Instruction(string mnemonic, string operandText)
+    /// <summary>The counters that have an instruction's name of their own.</summary>
+    private static readonly Dictionary<string, string> Counters = new[] { "cycle", "time", "instret", "cycleh", "timeh", "instreth" }.ToDictionary(name => "rd" + name);
+
+    private void RequireCode()
     {
         if (!Current.IsCode())
         {
@@ -299,6 +330,11 @@ public sealed class RiscVAssembler : GnuAssembler
         {
             throw new AssemblerException($"instruction at odd address 0x{Location:X}: put .balign 2 before it");
         }
+    }
+
+    protected override void Instruction(string mnemonic, string operandText)
+    {
+        RequireCode();
         var operands = AssemblyText.SplitOperands(operandText);
         if (mnemonic.StartsWith("c.", StringComparison.Ordinal))
         {
@@ -315,6 +351,10 @@ public sealed class RiscVAssembler : GnuAssembler
                 return;
             }
             mnemonic = immediate;
+        }
+        if (mnemonic is "csrrw" or "csrrs" or "csrrc" && 3 == operands.Count && 0 < operands[2].Length && char.IsAsciiDigit(operands[2][0]))
+        {
+            mnemonic += "i";
         }
         if (RiscVEncoder.Instructions.TryGetValue(mnemonic, out var definition))
         {
@@ -685,14 +725,17 @@ public sealed class RiscVAssembler : GnuAssembler
                 }
                 break;
             case "jr":
-                Require(operands, mnemonic, 1, "jr a0");
-                JumpToRegister(0, operands[0], null, mnemonic);
+                Require(operands, mnemonic, 2 == operands.Count ? 2 : 1, "jr a0");
+                JumpToRegister(0, operands[0], operands.ElementAtOrDefault(1), mnemonic);
                 break;
             case "jalr":
                 switch (operands.Count)
                 {
                     case 1:
                         JumpToRegister(1, operands[0], null, mnemonic);
+                        break;
+                    case 2 when null == RegisterNumber(operands[1]) && null == Indirect(operands[1]):
+                        JumpToRegister(1, operands[0], operands[1], mnemonic);
                         break;
                     case 2:
                         JumpToRegister(Register(operands[0]), operands[1], null == Indirect(operands[1]) ? "0" : null, mnemonic);
@@ -716,6 +759,21 @@ public sealed class RiscVAssembler : GnuAssembler
                 Address(scratch, operands[^1], low => RiscVEncoder.Immediate(0x67, link, scratch, low));
                 break;
             }
+            case "jump":
+            {
+                Require(operands, mnemonic, 2, "jump label, t0");
+                int scratch = Register(operands[1]);
+                Address(scratch, operands[0], low => RiscVEncoder.Immediate(0x67, 0, scratch, low));
+                break;
+            }
+            case "scall":
+            case "sbreak":
+                Instruction("e" + mnemonic[1..], string.Join(",", operands));
+                break;
+            case "fence.tso":
+                Require(operands, mnemonic, 0, mnemonic);
+                Word(0x8330_000F);
+                break;
             case "fence":
                 Require(operands, mnemonic, 0 == operands.Count ? 0 : 2, "fence, or fence rw, rw");
                 Word(0x0F | (uint)(0 == operands.Count ? 0xFF : FenceSet(operands[0]) << 4 | FenceSet(operands[1])) << 20);
@@ -743,6 +801,10 @@ public sealed class RiscVAssembler : GnuAssembler
             case "unimp":
                 Require(operands, mnemonic, 0, mnemonic);
                 Emit(compresses ? 0 : 0xC000_1073, compresses ? 2 : 4);
+                break;
+            case var _ when Counters.TryGetValue(mnemonic, out string? counter):
+                Require(operands, mnemonic, 1, $"{mnemonic} a0");
+                Word(ImmediateForm("csrrs", Register(operands[0]), 0, Csr(counter)));
                 break;
             default:
                 throw new AssemblerException(IsOfAnotherCore(mnemonic)
@@ -793,6 +855,11 @@ public sealed class RiscVAssembler : GnuAssembler
         long before = Location;
         string first = 0 < operands.Count ? operands[0] : "";
         string name = mnemonic[2..];
+        bool isOnStack = name is "lwsp" or "swsp";
+        if ((isOnStack || name is "lw" or "sw") && 2 == operands.Count && Indirect(operands[1]) is var (_, address) && isOnStack != (StackPointer == address))
+        {
+            throw new AssemblerException($"{mnemonic} takes an address {(isOnStack ? "only" : "that is not")} from sp: write {name[..2]} without c.");
+        }
         switch (name)
         {
             case "lwsp" or "swsp":
@@ -800,12 +867,21 @@ public sealed class RiscVAssembler : GnuAssembler
                 break;
             case "addi" or "slli" or "srli" or "srai" or "andi" or "add" or "sub" or "and" or "or" or "xor":
                 Require(operands, mnemonic, 2, $"{mnemonic} a0, {(name.EndsWith('i') ? "5" : "a1")}");
+                if (!name.EndsWith('i')) Register(operands[1]);
                 Instruction(name, $"{first},{first},{operands[1]}");
                 break;
             case "addi16sp":
-                Instruction("addi", $"sp,sp,{(0 < operands.Count ? operands[^1] : "")}");
+                Require(operands, mnemonic, 2, "c.addi16sp sp, -32");
+                RequireStackPointer(mnemonic, operands[0]);
+                Instruction("addi", $"sp,sp,{operands[1]}");
                 break;
             case "addi4spn":
+                Require(operands, mnemonic, 3, "c.addi4spn a0, sp, 8");
+                RequireStackPointer(mnemonic, operands[1]);
+                if (StackPointer == Register(operands[0]))
+                {
+                    throw new AssemblerException("c.addi4spn does not change sp: write addi without c.");
+                }
                 Instruction("addi", string.Join(",", operands));
                 break;
             case "nop" or "li" or "lui" or "mv" or "lw" or "sw" or "beqz" or "bnez" or "j" or "jal" or "jr" or "jalr" or "ebreak" or "unimp":
@@ -820,4 +896,13 @@ public sealed class RiscVAssembler : GnuAssembler
         }
     }
 
+    private const int StackPointer = 2;
+
+    private static void RequireStackPointer(string mnemonic, string operand)
+    {
+        if (StackPointer != Register(operand))
+        {
+            throw new AssemblerException($"{mnemonic} adds to sp, not to {operand}: write addi without c.");
+        }
+    }
 }

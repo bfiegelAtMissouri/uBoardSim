@@ -12,10 +12,10 @@ namespace UBoardSim.Avr;
 /// comment, as in GNU as. An #if's expression has GNU as's operator precedence (see <see cref="ExpressionEvaluator"/>), not C's.
 /// </summary>
 /// <param name="commentStart">The character that starts the assembler's own comments, which stay.</param>
-/// <param name="readFile">Gives the text of a file that the program includes, or null when there is none; null itself when no file
+/// <param name="readFile">Gives the bytes of a file that the program includes, or null when there is none; null itself when no file
 /// can be had.</param>
 /// <param name="report">Called for a mistake, with its line and a message.</param>
-public abstract class AssemblyPreprocessor(char commentStart, Func<string, string?>? readFile, Action<int, string> report)
+public abstract class AssemblyPreprocessor(char commentStart, Func<string, byte[]?>? readFile, Action<int, string> report)
 {
     protected sealed record Macro(string[]? Parameters, string Body);
 
@@ -184,7 +184,7 @@ public abstract class AssemblyPreprocessor(char commentStart, Func<string, strin
             Error(line, IncludedFiles.Missing(path, readFile));
             return;
         }
-        if (!name.StartsWith('"') || readFile?.Invoke(path) is not { } text)
+        if (!name.StartsWith('"') || readFile?.Invoke(path) is not { } bytes)
         {
             Error(line, $"#include {name} is not available: a program can include {Headers}, and files of its own, in quotes, from its folder");
             return;
@@ -197,7 +197,7 @@ public abstract class AssemblyPreprocessor(char commentStart, Func<string, strin
         var outer = (file, includedOn);
         (file, includedOn) = (path, null == file ? line : includedOn);
         ++depth;
-        Run(text.Replace("\r\n", "\n").Split('\n'));
+        Run(IncludedFiles.Text(bytes).Replace("\r\n", "\n").Split('\n'));
         --depth;
         (file, includedOn) = outer;
     }

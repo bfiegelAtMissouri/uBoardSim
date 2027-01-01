@@ -60,7 +60,7 @@ public sealed class ExerciseChecker
     }
 
     /// <summary>Gives the text of a file that the program includes; null when no file can be had.</summary>
-    public Func<string, string?>? ReadFile { get; init; }
+    public Func<string, byte[]?>? ReadFile { get; init; }
 
     /// <summary>A processor in the exercise file's mode (its first mode when the file names none it has).</summary>
     private IProcessor NewProcessor()

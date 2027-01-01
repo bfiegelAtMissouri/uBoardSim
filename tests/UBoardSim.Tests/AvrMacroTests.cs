@@ -187,7 +187,7 @@ public class AvrMacroTests
         "own.h" => Header, "delay.inc" => Delay, "ports.h" => "#include <avr/io.h>\n in r16, PINB\n", "bad.inc" => " nop\n bogus\n", "self.h" => "#include \"self.h\"\n", _ => null,
     };
 
-    private static Avr.AssemblyResult Assemble(string source) => AvrChipConfigs.Atmega328P.Assemble(source, File);
+    private static Avr.AssemblyResult Assemble(string source) => AvrChipConfigs.Atmega328P.Assemble(source, name => File(name) is { } text ? System.Text.Encoding.UTF8.GetBytes(text) : null);
 
     [Theory(DisplayName = "AVR macros: macros, repeats, conditions, included files, and tables in .progmem.data give avr-gcc's bytes")]
     [InlineData(Program, ProgramBytes)]
@@ -231,7 +231,7 @@ public class AvrMacroTests
     public void ListedAndStepped()
     {
         var processor = ProcessorCatalog.Create("avr")!;
-        processor.ReadFile = name => "vars.inc" == name ? " .data\ncount: .byte 7\n .text\n" : null;
+        processor.ReadFile = name => "vars.inc" == name ? " .data\ncount: .byte 7\n .text\n"u8.ToArray() : null;
         var program = processor.Assemble(" .global main\n .global __do_copy_data\n .macro twice r\n add \\r, \\r\n inc \\r\n .endm\n .include \"vars.inc\"\nmain: lds r16, count\n twice r16\n ret\n");
         Assert.True(program.Success, string.Join("\n", program.Messages.Select(message => message.Text)));
         Assert.Equal("count", Assert.Single(program.Variables).Name);

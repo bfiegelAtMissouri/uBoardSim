@@ -141,13 +141,13 @@ public abstract partial class GnuAssembler : IExpandingAssembler
     private long dataStart, bssStart, rtcDataStart, rtcBssStart, rtcNoInitStart;
     private bool changed, ended, tooLong;
 
-    /// <param name="readFile">Gives the text of a file that the program includes, or null when there is none; null itself when no file
+    /// <param name="readFile">Gives the bytes of a file that the program includes, or null when there is none; null itself when no file
     /// can be had.</param>
-    private protected GnuAssembler(GnuMemoryLayout layout, GnuLanguage language, Func<string, string?>? readFile)
+    private protected GnuAssembler(GnuMemoryLayout layout, GnuLanguage language, Func<string, byte[]?>? readFile)
     {
         (this.layout, this.language) = (layout, language);
         preprocessor = new GnuPreprocessor(language, readFile, (line, text) => messages.Add(new AssemblerMessage(line, false, text)));
-        expander = new AssemblyExpander(this, readFile);
+        expander = new AssemblyExpander(this, readFile, countsWithPlus: true);
         data = new AssemblyData(this);
         dataStart = bssStart = layout.DataStart;
         rtcDataStart = rtcBssStart = rtcNoInitStart = layout.RtcStart;
@@ -785,6 +785,9 @@ public abstract partial class GnuAssembler : IExpandingAssembler
                 {
                     globals.Add(name);
                 }
+                break;
+            case ".nop":
+                Instruction("nop", "");
                 break;
             case ".end":
                 ended = true;

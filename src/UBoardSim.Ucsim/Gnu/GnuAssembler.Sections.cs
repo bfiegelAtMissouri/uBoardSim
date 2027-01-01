@@ -20,6 +20,7 @@ public abstract partial class GnuAssembler
     /// variables, and "a" constants.</summary>
     private GnuSection NamedSection(List<string> args)
     {
+        AssemblyData.CheckSection(args);
         string name = 0 < args.Count ? args[0].Trim('"') : "";
         if (0 == name.Length)
         {

@@ -113,7 +113,10 @@ The same three assemblers share the directives for data: `.fill`, `.float`/`.sin
 `.base64` (not for the ATmega328P), `.dc`, `.dcb`, and `.ds` with their sizes, `.org` and `. = address` (forward only), and `.balign` and `.p2align` with a value of 2 or 4 bytes
 (`.balignw`, `.balignl`) and a largest number of bytes. `.print` shows its text among the messages. Those for the debugger and for a printed listing change nothing.
 `.struct` and `.offset` start a structure's layout: a label after them is a number, the place of its field, and takes no memory, and a value there is an error.
-`.incbin` and subsections (`.data 1`) are errors that say what to write in their place. `.insn` and `.option arch` are not known to the ESP32-C3's.
+`.incbin` takes a file's bytes from the program's folder, and `.float16` (not for the ATmega328P) numbers in 2 bytes. Subsections (`.data 1`) are errors that say what to write in their place.
+The ESP32-C3's takes `.insn` with the 32-bit formats or an instruction's number, and `.option arch` for the extensions that the core has. In `.type` and `.section`, `@` starts a comment for the
+RP2040, so `@function` is an error there that asks for `%function`. Compared with GNU as, mnemonic by mnemonic, every form that both take gives the same bytes. uCSim refuses a few on purpose:
+a register written as a number (`add r16, 5`, which avr-as takes for `add r16, r5`), a branch to a number, and the instructions that the chip does not have.
 
 The List View shows each instruction that a macro, a repeat, or a file puts in the program below the line that uses it, with +
 before it; Step goes through them, and each takes a breakpoint. A message names the line that uses the macro, and the macro's own line after it.
