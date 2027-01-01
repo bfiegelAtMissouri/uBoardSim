@@ -434,3 +434,22 @@ done:   ret
 A `.S` file for the ATmega328P runs on an Uno: in uBoardSim, load it into an Uno in a design
 ([Loading programs](programs.md)), or add it to an Arduino sketch. Interrupts, the start-up state, and the other
 peripherals are in the Help tab's guide for each processor.
+
+## From another assembler to uCSim
+
+**Open** takes the `.hex` file that the GNU tools make. A program for the ATmega328P needs nothing special: avr-gcc's `.hex` opens as it is,
+and so does an Arduino sketch's. For the ESP32-C3 and the RP2040, the program must be linked for the addresses where uCSim puts one, and
+without the maker's library, whose start-up code needs more of the chip than uCSim runs:
+
+```
+riscv32-esp-elf-as -march=rv32imc_zicsr prog.s -o prog.o
+riscv32-esp-elf-ld -Ttext=0x42000020 -Tdata=0x3FC80000 --section-start=.rodata=0x3C100000 -e main prog.o -o prog.elf
+riscv32-esp-elf-objcopy -O ihex prog.elf prog.hex
+
+arm-none-eabi-as -mcpu=cortex-m0plus -mthumb prog.s -o prog.o
+arm-none-eabi-ld -Ttext=0x10000200 -Tdata=0x200000C0 --section-start=.rodata=0x10100000 -e main prog.o -o prog.elf
+arm-none-eabi-objcopy -O ihex prog.elf prog.hex
+```
+
+A `.hex` file does not say how large `.bss` is. The source that uCSim makes sets 4096 bytes after `.data` to 0; change the number at its end if
+the program has more. For a sketch or a program that uses ESP-IDF or the Pico SDK, use a board in uBoardSim.

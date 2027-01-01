@@ -186,6 +186,8 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
 
     private protected override GnuDialect SourceDialect => Dialect;
 
+    private protected override ObjectFiles.ObjectLanguage ObjectLanguage { get; } = new ObjectFiles.ArmObjectLanguage(Layout);
+
     protected override GnuAssemblyResult AssembleSource(string source) => ArmAssembler.Assemble(source, Layout, ReadFile);
 
     protected override string? KeyOf(string mnemonic) => ArmInstructionHelp.KeyOf(mnemonic);

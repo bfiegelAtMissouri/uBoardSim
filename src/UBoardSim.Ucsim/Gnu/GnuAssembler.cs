@@ -907,8 +907,8 @@ public abstract partial class GnuAssembler : IExpandingAssembler
     }
 
     /// <summary>The program as Intel HEX, in the layout GNU objcopy writes: extended linear address records and
-    /// 16 bytes to a line.</summary>
-    public static string ToIntelHex(IEnumerable<IntelHexBlock> blocks)
+    /// 16 bytes to a line, and a record with the program's <paramref name="start"/> address.</summary>
+    public static string ToIntelHex(IEnumerable<IntelHexBlock> blocks, int start)
     {
         var text = new StringBuilder();
         void Record(int address, int type, ReadOnlySpan<byte> data)
@@ -938,6 +938,7 @@ public abstract partial class GnuAssembler : IExpandingAssembler
                 offset += count;
             }
         }
+        Record(0, 5, [(byte)(start >> 24), (byte)(start >> 16), (byte)(start >> 8), (byte)start]);
         Record(0, 1, []);
         return text.ToString();
     }

@@ -58,6 +58,12 @@ Programs are plain text files, `.asm` for the 68HC11 and `.S` for the others. **
 listing, which any editor can print. In the browser version, Chrome and Edge ask where to save; on an iPad, copy the text out of the editor
 instead.
 
+**Open** also takes a program that another assembler or a compiler made: `.s19` for the 68HC11 and `.hex` for the others. This helps when a
+program needs an instruction or a directive that uCSim's assembler does not have. Choose the processor first. uCSim writes assembly source
+with the same bytes at the same addresses, so you can step through it, set breakpoints, and read the help as usual. Such a file holds no
+names and no comments, so the source has labels such as `L_C01A` in their place. Some files do not say where the program starts; uCSim then
+starts at the first code in the file and tells you the address. **Save** asks for a new name and leaves the `.hex` or `.s19` file as it is.
+
 ## Shortcuts
 
 | Key | Action |

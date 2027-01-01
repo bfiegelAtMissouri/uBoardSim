@@ -66,6 +66,11 @@ public interface IProcessor
     /// <summary>The object file's extension, such as ".s19".</summary>
     string ObjectExtension { get; }
 
+    /// <summary>Assembly source for the program in an object file of any assembler (Intel HEX, or S-records for the 68HC11), which
+    /// assembles to the file's bytes.</summary>
+    /// <exception cref="ObjectFiles.ObjectFileException">The file is damaged, or its program does not fit this processor.</exception>
+    ObjectFiles.ObjectSource SourceFromObject(string text, string fileName);
+
     /// <summary>The current mode's memory map.</summary>
     IReadOnlyList<MapRegion> MemoryRegions();
 

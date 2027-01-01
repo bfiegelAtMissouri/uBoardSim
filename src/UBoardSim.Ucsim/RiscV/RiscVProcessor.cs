@@ -167,6 +167,8 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
 
     private protected override GnuDialect SourceDialect => Dialect;
 
+    private protected override ObjectFiles.ObjectLanguage ObjectLanguage { get; } = new ObjectFiles.RiscVObjectLanguage(Layout);
+
     protected override GnuAssemblyResult AssembleSource(string source) => RiscVAssembler.Assemble(source, Layout, ReadFile);
 
     protected override string? KeyOf(string mnemonic) => RiscVInstructionHelp.KeyOf(mnemonic);

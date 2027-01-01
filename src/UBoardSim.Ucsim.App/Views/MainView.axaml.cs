@@ -12,12 +12,17 @@ using Avalonia.Threading;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using UBoardSim.Ucsim.App.ViewModels;
+using UBoardSim.Ucsim.ObjectFiles;
 
 namespace UBoardSim.Ucsim.App.Views;
 
 public partial class MainView : UserControl
 {
     private static readonly FilePickerFileType AsmFiles = new("Assembly source (*.asm, *.S)") { Patterns = ["*.asm", "*.ASM", "*.S", "*.s"] };
+    private static readonly FilePickerFileType ProgramFiles = new("Assembly source and programs (*.asm, *.S, *.hex, *.s19)")
+    {
+        Patterns = [.. AsmFiles.Patterns!, .. ObjectFile.Patterns, .. ObjectFile.Patterns.Select(pattern => pattern.ToUpperInvariant())],
+    };
     private static readonly FilePickerFileType ListingFiles = new("Listing (*.lst)") { Patterns = ["*.lst"] };
     private static readonly FilePickerFileType ExerciseFiles = new("Exercise file (*.json)") { Patterns = ["*.json"], MimeTypes = ["application/json"] };
     private static readonly FilePickerFileType AllFiles = new("All files") { Patterns = ["*"] };
@@ -709,10 +714,17 @@ public partial class MainView : UserControl
             else Vm.ShowMessage($"{path} could not be opened.", true);
             return;
         }
-        await using (var stream = await file.OpenReadAsync())
-        using (var reader = new StreamReader(stream))
-            Vm.LoadSource(await reader.ReadToEndAsync(), file.Name);
-        sourceFile = file;
+        await OpenFileAsync(file);
+    }
+
+    /// <summary>Shows a file in the editor. Save never writes over a .hex or .s19 file with the source made from it.</summary>
+    private async Task OpenFileAsync(IStorageFile file)
+    {
+        if (null == Vm) return;
+        await using var stream = await file.OpenReadAsync();
+        using var reader = new StreamReader(stream);
+        if (!Vm.OpenText(await reader.ReadToEndAsync(), file.Name)) return;
+        sourceFile = ObjectFile.IsNamed(file.Name) ? null : file;
         RememberRecent(file);
     }
 
@@ -721,16 +733,11 @@ public partial class MainView : UserControl
         if (Storage is not { CanOpen: true } storage || null == Vm) return;
         var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Open assembly source",
+            Title = "Open assembly source or a program",
             AllowMultiple = false,
-            FileTypeFilter = [AsmFiles, AllFiles],
+            FileTypeFilter = [ProgramFiles, AllFiles],
         });
-        if (0 == files.Count) return;
-        await using var stream = await files[0].OpenReadAsync();
-        using var reader = new StreamReader(stream);
-        Vm.LoadSource(await reader.ReadToEndAsync(), files[0].Name);
-        sourceFile = files[0];
-        RememberRecent(files[0]);
+        if (0 < files.Count) await OpenFileAsync(files[0]);
     }
 
     private async void OnOpenExerciseFileClick(object? sender, RoutedEventArgs e)

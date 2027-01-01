@@ -6,6 +6,7 @@ using UBoardSim.Avr;
 using UBoardSim.Hc11;
 using UBoardSim.Mc68hc11;
 using UBoardSim.Ucsim.Checking;
+using UBoardSim.Ucsim.ObjectFiles;
 using UBoardSim.Ucsim.Processors;
 
 // Developer tool for uCSim. Most people use the uCSim app; checking programs against an exercise file is on its Check
@@ -15,6 +16,7 @@ using UBoardSim.Ucsim.Processors;
 // these two:
 // ucsim -p avr asm <file.S>                   assemble; write <file>.lst and the object file (<file>.hex) next to it
 // ucsim -p avr run <file.S> [--max N]         assemble and run until the program ends, an error, or N instructions
+// run also takes a program that another assembler made: <file>.hex, or <file>.s19 with hc11.
 // With hc11:
 // ucsim asm  <file.asm> [--mode MODE] [--strict] [--wookie]   assemble; write <file>.lst and <file>.s19 next to the
 //                                             source, and warn about code or data where MODE has no memory
@@ -55,10 +57,10 @@ args = rest.ToArray();
 
 if (Hc11Processor.Id != processor)
 {
-    return 2 <= args.Length && (args[0] is "asm" or "run") ? Generic(ProcessorCatalog.Create(processor)!, args[0], args[1], args.Skip(2).ToArray()) : Usage();
+    return 2 <= args.Length && !IsObjectToAssemble(args) && (args[0] is "asm" or "run") ? Generic(ProcessorCatalog.Create(processor)!, args[0], args[1], args.Skip(2).ToArray()) : Usage();
 }
 
-return 0 == args.Length ? Usage() : args[0] switch
+return 0 == args.Length || IsObjectToAssemble(args) ? Usage() : args[0] switch
 {
     "asm" or "run" when args.Length >= 2 && null == ModeOption(args) => Usage(),
     "asm" when args.Length >= 2 => Asm(args[1], ModeOption(args)!.Value, args.Contains("--strict"), args.Contains("--wookie")),
@@ -80,11 +82,31 @@ static int Usage()
     return 2;
 }
 
+// asm writes the files that it would have to read.
+static bool IsObjectToAssemble(string[] args) => 2 <= args.Length && "asm" == args[0] && ObjectFile.IsNamed(args[1]);
+
+// The source in a file, or made from a program that another assembler made; null after a message when it cannot be.
+static string? SourceOf(IProcessor processor, string path)
+{
+    string text = File.ReadAllText(path);
+    if (!ObjectFile.IsNamed(path)) return text;
+    try
+    {
+        return processor.SourceFromObject(text, Path.GetFileName(path)).Source;
+    }
+    catch (ObjectFileException exception)
+    {
+        Console.Error.WriteLine($"ucsim: {path}: {exception.Message}");
+        return null;
+    }
+}
+
 // asm and run for any processor, through its IProcessor.
 static int Generic(IProcessor processor, string command, string path, string[] opts)
 {
     processor.ReadFile = IncludedFiles.In(Path.GetDirectoryName(Path.GetFullPath(path))!);
-    var program = processor.Assemble(File.ReadAllText(path));
+    if (SourceOf(processor, path) is not { } source) return 1;
+    var program = processor.Assemble(source);
     foreach (var m in program.Messages)
         Console.WriteLine($"{path}:{m.LineNumber}: {(m.IsWarning ? "warning" : "error")}: {m.Text}");
     if ("asm" == command)
@@ -173,7 +195,8 @@ static int Asm(string path, ProcessorMode mode, bool strict, bool wookie)
 
 static int Run(string path, ProcessorMode mode, string[] opts)
 {
-    var result = new Hc11Assembler { Strict = opts.Contains("--strict"), Behavior = opts.Contains("--wookie") ? Hc11Behavior.Wookie : Hc11Behavior.Specification }.Assemble(File.ReadAllText(path));
+    if (SourceOf(new Hc11Processor(), path) is not { } source) return 1;
+    var result = new Hc11Assembler { Strict = opts.Contains("--strict"), Behavior = opts.Contains("--wookie") ? Hc11Behavior.Wookie : Hc11Behavior.Specification }.Assemble(source);
     foreach (var m in result.Messages)
         Console.WriteLine($"{path}:{m.LineNumber}: {(Hc11MessageKind.Error == m.Kind ? "error" : "warning")}: {m.Text}");
     if (!result.Success) { Console.WriteLine("DID NOT ASSEMBLE"); return 1; }

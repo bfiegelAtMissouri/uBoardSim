@@ -56,6 +56,11 @@ public abstract partial class ReplayedProcessor<TSelf> where TSelf : ReplayedPro
 
     public string ObjectExtension => ".hex";
 
+    private protected abstract ObjectFiles.ObjectLanguage ObjectLanguage { get; }
+
+    public ObjectFiles.ObjectSource SourceFromObject(string text, string fileName) =>
+        ObjectFiles.ObjectFileSource.Make(ObjectLanguage, text, fileName, Self.Assemble);
+
     public IReadOnlyList<int> UnmappedProgramBytes => [];
 
     public string? UnmappedProgramWarning => null;

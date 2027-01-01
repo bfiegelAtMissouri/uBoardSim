@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using UBoardSim.Avr;
 using UBoardSim.Mc68hc11;
 using UBoardSim.Ucsim;
+using UBoardSim.Ucsim.ObjectFiles;
 using UBoardSim.Ucsim.Processors;
 
 namespace UBoardSim.Ucsim.App.ViewModels;
@@ -781,6 +782,30 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(HasProgram));
         RefreshSimulationCommands();
         SetStatus($"Loaded {name}. Press Assemble (F7).", false);
+    }
+
+    /// <summary>Opens a file's text: assembly source as it is, and a program that an assembler made (.hex or .s19) as source made from
+    /// it. False when the program cannot be opened; the status line says why.</summary>
+    public bool OpenText(string text, string name)
+    {
+        if (!ObjectFile.IsNamed(name))
+        {
+            LoadSource(text, name);
+            return true;
+        }
+        try
+        {
+            var made = processor.SourceFromObject(text, name);
+            LoadSource(made.Source, ObjectFile.SourceName(name));
+            string start = made.StartIsGuess ? $" The file does not say where it starts; uCSim starts it at {Hx(made.Start)}." : "";
+            SetStatus($"Opened {name} as assembly source.{start} Press Assemble (F7).", false);
+            return true;
+        }
+        catch (ObjectFileException exception)
+        {
+            SetStatus($"{name} was not opened. {exception.Message.TrimEnd('.')}.", true);
+            return false;
+        }
     }
 
     // ------------------------------------------------------------------ commands

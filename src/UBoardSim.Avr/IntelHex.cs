@@ -33,12 +33,18 @@ public static class IntelHex
     /// <summary>
     /// Parses <paramref name="text"/> and returns its data records in file order, with full byte addresses (the
     /// extended segment and extended linear address records applied). Start address records (types 03 and 05) are
-    /// accepted and ignored: an AVR always starts at the reset vector. Lines after the end-of-file record are ignored.
+    /// accepted: an AVR always starts at the reset vector. Lines after the end-of-file record are ignored.
     /// </summary>
     /// <exception cref="IntelHexException">A record is malformed, its checksum is wrong, its type is unknown, or the
     /// file has no end-of-file record.</exception>
-    public static IReadOnlyList<IntelHexBlock> Parse(string text)
+    public static IReadOnlyList<IntelHexBlock> Parse(string text) => Parse(text, out _);
+
+    /// <summary>Parses <paramref name="text"/> as <see cref="Parse(string)"/> does, and gives the program's start address from a
+    /// record of type 03 or 05; null when the file has none.</summary>
+    /// <exception cref="IntelHexException">As for <see cref="Parse(string)"/>.</exception>
+    public static IReadOnlyList<IntelHexBlock> Parse(string text, out int? startAddress)
     {
+        startAddress = null;
         var blocks = new List<IntelHexBlock>();
         int addressOffset = 0;
         string[] lines = text.Split('\n');
@@ -74,6 +80,8 @@ public static class IntelHex
                 case StartSegmentAddressRecord:
                 case StartLinearAddressRecord:
                     RequireLength(type, count, 4, lineNumber);
+                    int upper = (data[0] << 8) | data[1], lower = (data[2] << 8) | data[3];
+                    startAddress = StartSegmentAddressRecord == type ? (upper << 4) + lower : (upper << 16) | lower;
                     break;
                 default:
                     throw new IntelHexException(lineNumber, $"Unknown record type {type:X2}.");

@@ -89,6 +89,28 @@ public class MainViewTests
         });
     }
 
+    [Fact(DisplayName = "uCSim: a program from another assembler opens as source under a name of its own, and a damaged one leaves the editor as it was")]
+    public void ObjectFile()
+    {
+        Gui.Run((window, vm) =>
+        {
+            Assert.True(vm.OpenText("S1068000862ACFFA\nS9030000FC\n", "other.s19"));
+            Assert.Equal("other.asm", vm.FileName);
+            Assert.Contains("The file does not say where it starts; uCSim starts it at $8000", vm.StatusText);
+            Assert.False(vm.StatusIsError);
+            string source = vm.SourceText;
+            vm.AssembleCommand.Execute(null);
+            vm.StepCommand.Execute(null);
+            Gui.Settle();
+            Assert.Equal(0x2A, vm.Processor.ReadRegister(0));
+            Gui.Screenshot(window, "ucsim-opened-program");
+            Assert.False(vm.OpenText("S1068000862ACF99\nS9030000FC\n", "damaged.s19"));
+            Assert.Equal((source, "other.asm"), (vm.SourceText, vm.FileName));
+            Assert.True(vm.StatusIsError);
+            Assert.Contains("damaged.s19 was not opened. Line 1: the record's sum is 99", vm.StatusText);
+        });
+    }
+
     [Fact(DisplayName = "uCSim: an assembly error is reported in the status bar")]
     public void AssemblyError()
     {

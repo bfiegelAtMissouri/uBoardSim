@@ -204,7 +204,7 @@
       <StackPanel x:Name="ToolbarRows">
         <WrapPanel Classes="toolbar">
           <Button Content="New" Click="OnNewClick" ToolTip.Tip="Start a new, empty program (Ctrl+N)" />
-          <Button Content="Open..." Click="OnOpenClick" ToolTip.Tip="Open an .asm or .S file (Ctrl+L)" />
+          <Button Content="Open..." Click="OnOpenClick" ToolTip.Tip="Open an .asm or .S file, or a program that another assembler made: .s19 for the 68HC11, .hex for the others (Ctrl+L)" />
           <Button x:Name="RecentButton" Content="Recent" Click="OnRecentClick"
                   ToolTip.Tip="Open a file opened or saved recently" />
           <Button Content="Save" Click="OnSaveClick" ToolTip.Tip="Save the source code (Ctrl+S)" />

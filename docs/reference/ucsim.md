@@ -178,6 +178,28 @@ has no memory. `--strict` turns on strict Motorola syntax. `--wookie` gives Wook
 Motorola documents disagree. `run --chip-stop` makes STOP act as on a 68HC11, as when Settings' **STOP ends the
 program** is off; the run then names the first STOP that did nothing because S was set.
 
+`run` also takes a `.hex` file, or a `.s19` file with `hc11` (see below).
+
+### Programs from other assemblers
+
+**Open** and `ucsim run` take Intel HEX for the ATmega328P, the ESP32-C3, and the RP2040, and S-records for the 68HC11
+(`IProcessor.SourceFromObject`, `UBoardSim.Ucsim/ObjectFiles`). The program becomes assembly source, which goes through the same assembler,
+listing, and checks as any other:
+
+- Each record's checksum and length must be right, and no byte may be in the file twice.
+- The start is the address in the file's start record (S9 when it is not 0; types 03 and 05 in Intel HEX). Without one it is address 0 for the
+  ATmega328P, the start of `.text` for the ESP32-C3 and the RP2040, and for the 68HC11 the reset vector at $FFFE. If that is missing too, it is the
+  first run of bytes from which everything reached is an instruction, and the status line and the source say that this is a guess.
+- What the program reaches from its start is code, through branches, calls, and the addresses in its tables and vectors. What it does not reach is code when it
+  reads as instructions up to a return or a jump, and data otherwise. Data that reads as instructions can therefore be shown as code, and a
+  routine that is called only through a computed address can be shown as data, which stops the program there.
+- uCSim assembles the source and compares it with the file. An instruction that the assembler writes differently (a 32-bit RISC-V instruction
+  that has a 16-bit form, for one) is put between `.option norvc` and `.option rvc`, or given by its number with `.insn` or `.inst`. The file opens only when every byte
+  is the same.
+- Bytes outside the memory where uCSim places a program are an error, with the linker's options for the right addresses.
+- The 4096 bytes after `.data` are set to 0 for the ESP32-C3 and the RP2040, since the file does not say how large `.bss` is. Reads of a `.bss` variable before
+  it has a value are not reported there.
+
 ### Which 68HC11
 
 uCSim does not simulate one particular 68HC11 part:

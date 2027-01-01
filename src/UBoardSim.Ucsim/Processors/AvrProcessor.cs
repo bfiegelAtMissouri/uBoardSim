@@ -132,6 +132,8 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
 
     public Func<string, byte[]?>? ReadFile { get; set; }
 
+    private protected override ObjectFiles.ObjectLanguage ObjectLanguage { get; } = new ObjectFiles.AvrObjectLanguage(Chip.FlashBytes);
+
     public AssembledProgram Assemble(string source)
     {
         var result = Chip.Assemble(source, ReadFile);

@@ -284,6 +284,9 @@ public sealed partial class Hc11Processor : IProcessor
 
     public string ObjectExtension => ".s19";
 
+    public ObjectFiles.ObjectSource SourceFromObject(string text, string fileName) =>
+        ObjectFiles.ObjectFileSource.Make(new ObjectFiles.Hc11ObjectLanguage(), text, fileName, Assemble);
+
     public IReadOnlyList<MapRegion> MemoryRegions() =>
         MemoryLayout.Regions(Simulator.Mode).Select(r => new MapRegion(r.Start, r.End, (MapRegionKind)r.Kind, r.Name, r.Notes)).ToArray();
 

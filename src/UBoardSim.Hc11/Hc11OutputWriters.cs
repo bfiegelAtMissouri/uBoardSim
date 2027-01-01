@@ -141,20 +141,4 @@ public static class Hc11S19Writer
         sb.Append("S9030000FC\r\n");
         return sb.ToString();
     }
-
-    /// <summary>Parses S1 records into address/byte pairs (for loading .S19 files produced elsewhere).</summary>
-    public static SortedDictionary<int, byte> Read(string text)
-    {
-        var image = new SortedDictionary<int, byte>();
-        foreach (var raw in text.Split('\n'))
-        {
-            var line = raw.Trim();
-            if (!line.StartsWith("S1") || 10 > line.Length) continue;
-            int count = Convert.ToInt32(line.Substring(2, 2), 16);
-            int addr = Convert.ToInt32(line.Substring(4, 4), 16);
-            for (int k = 0; k < count - 3; ++k)
-                image[(addr + k) & 0xFFFF] = Convert.ToByte(line.Substring(8 + 2 * k, 2), 16);
-        }
-        return image;
-    }
 }

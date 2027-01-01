@@ -1560,6 +1560,8 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   are absent (a program that reads them stops with a message). The Serial Port panel shows UART0 only for it, and the I/O
   Registers panel does not list DMA's channels 4 to 11, USB, or the real-time clock. PWM's interrupt is seen up to 16 cycles late, and
   the time the chip takes to start again after a reset is not counted.
+  Programs from other assemblers open from `.hex` and `.s19` files, not from `.elf` (whose names and `.bss` size would help). Programs built with ESP-IDF or
+  the Pico SDK do not open, as uCSim does not run their start-up code.
   Decided for every processor: the window keeps one layout, and the processor changes what fills it. Pins and registers
   carry the chip's names only (PB5, not an Uno's D13); a board's names belong to uBoardSim. The assemblers take the GNU
   assembler's syntax, and the help lists what differs from the maker's own (Microchip's AVR assembler, for one). The

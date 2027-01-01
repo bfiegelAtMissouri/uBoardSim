@@ -186,7 +186,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
 
     public string ListingText(AssembledProgram program, string fileName) => GnuListing.Text(Listing(program, fileName, 8));
 
-    public string? ObjectText(AssembledProgram program) => program.Success ? GnuAssembler.ToIntelHex(Native(program).Blocks) : null;
+    public string? ObjectText(AssembledProgram program) => program.Success ? GnuAssembler.ToIntelHex(Native(program).Blocks, program.StartAddress ?? programStart) : null;
 
     /// <summary>The program's code, and each variable or table of constants. Code in SRAM is there at both of its addresses.</summary>
     public IReadOnlyList<MapBlock> ProgramBlocks(AssembledProgram program)

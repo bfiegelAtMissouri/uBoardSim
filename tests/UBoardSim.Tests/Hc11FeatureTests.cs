@@ -607,8 +607,8 @@ public class Hc11FeatureTests
         int sum = 0x09 + 0xC0 + 0x00 + 0x86 + 0x12 + 0xB7 + 0xB0 + 0x00 + 0xCF;
         Eq($"S109C0008612B7B000CF{(~sum) & 0xFF:X2}", s[0], "S1 record");
         Eq("S9030000FC", s[1], "S9 record");
-        var back = Hc11S19Writer.Read(string.Join("\n", s));
-        Eq(r.Image.Count, back.Count, "S19 round trip");
+        var back = Hc11S19Reader.Read(string.Join("\n", s));
+        Eq(r.Image.Count, back.Runs.Sum(run => run.Bytes.Length), "S19 round trip");
     }
 
     [Fact(DisplayName = "Assembler: strict Motorola syntax")]
